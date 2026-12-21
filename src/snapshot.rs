@@ -51,6 +51,10 @@ mod tests {
 		let mut state = Desktop::new(Mode::Panel);
 		state.mode = Mode::Launcher;
 		state.open = true;
+		state.apps = ["Browser", "Editor", "Terminal"]
+			.map(crate::catalog::App::sample)
+			.into();
+		state.results = (0..state.apps.len()).collect();
 		let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
 			Font::DEFAULT,
 			16.into(),
@@ -88,16 +92,24 @@ mod tests {
 		assert!(
 			matches!(send(mouse::Cursor::Unavailable,input).as_slice(),[Msg::Search(s)] if s=="a")
 		);
+		let wheel = Event::Mouse(mouse::Event::WheelScrolled {
+			delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
+		});
+		let right = mouse::Cursor::Available(Point::new(629., 475.));
+		assert!(matches!(send(right, wheel).as_slice(), [Msg::Step(1)]));
 		let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
 		assert!(
 			send(
-				mouse::Cursor::Available(Point::new(500., 350.)),
+				mouse::Cursor::Available(Point::new(512., 660.)),
 				press.clone()
 			)
 			.is_empty()
 		);
+		assert!(send(right, press.clone()).is_empty());
+		let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+		assert!(matches!(send(right, release).as_slice(), [Msg::Select(1)]));
 		assert!(matches!(
-			send(mouse::Cursor::Available(Point::new(20., 50.)), press).as_slice(),
+			send(mouse::Cursor::Available(Point::new(600., 120.)), press).as_slice(),
 			[Msg::Close]
 		));
 	}

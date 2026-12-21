@@ -7,6 +7,16 @@ use std::{
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+#[cfg(test)]
+impl App {
+	pub fn sample(name: &str) -> Self {
+		Self {
+			name: name.into(),
+			..Self::default()
+		}
+	}
+}
+#[cfg_attr(test, derive(Default))]
 pub struct App {
 	pub name: String,
 	pub icon: Option<String>,

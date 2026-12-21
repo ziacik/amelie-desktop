@@ -15,7 +15,7 @@ use iced_layershell::{
 };
 use std::{env, error::Error, fs::File, path::PathBuf, process::Command, time::Duration};
 
-const PAGE: usize = 6;
+const PAGE: usize = 7;
 const BAR: u32 = 42;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,9 +31,14 @@ enum Msg {
 	Tick,
 	Toggle,
 	Focus,
+	Animate,
 	Close,
 	Search(String),
 	Step(isize),
+	Horizontal(isize),
+	Wheel(f32),
+	Page(isize),
+	Shortcut(usize),
 	Select(usize),
 	Run,
 	Volume(Option<String>),
@@ -43,6 +48,11 @@ enum Msg {
 struct Desktop {
 	mode: Mode,
 	open: bool,
+	reveal: Option<std::time::Instant>,
+	progress: f32,
+	slide: Option<(std::time::Instant, f32)>,
+	offset: f32,
+	wheel: f32,
 	now: DateTime<Local>,
 	volume: Option<String>,
 	apps: Vec<catalog::App>,
@@ -83,6 +93,18 @@ fn sound_task(toggle: bool) -> Task<Msg> {
 	)
 }
 
+// One slot per app, even when the search returns fewer than seven results.
+fn slots(count: usize, selected: usize) -> impl Iterator<Item = (isize, usize)> {
+	let len = count.min(PAGE) as isize;
+	let first = -(len / 2);
+	(first..first + len).map(move |pos| {
+		(
+			pos,
+			(selected as isize + pos).rem_euclid(count as isize) as usize,
+		)
+	})
+}
+
 impl Desktop {
 	fn new(mode: Mode) -> Self {
 		let apps = if mode == Mode::Panel {
@@ -93,6 +115,11 @@ impl Desktop {
 		Self {
 			mode,
 			open: mode != Mode::Panel,
+			reveal: None,
+			progress: 1.,
+			slide: None,
+			offset: 0.,
+			wheel: 0.,
 			now: Local::now(),
 			volume: None,
 			results: (0..apps.len()).collect(),
@@ -104,17 +131,21 @@ impl Desktop {
 	}
 
 	fn boot(mode: Mode) -> (Self, Task<Msg>) {
+		let mut desktop = Self::new(mode);
 		let task = if mode == Mode::Panel {
 			sound_task(false)
 		} else {
-			operation::focus("query")
+			desktop.update(Msg::Focus)
 		};
-		(Self::new(mode), task)
+		(desktop, task)
 	}
 
 	fn search(&mut self, query: String) {
 		self.results = catalog::search(&self.apps, &query);
 		self.query = query;
+		self.offset = 0.;
+		self.slide = None;
+		self.wheel = 0.;
 		self.selected = 0;
 		self.error = None;
 	}
@@ -128,6 +159,13 @@ impl Desktop {
 		Task::none()
 	}
 
+	fn advance_slide(&mut self, seconds: f32, from: f32) {
+		let t = (seconds / 0.22).clamp(0., 1.);
+		self.offset = from * (1. - t).powi(3);
+		if t == 1. {
+			self.slide = None;
+		}
+	}
 	fn update(&mut self, msg: Msg) -> Task<Msg> {
 		match msg {
 			Msg::Tick => {
@@ -148,18 +186,59 @@ impl Desktop {
 					Err(e) => eprintln!("launcher: {e}"),
 				}
 			}
-			Msg::Focus => return operation::focus("query"),
+			Msg::Focus => {
+				self.reveal = Some(std::time::Instant::now());
+				self.progress = 0.;
+				return operation::focus("query");
+			}
+			Msg::Animate => {
+				if let Some((start, from)) = self.slide {
+					self.advance_slide(start.elapsed().as_secs_f32(), from);
+				}
+
+				if let Some(start) = self.reveal {
+					let t = (start.elapsed().as_secs_f32() / 0.18).min(1.);
+					self.progress = 1. - (1. - t).powi(3);
+					if t >= 1. {
+						self.reveal = None;
+					}
+				}
+			}
 			Msg::Close => return self.close(),
 			Msg::Toggle if self.open => return self.close(),
 			Msg::Toggle => {
 				self.open = true;
-				return operation::focus("query");
+				return self.update(Msg::Focus);
 			}
 			Msg::Search(query) => self.search(query),
-			Msg::Step(n) if !self.results.is_empty() => {
+			Msg::Wheel(pixels) => {
+				self.wheel += pixels;
+				if self.wheel.abs() >= 36. {
+					let step = self.wheel.signum() as isize;
+					self.wheel = 0.;
+					return self.update(Msg::Step(step));
+				}
+			}
+			Msg::Horizontal(n) if self.query.is_empty() => return self.update(Msg::Step(n)),
+			Msg::Step(n) if self.results.len() > 1 => {
+				self.offset = (self.offset + n as f32).clamp(-1.5, 1.5);
+				self.slide = Some((std::time::Instant::now(), self.offset));
 				self.selected =
 					(self.selected as isize + n).rem_euclid(self.results.len() as isize) as usize;
 				self.error = None;
+			}
+			Msg::Page(delta) if !self.results.is_empty() => {
+				self.selected = (self.selected as isize + delta * PAGE as isize)
+					.rem_euclid(self.results.len() as isize)
+					as usize;
+				self.error = None;
+				self.slide = None;
+				self.offset = 0.;
+			}
+			Msg::Shortcut(slot) if slot < PAGE => {
+				if let Some((_, index)) = slots(self.results.len(), self.selected).nth(slot) {
+					return self.update(Msg::Select(index));
+				}
 			}
 			Msg::Select(i) => {
 				self.selected = i;
@@ -191,9 +270,20 @@ impl Desktop {
 					..
 				}) => match key {
 					Named::Escape => Some(Msg::Close),
+					Named::ArrowLeft => Some(Msg::Horizontal(-1)),
+					Named::ArrowRight => Some(Msg::Horizontal(1)),
 					Named::ArrowUp => Some(Msg::Step(-1)),
 					Named::ArrowDown => Some(Msg::Step(1)),
 					Named::Enter => Some(Msg::Run),
+					Named::PageDown => Some(Msg::Page(1)),
+					Named::PageUp => Some(Msg::Page(-1)),
+					Named::F1 => Some(Msg::Shortcut(0)),
+					Named::F2 => Some(Msg::Shortcut(1)),
+					Named::F3 => Some(Msg::Shortcut(2)),
+					Named::F4 => Some(Msg::Shortcut(3)),
+					Named::F5 => Some(Msg::Shortcut(4)),
+					Named::F6 => Some(Msg::Shortcut(5)),
+					Named::F7 => Some(Msg::Shortcut(6)),
 					_ => None,
 				},
 				_ => None,
@@ -201,7 +291,12 @@ impl Desktop {
 		} else {
 			Subscription::none()
 		};
-		Subscription::batch([clock, keys])
+		let motion = if self.reveal.is_some() || self.slide.is_some() {
+			time::every(Duration::from_millis(16)).map(|_| Msg::Animate)
+		} else {
+			Subscription::none()
+		};
+		Subscription::batch([clock, keys, motion])
 	}
 }
 
@@ -318,6 +413,44 @@ mod tests {
 		assert_eq!(s.keyboard_interactivity, KeyboardInteractivity::Exclusive);
 	}
 
+	#[test]
+	fn carousel_wraps_and_does_not_duplicate_search_results() {
+		assert_eq!(slots(0, 0).count(), 0);
+		assert_eq!(slots(3, 0).collect::<Vec<_>>(), [(-1, 2), (0, 0), (1, 1)]);
+		for count in 1..=15 {
+			for selected in 0..count {
+				let ring = slots(count, selected).collect::<Vec<_>>();
+				assert_eq!(ring.len(), PAGE.min(count));
+				assert!(ring.contains(&(0, selected)));
+				assert_eq!(
+					ring.iter()
+						.map(|(_, i)| i)
+						.collect::<std::collections::HashSet<_>>()
+						.len(),
+					ring.len()
+				);
+			}
+		}
+	}
+	#[test]
+	fn navigation_keeps_the_caret_free_and_settles_after_reversing() {
+		let mut d = Desktop::new(Mode::Panel);
+		d.results = (0..12).collect();
+		let _ = d.update(Msg::Horizontal(-1));
+		assert_eq!(d.selected, 11);
+		let _ = d.update(Msg::Wheel(40.));
+		assert_eq!(d.selected, 0);
+		d.advance_slide(0.23, 1.);
+		assert_eq!(d.offset, 0.);
+		assert!(d.slide.is_none());
+		d.query = "abc".into();
+		let _ = d.update(Msg::Horizontal(1));
+		assert_eq!(d.selected, 0);
+		let _ = d.update(Msg::Page(1));
+		assert_eq!(d.selected, 7);
+		let _ = d.update(Msg::Shortcut(3));
+		assert_eq!(d.selected, 7);
+	}
 	#[test]
 	fn selection_wraps_and_empty_search_is_safe() {
 		let mut desktop = Desktop::new(Mode::Panel);

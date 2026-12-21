@@ -1,4 +1,4 @@
-use crate::{BAR, Desktop, Mode, Msg, PAGE, catalog::App};
+use crate::{BAR, Desktop, Mode, Msg, catalog::App};
 use chrono::Datelike;
 use iced::{
 	Alignment::Center,
@@ -11,39 +11,36 @@ use iced::{
 use std::path::PathBuf;
 
 type Ui<'a> = Element<'a, Msg>;
-const WHITE: Color = color!(0xf7fbf9);
-const MUTED: Color = color!(0xa7bab5);
-const MINT: Color = color!(0x96e3c5);
+const WHITE: Color = color!(0xf9f8f8);
+const MUTED: Color = color!(0xbbb8bc);
+const ACCENT: Color = color!(0xffac98);
 const SEMI: Font = Font {
 	weight: font::Weight::Semibold,
 	..Font::DEFAULT
 };
-const LINE: Color = color!(0x35433f);
+
 const CLEAR: Color = Color::TRANSPARENT;
 
 fn fill(c: Color) -> container::Style {
 	container::Style::default().background(c)
 }
-fn action(active: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-	move |_, status| {
-		let bg = match status {
-			button::Status::Pressed => color!(0x375d50),
-			button::Status::Hovered => color!(0x2a403b),
-			_ if active => color!(0x23493e),
-			_ => CLEAR,
-		};
-		button::Style {
-			background: Some(bg.into()),
-			text_color: WHITE,
-			border: Border::default().rounded(10),
-			..Default::default()
-		}
+fn action(_: &iced::Theme, status: button::Status) -> button::Style {
+	let bg = match status {
+		button::Status::Pressed => color!(0x59434a),
+		button::Status::Hovered => color!(0x332f33),
+		_ => CLEAR,
+	};
+	button::Style {
+		background: Some(bg.into()),
+		text_color: WHITE,
+		border: Border::default().rounded(8),
+		..Default::default()
 	}
 }
 
 fn glyph(path: &str, size: u32) -> Ui<'static> {
 	let source = format!(
-		r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="#c1dfd5" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+		r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="#cdcbce" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
 	);
 	svg(svg::Handle::from_memory(source.into_bytes()))
 		.width(size)
@@ -51,14 +48,14 @@ fn glyph(path: &str, size: u32) -> Ui<'static> {
 		.into()
 }
 
-fn icon(app: &App) -> Ui<'static> {
+fn icon(app: &App, size: f32, alpha: f32) -> Ui<'static> {
 	let file = app.icon.as_ref().and_then(|id| {
 		if id.starts_with('/') {
 			Some(PathBuf::from(id))
 		} else {
 			freedesktop_icons::lookup(id)
 				.with_cache()
-				.with_size(48)
+				.with_size(96)
 				.find()
 		}
 	});
@@ -66,14 +63,16 @@ fn icon(app: &App) -> Ui<'static> {
 		match path.extension().and_then(|ext| ext.to_str()) {
 			Some("svg") => {
 				return svg(svg::Handle::from_path(path))
-					.width(30)
-					.height(30)
+					.width(size)
+					.height(size)
+					.opacity(alpha)
 					.into();
 			}
 			Some("png") => {
 				return image(image::Handle::from_path(path))
-					.width(30)
-					.height(30)
+					.width(size)
+					.height(size)
+					.opacity(alpha)
 					.into();
 			}
 			_ => {}
@@ -89,11 +88,13 @@ fn icon(app: &App) -> Ui<'static> {
 				.to_string(),
 		)
 		.font(SEMI)
-		.size(16)
-		.color(MINT),
+		.size(size * 0.5)
+		.color(ACCENT.scale_alpha(alpha)),
 	)
-	.center(30)
-	.style(|_| fill(color!(0x29413d)).border(Border::default().rounded(8)))
+	.center(size)
+	.style(move |_| {
+		fill(color!(0x4c3036).scale_alpha(alpha)).border(Border::default().rounded(size / 4.))
+	})
 	.into()
 }
 
@@ -104,18 +105,12 @@ fn panel(d: &Desktop) -> Ui<'_> {
 	.width(24)
 	.height(24);
 	let apps = button(
-		row![
-			logo,
-			text("Amélie").font(SEMI).size(15),
-			space().width(5),
-			glyph("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", 15),
-			text("Aplikácie").size(14)
-		]
-		.spacing(9)
-		.align_y(Center),
+		row![logo, text("Amélie").font(SEMI).size(15)]
+			.spacing(8)
+			.align_y(Center),
 	)
 	.padding([4, 10])
-	.style(action(false))
+	.style(action)
 	.on_press(Msg::Toggle);
 	let day =
 		["Po", "Ut", "St", "Št", "Pi", "So", "Ne"][d.now.weekday().num_days_from_monday() as usize];
@@ -136,7 +131,7 @@ fn panel(d: &Desktop) -> Ui<'_> {
 					.align_y(Center),
 			)
 			.on_press(Msg::Mute)
-			.style(action(false))
+			.style(action)
 			.padding([5, 8]),
 		);
 	}
@@ -151,166 +146,157 @@ fn panel(d: &Desktop) -> Ui<'_> {
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)
-		.style(|_| fill(color!(0x0c1817)))
+		.style(|_| fill(color!(0x171619)))
 		.into()
 }
 
-fn line() -> Ui<'static> {
-	container(space())
-		.height(1)
-		.width(Fill)
-		.style(|_| fill(LINE))
-		.into()
-}
-
-fn key(label: &'static str) -> Ui<'static> {
-	container(text(label).size(12).color(WHITE))
-		.padding([2, 6])
-		.style(|_| {
-			fill(color!(0x23312e)).border(Border {
-				radius: 5.into(),
-				width: 1.,
-				color: LINE,
+fn orbit(d: &Desktop, width: f32) -> Ui<'_> {
+	let pitch = (width / 8.5).min(142.);
+	let scale = (pitch / 120.).min(1.);
+	let mut track = stack![space().width(Fill).height(Fill)];
+	for (slot, index) in crate::slots(d.results.len(), d.selected) {
+		let app = &d.apps[d.results[index]];
+		let pos = slot as f32 + d.offset;
+		let distance = pos.abs();
+		let emphasis = (1. - distance).max(0.);
+		let size = scale * (58. + emphasis * 31. - distance * 5.);
+		let alpha = (1. - distance * 0.085).clamp(0., 1.) * (4. - distance).clamp(0., 1.);
+		let side = scale * (84. + 32. * emphasis);
+		let x = width * 0.5 + pitch * pos;
+		if x < side / 2. || x > width - side / 2. {
+			continue;
+		}
+		let y = 69.
+			+ scale * (distance * distance * 7. + (1. - emphasis) * 19.)
+			+ (1. - d.progress) * 35.;
+		let tile = button(container(icon(app, size, alpha)).center(side))
+			.padding(0)
+			.style(move |_, status| {
+				let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
+				let a = if hover { 1. } else { emphasis };
+				button::Style {
+					background: Some(color!(0xfff0e2).scale_alpha(a * 0.135).into()),
+					border: Border {
+						width: 1.,
+						radius: (0.28 * side).into(),
+						color: Color::WHITE.scale_alpha(0.34 * a),
+					},
+					shadow: Shadow {
+						color: Color::BLACK.scale_alpha(a * 0.24),
+						offset: Vector::new(0., 10.),
+						blur_radius: 28.,
+					},
+					..Default::default()
+				}
 			})
-		})
-		.into()
+			.on_press(Msg::Select(index));
+		track = track.push(iced::widget::pin(tile).x(x - side / 2.).y(y - side / 2.));
+	}
+	track.into()
 }
 
 fn launcher(d: &Desktop) -> Ui<'_> {
-	let search = text_input("Vyhľadať aplikáciu…", &d.query)
+	let search = text_input("Hľadať aplikáciu…", &d.query)
 		.id("query")
 		.on_input(Msg::Search)
-		.size(20)
+		.size(17)
 		.padding(0)
 		.style(|_, _| text_input::Style {
 			background: Background::Color(CLEAR),
 			border: Border::default(),
 			icon: MUTED,
-			placeholder: MUTED,
+			placeholder: color!(0xe1dade),
 			value: WHITE,
-			selection: color!(0x346d5b),
+			selection: color!(0x9a2c41),
 		});
-	let close = button(key("Esc"))
-		.padding(0)
-		.style(action(false))
-		.on_press(Msg::Close);
-	let head = row![
-		glyph(
-			"M16.5 16.5 22 22 M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
-			24
-		),
-		search,
-		close
-	]
-	.align_y(Center)
-	.spacing(15)
-	.padding([20, 22]);
-	let start = d.selected / PAGE * PAGE;
-	let count = d.results.len();
-	let label = if d.query.is_empty() {
-		"Aplikácie"
-	} else {
-		"Výsledky"
-	};
-	let sub = row![
-		text(label).size(13).font(SEMI).color(MINT),
-		space().width(Fill),
-		text(format!("{} / {}", (d.selected + 1).min(count), count))
-			.size(13)
-			.color(MUTED)
-	]
-	.padding(iced::Padding::default().left(12).right(12).top(2).bottom(6));
-	let mut list = column![sub].spacing(3).padding(12);
-	for (i, &id) in d.results.iter().enumerate().skip(start).take(PAGE) {
-		let app = &d.apps[id];
-		let current = i == d.selected;
-		let mut content = row![
-			icon(app),
-			text(&app.name)
-				.size(16)
-				.color(WHITE)
-				.wrapping(text::Wrapping::None)
-				.width(Fill)
+	let field = container(
+		row![
+			glyph(
+				"M16.5 16.5 22 22 M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+				21
+			),
+			search
 		]
-		.align_y(Center)
-		.spacing(15);
-		if current {
-			content = content.push(glyph("M20 5v10H4m5-5-5 5 5 5", 18));
-		}
-		list = list.push(
-			button(content)
-				.on_press(Msg::Select(i))
-				.width(Fill)
-				.style(action(current))
-				.padding([9, 13]),
-		);
-	}
-	if count == 0 {
-		list = list.push(
-			container(text("Nenašla sa žiadna aplikácia").size(16).color(MUTED))
-				.center_x(Fill)
-				.center_y(105),
-		);
-	}
-	let results = mouse_area(list.height(354)).on_scroll(|change| {
-		let y = match change {
-			mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => y,
-		};
-		Msg::Step(if y > 0. {
-			-1
-		} else if y < 0. {
-			1
-		} else {
-			0
+		.spacing(13)
+		.align_y(Center),
+	)
+	.padding([14, 21])
+	.max_width(372)
+	.width(Fill)
+	.style(|_| {
+		fill(color!(0x181519).scale_alpha(0.65)).border(Border {
+			radius: 28.into(),
+			width: 1.,
+			color: WHITE.scale_alpha(0.26),
 		})
 	});
-	let foot: Ui = if let Some(error) = &d.error {
-		container(text(error).size(14).color(color!(0xff9082)))
-			.padding([14, 21])
-			.into()
-	} else {
-		row![
-			key("↑"),
-			key("↓"),
-			text("Výber").size(13).color(MUTED),
-			space().width(Fill),
-			key("Enter"),
-			text("Otvoriť").size(13).color(MUTED)
-		]
-		.spacing(7)
-		.padding([12, 23])
-		.align_y(Center)
-		.into()
+	let name = d
+		.results
+		.get(d.selected)
+		.map(|&id| d.apps[id].name.as_str())
+		.unwrap_or("Žiadne výsledky");
+	let mut caption = row![].align_y(Center).spacing(13);
+	let arrow = |path, step| {
+		button(glyph(path, 20))
+			.padding(9)
+			.on_press(Msg::Step(step))
+			.style(action)
 	};
-	let card = container(column![head, line(), results, line(), foot])
-		.max_width(548)
+	if d.results.len() > 1 {
+		caption = caption.push(arrow("M15 5l-7 7 7 7", -1));
+	}
+	caption = caption.push(text(name).font(SEMI).size(22).color(WHITE).center());
+	if d.results.len() > 1 {
+		caption = caption.push(arrow("M9 5l7 7-7 7", 1));
+	}
+	let arc = container(iced::widget::responsive(move |size| orbit(d, size.width)))
 		.width(Fill)
-		.padding(1)
-		.style(|_| container::Style {
-			background: Some(color!(0x11201e).into()),
-			border: Border {
-				radius: 20.into(),
-				width: 1.,
-				color: color!(0x49605a),
-			},
-			shadow: Shadow {
-				color: Color::BLACK.scale_alpha(0.35),
-				offset: Vector::new(0., 14.),
-				blur_radius: 45.,
-			},
-			..Default::default()
-		});
-	container(opaque(card)).center(Fill).padding(14).into()
+		.height(206);
+	let marker = container(space())
+		.width(26)
+		.height(3)
+		.style(|_| fill(color!(0xff8a78)).border(Border::default().rounded(2)));
+	let stage = stack![
+		arc,
+		container(column![marker, caption].spacing(6).align_x(Center))
+			.center_x(Fill)
+			.padding(iced::Padding::default().top(141))
+	];
+	let mut body = column![stage, space().height(40), opaque(field)].align_x(Center);
+	if let Some(error) = &d.error {
+		body = body.push(text(error).color(ACCENT).size(15));
+	}
+	let content = container(body).width(Fill).align_bottom(Fill).padding(
+		iced::Padding::default()
+			.bottom(82. - (1. - d.progress) * 24.)
+			.left(14)
+			.right(14),
+	);
+	mouse_area(content)
+		.on_scroll(|change| match change {
+			mouse::ScrollDelta::Lines { x, y } => Msg::Step(if x.abs() > y.abs() {
+				-x.signum() as isize
+			} else {
+				-y.signum() as isize
+			}),
+			mouse::ScrollDelta::Pixels { x, y } => {
+				Msg::Wheel(if x.abs() > y.abs() { -x } else { -y })
+			}
+		})
+		.into()
 }
-
 pub fn view(d: &Desktop) -> Ui<'_> {
 	if d.mode == Mode::Panel {
 		return panel(d);
 	}
 	let backdrop: Ui = if d.mode == Mode::Preview {
-		svg(svg::Handle::from_memory(
-			&include_bytes!("../assets/velours.svg")[..],
-		))
+		static WALL: std::sync::OnceLock<image::Handle> = std::sync::OnceLock::new();
+		image(
+			WALL.get_or_init(|| {
+				image::Handle::from_bytes(&include_bytes!("../assets/montmartre.png")[..])
+			})
+			.clone(),
+		)
 		.width(Fill)
 		.height(Fill)
 		.content_fit(ContentFit::Cover)
@@ -319,12 +305,21 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 		container(space())
 			.width(Fill)
 			.height(Fill)
-			.style(|_| fill(Color::BLACK.scale_alpha(0.28)))
+			.style(|_| fill(CLEAR))
 			.into()
 	};
 	let mut layers = stack![mouse_area(backdrop).on_press(Msg::Close)];
 	if d.open {
-		layers = layers.push(launcher(d));
+		let opacity = d.progress;
+		let shade = container(space()).width(Fill).height(Fill).style(move |_| {
+			let shade = iced::gradient::Linear::new(std::f32::consts::PI)
+				.add_stop(0., color!(0x130e18).scale_alpha(0.12 * opacity))
+				.add_stop(0.3, color!(0x120e17).scale_alpha(0.2 * opacity))
+				.add_stop(0.69, color!(0x110e18).scale_alpha(0.82 * opacity))
+				.add_stop(1., color!(0x0e0d12).scale_alpha(0.96 * opacity));
+			container::Style::default().background(shade)
+		});
+		layers = layers.push(shade).push(launcher(d));
 	}
 	if d.mode == Mode::Preview {
 		layers = layers.push(panel(d));
