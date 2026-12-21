@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+ <defs>
+  <radialGradient id="sky" cx="70%" cy="20%" r="80%">
+   <stop stop-color="#297769"/><stop offset=".48" stop-color="#0b443d"/><stop offset="1" stop-color="#041d1c"/>
+  </radialGradient>
+  <linearGradient id="fold" x1="0" x2=".95" y1=".24" y2=".79">
+   <stop stop-color="#09332f"/><stop offset=".32" stop-color="#197460"/><stop offset=".63" stop-color="#51b496"/><stop offset=".78" stop-color="#338674"/><stop offset="1" stop-color="#0b2f2c"/>
+  </linearGradient>
+  <linearGradient id="forest" x1=".15" y1=".15" x2=".81" y2=".75">
+   <stop stop-color="#65bfa0"/><stop offset=".29" stop-color="#208472"/><stop offset=".6" stop-color="#09433e"/><stop offset=".9" stop-color="#042120"/><stop offset="1" stop-color="#071819"/>
+  </linearGradient>
+  <linearGradient id="cherry" x1=".32" y1=".4" x2=".84" y2=".82">
+   <stop stop-color="#461328"/><stop offset=".33" stop-color="#be263f"/><stop offset=".55" stop-color="#ff735b"/><stop offset=".72" stop-color="#dc293d"/><stop offset="1" stop-color="#670f29"/>
+  </linearGradient>
+  <linearGradient id="deep" x1="0" y1=".18" x2=".82" y2=".91">
+   <stop stop-color="#258873"/><stop offset=".33" stop-color="#105548"/><stop offset=".69" stop-color="#082827"/><stop offset="1" stop-color="#030e16"/>
+  </linearGradient>
+  <linearGradient id="rim" x1=".3" y1=".2" x2=".83" y2=".48">
+   <stop stop-color="#f8c779" stop-opacity="0"/><stop offset=".6" stop-color="#ffd49c"/><stop offset="1" stop-color="#fff5c3" stop-opacity=".05"/>
+  </linearGradient>
+  <radialGradient id="shade" cx=".62" cy=".45" r=".7">
+   <stop stop-color="#02161c" stop-opacity=".9"/><stop offset="1" stop-color="#031615" stop-opacity="0"/>
+  </radialGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0H1600V1000H0Z"/>
+ <path fill="url(#cherry)" d="M1350 -50C1420 565 865 795 580 1060H1650V-50Z"/>
+ <path fill="url(#forest)" d="M1570 -40C1360 60 1360 265 1210 539C1051 822 699 877 480 1050H1660V-40Z"/>
+ <path fill="url(#shade)" d="M-50 -40H1650V1060H-50Z"/>
+ <path fill="url(#deep)" d="M1630 129C1360 311 1415 672 1141 860C968 979 677 951 341 1020H1660Z"/>
+ <path fill="url(#fold)" d="M0 870C615 932 622 247 1043 -30H0Z"/>
+ <path fill="url(#forest)" d="M0 846C474 769 270 295 947 -50H0Z"/>
+ <path fill="url(#rim)" d="M0 847C474 770 272 296 948 -50C269 295 466 764 0 844Z"/>
+ <path fill="url(#deep)" d="M-10 596C291 364 294 54 820 -40H-10Z"/>
+ <path fill="url(#cherry)" d="M-20 394C209 252 245 59 588 -20H-20Z"/>
+ <path fill="url(#deep)" d="M-20 333C184 243 267 2 570 -33H-20Z"/>
+ <path fill="none" stroke="url(#rim)" stroke-width="1.6" d="M700 1050C1610 847 1255 503 1660 239"/>
+</svg>

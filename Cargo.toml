@@ -1,0 +1,18 @@
+[package]
+name = "amelie-desktop"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["advanced", "tiny-skia", "wgpu", "wayland", "x11", "tokio", "image-without-codecs", "svg", "crisp"] }
+iced_layershell = "0.19.1"
+iced_runtime = "0.14"
+futures = "0.3"
+chrono = "0.4"
+unicode-normalization = "0.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+freedesktop-desktop-entry = "0.8"
+freedesktop-icons = "0.4"
+
+[profile.dev]
+debug = 0
