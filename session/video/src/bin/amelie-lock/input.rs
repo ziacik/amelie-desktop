@@ -32,7 +32,7 @@ impl Input {
 			keyboards: vec![],
 			changed: true,
 			name,
-			password: Secret::new(String::with_capacity(512)),
+			password: Secret::new(String::with_capacity(513)),
 			auth: None,
 			failed: false,
 			hint: "",
@@ -63,7 +63,7 @@ impl Input {
 			Keysym::Return | Keysym::KP_Enter if !self.password.is_empty() => {
 				let name = self.name.clone();
 				let secret =
-					std::mem::replace(&mut self.password, Secret::new(String::with_capacity(512)));
+					std::mem::replace(&mut self.password, Secret::new(String::with_capacity(513)));
 				self.auth = Some(std::thread::spawn(move || verify(name, secret)));
 			}
 			_ => {
