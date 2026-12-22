@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland brightnessctl wireplumber playerctl grim slurp wl-clipboard util-linux
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland brightnessctl wireplumber playerctl grim slurp wl-clipboard util-linux swayosd
 ./scripts/install-session.sh
 ```
 
@@ -33,6 +33,8 @@ The script compiles as your user, then asks for sudo to install a system-wide se
 Save your work, log out, select your account and choose **Amélie Desktop** from the gear menu before entering your password. Choose GNOME the same way to return. If the new entry is missing, reboot. If GDM returns to login on first launch, try once more or select GNOME.
 
 GDM sets `XDG_CURRENT_DESKTOP=Amelie:Hyprland` so portal lookup can fall back to Hyprland. Applications started through Focus or a new terminal inherit the legacy `GNOME_DESKTOP_SESSION_ID` hint. This lets Electron's synchronous password storage use an existing Secret Service via libsecret. Other applications that check this hint may also assume GNOME. The hint does not install or unlock a keyring. Log out and back in after updating the session.
+
+Amélie starts SwayOSD with its own stylesheet at login. Volume and brightness keys show a percentage bar. Mute, playback, radio switches and successful screenshots show brief Slovak messages. After upgrading, log out and back in once to start the display service.
 
 Natural scrolling is enabled for touchpads only. Windows open floating, without compositor borders. Drag a window to a display edge to snap it there at its current size. Drag its edge to resize.
 

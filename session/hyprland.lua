@@ -25,6 +25,7 @@ hl.window_rule({ match = { class = ".*" }, float = true })
 hl.on("hyprland.start", function()
 	hl.exec_cmd("/usr/bin/python3 -I " .. root .. "monitors.py")
 	hl.exec_cmd(root .. "wallpaper")
+	hl.exec_cmd("/usr/bin/swayosd-server -s " .. root .. "osd.css")
 	hl.exec_cmd(shell .. " panel")
 end)
 
@@ -57,33 +58,20 @@ for i = 1, 9 do
 	hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
 end
 
--- Only continuous controls should repeat when held.
-local function laptop_key(key, command, repeatable)
-	hl.bind("XF86" .. key, hl.dsp.exec_cmd("/usr/bin/" .. command), {
-		locked = true, repeating = repeatable or false,
-	})
+local controls = "/usr/bin/bash " .. root .. "controls.sh "
+for _, key in ipairs({
+	"AudioRaiseVolume", "AudioLowerVolume", "MonBrightnessUp",
+	"MonBrightnessDown", "KbdBrightnessUp", "KbdBrightnessDown",
+}) do
+	hl.bind("XF86" .. key, hl.dsp.exec_cmd(controls .. key), { locked = true, repeating = true })
 end
-laptop_key("AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", true)
-laptop_key("AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", true)
-laptop_key("AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
-laptop_key("AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
-laptop_key("MonBrightnessUp", "brightnessctl -c backlight set +5%", true)
-laptop_key("MonBrightnessDown", "brightnessctl -c backlight -n1 set 5%-", true)
-local keyboard = "brightnessctl -d '*kbd_backlight*' "
-laptop_key("KbdBrightnessUp", keyboard .. "set +1", true)
-laptop_key("KbdBrightnessDown", keyboard .. "set 1-", true)
-laptop_key("KbdLightOnOff", keyboard .. 'get | grep -qx 0 && level=100% || level=0; ' .. keyboard .. 'set "$level"')
-laptop_key("AudioPlay", "playerctl play-pause")
-laptop_key("AudioPause", "playerctl pause")
-laptop_key("AudioNext", "playerctl next")
-laptop_key("AudioPrev", "playerctl previous")
-laptop_key("AudioStop", "playerctl stop")
-
--- In a mixed state, block all radios together. Never invert each separately.
-hl.bind("XF86RFKill", hl.dsp.exec_cmd(
-	"grep -qx 0 /sys/class/rfkill/rfkill*/soft; case $? in 0) rfkill block all;; 1) rfkill unblock all;; esac"))
-hl.bind("XF86WLAN", hl.dsp.exec_cmd("/usr/bin/rfkill toggle wlan"))
-
-local copy_png = " | /usr/bin/wl-copy --type image/png"
-hl.bind("Print", hl.dsp.exec_cmd("/usr/bin/grim -" .. copy_png))
-hl.bind("SHIFT + Print", hl.dsp.exec_cmd('area=$(/usr/bin/slurp) && /usr/bin/grim -g "$area" -' .. copy_png))
+for _, key in ipairs({
+	"AudioMute", "AudioMicMute", "KbdLightOnOff", "AudioPlay",
+	"AudioPause", "AudioNext", "AudioPrev", "AudioStop",
+}) do
+	hl.bind("XF86" .. key, hl.dsp.exec_cmd(controls .. key), { locked = true })
+end
+hl.bind("XF86RFKill", hl.dsp.exec_cmd(controls .. "RFKill"))
+hl.bind("XF86WLAN", hl.dsp.exec_cmd(controls .. "WLAN"))
+hl.bind("Print", hl.dsp.exec_cmd(controls .. "Print"))
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd(controls .. "Region"))

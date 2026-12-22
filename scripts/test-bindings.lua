@@ -50,6 +50,11 @@ for _, key in ipairs({ "AudioMute", "AudioMicMute", "AudioPlay", "KbdLightOnOff"
 end
 for _, key in ipairs({ "Print", "SHIFT + Print" }) do
 	assert(not bindings[key].options.locked)
-	assert(bindings[key].command:match("grim .*wl%-copy %-%-type image/png"))
 end
-assert(bindings["SHIFT + Print"].command:match("slurp%) &&"))
+assert(bindings.Print.command:match("controls%.sh Print$"))
+assert(bindings["SHIFT + Print"].command:match("controls%.sh Region$"))
+for key, binding in pairs(bindings) do
+	if key:match("^XF86") then
+		assert(binding.command:match("controls%.sh " .. key:sub(5) .. "$"), key)
+	end
+end
