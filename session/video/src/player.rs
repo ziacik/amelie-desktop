@@ -447,7 +447,18 @@ impl Player {
 		let gl = &self.gl;
 		let mut pixels = [0; 1024];
 		unsafe {
-			gl.blit_framebuffer(0, 0, w, h, 0, 0, 16, 16, glow::COLOR_BUFFER_BIT, glow::LINEAR);
+			gl.blit_framebuffer(
+				0,
+				0,
+				w,
+				h,
+				0,
+				0,
+				16,
+				16,
+				glow::COLOR_BUFFER_BIT,
+				glow::LINEAR,
+			);
 			gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
 			gl.read_buffer(glow::BACK);
 			gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
