@@ -9,6 +9,7 @@ dir="$DESTDIR/usr/local/lib/amelie-desktop"
 mkdir -p "$tmp/target/release" "$(dirname "$entry")"
 cp -r scripts assets session "$tmp/"
 ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
+ln -s "$PWD/target/amelie-video" "$tmp/target/amelie-video"
 cd "$tmp"
 echo existing > "$entry"
 if ./scripts/install-session.sh || ./scripts/uninstall-session.sh; then exit 1; fi

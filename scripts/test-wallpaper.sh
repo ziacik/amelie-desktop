@@ -21,7 +21,8 @@ echo "${0##*/} $*" >> "$log"
 [[ ${!#} != */broken.mp4 ]] || exit 1
 exec /bin/sleep 60
 STUB
-ln -s swaybg "$tmp/mpvpaper"
+ln -s swaybg "$tmp/amelie-video"
+cp "$1" "$tmp/wallpaper"
 printf '#!/bin/sh\nexec /bin/sleep 0.05\n' > "$tmp/sleep"
 chmod +x "$tmp/swaybg" "$tmp/sleep"
 expect() {
@@ -36,20 +37,20 @@ select_entry() {
 	printf '{"activeId":"%s","history":[{"id":"a","file":"%s/photo.jpg","videoFile":"%s/%s"},{"id":"b","file":"%s/photo.jpg"}]}' "$1" "$tmp" "$tmp" "$2" "$tmp" > "$state.tmp"
 	mv "$state.tmp" "$state"
 }
-"$1" &
+"$tmp/wallpaper" &
 job=$!
 expect "/montmartre.png"
 select_entry a "movie 1.mp4"
-expect "ALL $tmp/movie 1.mp4"
-grep -q 'mpvpaper -p -o no-audio loop-file=inf' "$log"
+expect "amelie-video $tmp/movie 1.mp4"
+[[ -f $WAYLAND_DISPLAY.amelie-video ]]
 select_entry b "movie 1.mp4"
 expect "swaybg -m fill -i $tmp/photo.jpg"
 select_entry a broken.mp4
 for ((i=0;i<100;i++)); do
-	if grep -Fq "ALL $tmp/broken.mp4" "$log"; then break; fi
+	if grep -Fq "amelie-video $tmp/broken.mp4" "$log"; then break; fi
 	/bin/sleep 0.03
 done
-grep -Fq "ALL $tmp/broken.mp4" "$log"
+grep -Fq "amelie-video $tmp/broken.mp4" "$log"
 expect "swaybg -m fill -i $tmp/photo.jpg"
 rm "$tmp/photo.jpg"
 expect "/montmartre.png"

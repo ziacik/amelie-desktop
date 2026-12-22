@@ -7,6 +7,6 @@ if [[ ! -f $marker ]]; then
 	echo "Amélie session is not installed."
 	exit 0
 fi
-"${admin[@]}" rm -f -- "$entry" "$dir/amelie-desktop" "$dir/hyprland.lua" "$dir/montmartre.png" "$dir/wallpaper" "$marker"
+"${admin[@]}" rm -f -- "$entry" "$dir/amelie-desktop" "$dir/hyprland.lua" "$dir/montmartre.png" "$dir/wallpaper" "$dir/amelie-video" "$marker"
 "${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$dir"
 echo "Removed the Amélie login session."

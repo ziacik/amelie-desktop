@@ -13,7 +13,11 @@ stop() {
 		player=
 	fi
 }
-trap stop EXIT
+cleanup() {
+	stop
+	rm -f -- "$socket.amelie-video"
+}
+trap cleanup EXIT
 trap 'exit 0' TERM INT HUP
 
 image= video= previous= current= bad_video= bad_image=
@@ -39,15 +43,21 @@ while [[ -e $socket ]]; do
 
 	# A missing player, deleted file or decoder failure falls back to the still.
 	if [[ -n $player ]] && ! kill -0 "$player" 2>/dev/null; then
-		wait "$player" 2>/dev/null || :
+		status=0
+		wait "$player" 2>/dev/null || status=$?
 		player=
+		if [[ $status == 75 ]]; then
+			current=
+			sleep 1
+			continue
+		fi
 		case $current in
 			video:*) bad_video=$current ;;
 			image:*) bad_image=$current ;;
 		esac
 	fi
 	next="default:$root/montmartre.png"
-	if [[ $video == /* && -f $video && -r $video && $bad_video != "video:$video" ]] && command -v mpvpaper >/dev/null; then
+	if [[ $video == /* && -f $video && -r $video && $bad_video != "video:$video" && -x $root/amelie-video ]]; then
 		next="video:$video"
 	elif [[ $image == /* && -f $image && -r $image && $bad_image != "image:$image" ]]; then
 		next="image:$image"
@@ -56,8 +66,9 @@ while [[ -e $socket ]]; do
 		stop
 		current=$next
 		if [[ $next == video:* ]]; then
-			mpvpaper -p -o "no-audio loop-file=inf hwdec=auto keepaspect=yes panscan=1" ALL "$video" &
+			"$root/amelie-video" "$video" > "$socket.amelie-video" &
 		else
+			rm -f -- "$socket.amelie-video"
 			swaybg -m fill -i "${next#*:}" &
 		fi
 		player=$!

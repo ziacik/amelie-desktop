@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv gtk3 gtk-layer-shell libepoxy foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -56,9 +56,24 @@ This removes only the session files. Packages and the separate Hyprland login en
 
 ## Animated wallpapers
 
-Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). Install `jq` and optionally [mpvpaper](https://github.com/GhostNaN/mpvpaper) for silent, looping video on all outputs. The player requests hardware decoding and automatic pause when hidden. If the video is missing or the player exits, Amélie tries the matching still, then the bundled Montmartre wallpaper.
+Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). The compiled `amelie-video` helper embeds libmpv. It uses GTK 3 layer-shell surfaces and EGL/OpenGL on Wayland, with silent looping playback and one decoder per output. Each player requests `hwdec=auto` and pauses if the compositor stops delivering frames for two seconds. If the file is missing or playback fails, Amélie tries the matching still, then the bundled Montmartre wallpaper.
 
-Install the session again after updating, then log out and back in. With the Amélie-aware [ai-wallpaper CLI](https://github.com/ziacik/ai-wallpaper), run these commands inside Amélie:
+For an existing installation, run these commands from the Amélie repository:
+
+```sh
+sudo pacman -S --needed mpv gtk3 gtk-layer-shell libepoxy jq
+./scripts/install-session.sh
+```
+
+Check the actual decoder **during playback** in an Amélie terminal:
+
+```sh
+cat "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.amelie-video"
+```
+
+Each output reports `hwdec-current`. Values such as `vaapi` or `nvdec` indicate hardware decoding. A `-copy` suffix means decoded frames go through system memory. `no` means software decoding. Availability depends on the codec, driver and GPU. The OpenGL renderer alone does not establish hardware decoding.
+
+Log out and back in after installing. With the Amélie-aware [ai-wallpaper CLI](https://github.com/ziacik/ai-wallpaper), run these commands inside Amélie:
 
 ```sh
 wallpaper doctor

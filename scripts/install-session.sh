@@ -21,11 +21,14 @@ if [[ -z $root ]]; then
 			exit 1
 		fi
 	fi
+	./scripts/build-video.sh
 	cargo build --locked --release --target-dir target
 fi
 test -x target/release/amelie-desktop
+target/amelie-video --check
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-desktop "$dir/amelie-desktop"
+"${admin[@]}" install -m755 target/amelie-video "$dir/amelie-video"
 "${admin[@]}" install -m755 session/wallpaper "$dir/wallpaper"
 "${admin[@]}" install -m644 session/hyprland.lua assets/montmartre.png "$dir/"
 # Publish the login option only once all its dependencies are installed.
