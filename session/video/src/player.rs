@@ -331,9 +331,12 @@ impl Player {
 							continue;
 						}
 						let decoder = CStr::from_ptr(value).to_string_lossy();
-						println!(
-							"output={} hwdec-current={decoder} renderer=OpenGL",
-							self.index
+						let _ = std::io::Write::write_fmt(
+							&mut std::io::stdout(),
+							format_args!(
+								"output={} hwdec-current={decoder} renderer=OpenGL\n",
+								self.index
+							),
 						);
 					}
 					_ => {}

@@ -10,6 +10,7 @@ mkdir -p "$tmp/target/release" "$(dirname "$entry")"
 cp -r scripts assets session "$tmp/"
 ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
 ln -s "$PWD/target/amelie-video" "$tmp/target/amelie-video"
+ln -s "$PWD/target/amelie-lock" "$tmp/target/amelie-lock"
 cd "$tmp"
 echo existing > "$entry"
 if ./scripts/install-session.sh || ./scripts/uninstall-session.sh; then exit 1; fi
@@ -19,6 +20,7 @@ echo original > "$(dirname "$entry")/gnome.desktop"
 ./scripts/install-session.sh
 ./scripts/install-session.sh
 "$dir/amelie-desktop" --help
+"$dir/amelie-lock" --check
 cmp "$dir/montmartre.png" assets/montmartre.png
 ./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua

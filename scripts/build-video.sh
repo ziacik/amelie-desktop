@@ -4,3 +4,5 @@ cd "$(dirname "$0")/.."
 cargo build --manifest-path session/video/Cargo.toml --release --locked --target-dir target/video
 install -m755 target/video/release/amelie-video target/amelie-video
 target/amelie-video --check
+install -m755 target/video/release/amelie-lock target/amelie-lock
+target/amelie-lock --check

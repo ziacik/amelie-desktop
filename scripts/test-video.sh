@@ -13,6 +13,7 @@ if grep -Ei 'NEEDED.*lib(gtk|Qt|epoxy)' <<< "$deps"; then
 fi
 tmp=$XDG_RUNTIME_DIR
 cleanup() {
+	for pid in "${locker:-}" "${keyboard:-}"; do if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; fi; done
 	if [[ -n ${player:-} ]]; then kill "$player" 2>/dev/null || :; fi
 	if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || :; fi
 	wait || :
@@ -65,3 +66,38 @@ print("Observed frames", colors, "last pixel", (r,g,b))
 assert len(colors) >= 5, "Expected two video loops"
 PY
 kill -0 "$player"
+
+# Use only the isolated compositor and a private, temporary PAM database.
+mkdir -p "$tmp/pam" "$tmp/config-home/ai-wallpaper"
+matrix=$(dpkg -L libpam-wrapper | grep '/pam_matrix.so$')
+wrapper=$(dpkg -L libpam-wrapper | grep '/libpam_wrapper.so$')
+printf '%s:amelietest:system-auth\n' "$(id -un)" > "$tmp/users"
+printf 'auth required %s passdb=%s/users\naccount required %s passdb=%s/users\n' "$matrix" "$tmp" "$matrix" "$tmp" > "$tmp/pam/system-auth"
+printf '{"activeId":"test","history":[{"id":"test","videoFile":"%s/test.mp4"}]}' "$tmp" > "$tmp/config-home/ai-wallpaper/state.json"
+# Keep a keyboard attached to the otherwise input-less headless seat.
+wtype -s 45000 -k Escape &
+keyboard=$!
+sleep .5
+kill -0 "$keyboard"
+XDG_CONFIG_HOME="$tmp/config-home" LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" target/amelie-lock > "$tmp/ready" &
+locker=$!
+for i in {1..150}; do
+	kill -0 "$locker"
+	if [[ -s $tmp/ready ]]; then break; fi
+	sleep .1
+done
+[[ -s $tmp/ready ]]
+head -n1 "$tmp/ready" | grep -qx ''
+echo "Lock acknowledged"
+wtype wrong -k Return
+sleep 3
+kill -0 "$locker"
+wtype amelietest -k Return
+for i in {1..100}; do
+	if ! kill -0 "$locker" 2>/dev/null; then break; fi
+	sleep .1
+done
+if kill -0 "$locker" 2>/dev/null; then echo "Unlock failed"; exit 1; fi
+wait "$locker"
+locker=
+echo "Unlocked through private PAM stack"

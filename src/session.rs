@@ -14,7 +14,7 @@ pub enum Action {
 }
 
 fn lock(mut locker: Command) -> io::Result<()> {
-	// swaylock writes a newline only once the compositor confirms the lock.
+	// amelie-lock writes a newline only once the compositor confirms the lock.
 	let (mut signal, writer) = UnixStream::pair()?;
 	signal.set_read_timeout(Some(Duration::from_secs(8)))?;
 	let mut child = locker.stdout(OwnedFd::from(writer)).spawn()?;
@@ -24,7 +24,7 @@ fn lock(mut locker: Command) -> io::Result<()> {
 	if ready[0] != b'\n' || child.try_wait()?.is_some() {
 		return Err(io::Error::other("Lock not confirmed"));
 	}
-	// Both the launcher and the shortcut helper exit, leaving swaylock running.
+	// Both the launcher and the shortcut helper exit, leaving amelie-lock running.
 	Ok(())
 }
 
@@ -32,18 +32,7 @@ impl Action {
 	pub fn run(self) -> Result<(), &'static str> {
 		match self {
 			Self::Lock | Self::Suspend => {
-				let mut locker = Command::new("/usr/bin/swaylock");
-				locker.args([
-					"-C",
-					"/dev/null",
-					"-c",
-					"171619",
-					"-i",
-					"/usr/local/lib/amelie-desktop/montmartre.png",
-					"--show-keyboard-layout",
-					"-R",
-					"1",
-				]);
+				let locker = Command::new("/usr/local/lib/amelie-desktop/amelie-lock");
 				lock(locker).map_err(|_| "Obrazovku sa nepodarilo zamknúť.")?;
 				if self == Self::Suspend
 					&& !Command::new("/usr/bin/systemctl")

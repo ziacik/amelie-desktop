@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown swaylock xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -42,9 +42,11 @@ Save your work, log out, select your account and choose **Amélie Desktop** from
 | Super + left or right drag | Move or resize a window |
 | Super + arrows | Focus a nearby window |
 | Super + 1–9 | Switch workspace (add Shift to send the window there) |
-| Super + L | Lock immediately with swaylock |
+| Super + L | Lock immediately with Amélie Lock |
 
-Tap Super to open Focus. Below search, choose **Zamknúť** (lock), **Uspať** (suspend after swaylock confirms the lock), **Odhlásiť sa** (log out) or **Vypnúť** (power off). Confirm logout or power off in the same row. Session actions are disabled in preview. There is no automatic idle lock.
+Tap Super to open Focus. Below search, choose **Zamknúť** (lock), **Uspať** (suspend after the compositor confirms the lock), **Odhlásiť sa** (log out) or **Vypnúť** (power off). Confirm logout or power off in the same row. Session actions are disabled in preview. There is no automatic idle lock.
+
+Amélie Lock uses Wayland `ext-session-lock-v1` and the Manjaro `system-auth` PAM stack for the account that started it. Type your password and press Enter. Escape clears the field. The lock shows the current ai-wallpaper video through libmpv, with a still fallback. Only single-password login is supported.
 
 If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
 

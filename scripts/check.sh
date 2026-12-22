@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --manifest-path session/video/Cargo.toml --check
 cargo clippy --manifest-path session/video/Cargo.toml --locked --target-dir target/video --all-targets -- -D warnings
+cargo test --manifest-path session/video/Cargo.toml --locked --target-dir target/video
 ./scripts/build-video.sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings

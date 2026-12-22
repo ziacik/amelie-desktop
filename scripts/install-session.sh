@@ -8,7 +8,8 @@ if [[ -z $root ]]; then
 		echo "Run this script as your regular user. It calls sudo after building." >&2
 		exit 1
 	fi
-	for program in start-hyprland Hyprland swaybg jq foot hyprshutdown swaylock systemctl gio; do
+	if [[ ! -r /etc/pam.d/system-auth && ! -r /usr/lib/pam.d/system-auth ]]; then echo "Missing system-auth PAM configuration" >&2; exit 1; fi
+	for program in start-hyprland Hyprland swaybg jq foot hyprshutdown systemctl gio; do
 		if [[ ! -x /usr/bin/$program ]]; then
 			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
 			exit 1
@@ -26,9 +27,11 @@ if [[ -z $root ]]; then
 fi
 test -x target/release/amelie-desktop
 target/amelie-video --check
+target/amelie-lock --check
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-desktop "$dir/amelie-desktop"
 "${admin[@]}" install -m755 target/amelie-video "$dir/amelie-video"
+"${admin[@]}" install -m755 target/amelie-lock "$dir/amelie-lock"
 "${admin[@]}" install -m755 session/wallpaper "$dir/wallpaper"
 "${admin[@]}" install -m644 session/hyprland.lua assets/montmartre.png "$dir/"
 # Publish the login option only once all its dependencies are installed.
