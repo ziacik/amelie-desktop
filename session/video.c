@@ -40,6 +40,8 @@ static void *resolve(void *unused, const char *name) {
 static gboolean queue_frame(gpointer data) {
 	Output *out = data;
 	g_atomic_int_set(&out->queued, 0);
+	gtk_gl_area_make_current(out->area);
+	mpv_render_context_update(out->render);
 	gtk_gl_area_queue_render(out->area);
 	return G_SOURCE_REMOVE;
 }
@@ -99,9 +101,18 @@ static gboolean draw(GtkGLArea *area, GdkGLContext *context, Output *out) {
 		{ 0 }
 	};
 	out->last_draw = g_get_monotonic_time();
-	mpv_render_context_update(out->render);
+	glViewport(0, 0, fbo.w, fbo.h);
 	check(mpv_render_context_render(out->render, params));
 	glBindFramebuffer(GL_FRAMEBUFFER, id);
+#ifdef AMELIE_FRAME_TEST
+	static unsigned frames;
+	if (frames++ % 12 == 0) {
+		unsigned char rgba[4] = {0};
+		glReadPixels(fbo.w/2, fbo.h/2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+		g_printerr("frame=%u %dx%d fbo=%d pixel=%u,%u,%u,%u gl_error=%x\n",
+			frames, fbo.w, fbo.h, id, rgba[0], rgba[1], rgba[2], rgba[3], glGetError());
+	}
+#endif
 	return TRUE;
 }
 
@@ -153,11 +164,10 @@ static void open_output(Output *out, GdkMonitor *monitor) {
 	g_signal_connect(out->area, "realize", G_CALLBACK(realize), out);
 	g_signal_connect(out->area, "render", G_CALLBACK(draw), out);
 	gtk_container_add(GTK_CONTAINER(win), GTK_WIDGET(out->area));
-	gtk_widget_realize(GTK_WIDGET(win));
+	gtk_widget_show_all(GTK_WIDGET(win));
 	cairo_region_t *empty = cairo_region_create();
 	gtk_widget_input_shape_combine_region(GTK_WIDGET(win), empty);
 	cairo_region_destroy(empty);
-	gtk_widget_show_all(GTK_WIDGET(win));
 	g_timeout_add(250, poll_player, out);
 }
 
