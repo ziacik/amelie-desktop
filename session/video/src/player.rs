@@ -218,6 +218,13 @@ impl Player {
 				c"warn"
 			};
 			check(mpv::mpv_request_log_messages(self.mpv, level.as_ptr()))?;
+			check(mpv::mpv_observe_property(
+				self.mpv,
+				1,
+				c"hwdec-current".as_ptr(),
+				mpv::mpv_format_MPV_FORMAT_STRING,
+			))?;
+			let mut advanced = 1i32;
 			let mut gl = mpv::mpv_opengl_init_params {
 				get_proc_address: Some(resolve),
 				get_proc_address_ctx: null_mut(),
@@ -234,6 +241,10 @@ impl Player {
 				param(
 					mpv::mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY,
 					self.gpu.conn.backend().display_ptr().cast(),
+				),
+				param(
+					mpv::mpv_render_param_type_MPV_RENDER_PARAM_ADVANCED_CONTROL,
+					ptr::from_mut(&mut advanced).cast(),
 				),
 				param(0, null_mut()),
 			];
@@ -290,14 +301,20 @@ impl Player {
 					}
 					mpv::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART if !self.playing => {
 						self.playing = true;
-						let hw = mpv::mpv_get_property_string(self.mpv, c"hwdec-current".as_ptr());
-						let decoder = if hw.is_null() {
-							"unknown".to_owned()
-						} else {
-							let name = CStr::from_ptr(hw).to_string_lossy().into_owned();
-							mpv::mpv_free(hw.cast());
-							name
-						};
+					}
+					mpv::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE if event.reply_userdata == 1 => {
+						// Never make a synchronous property request on the render thread.
+						let property = &*event.data.cast::<mpv::mpv_event_property>();
+						if property.format != mpv::mpv_format_MPV_FORMAT_STRING
+							|| property.data.is_null()
+						{
+							continue;
+						}
+						let value = *property.data.cast::<*const c_char>();
+						if value.is_null() {
+							continue;
+						}
+						let decoder = CStr::from_ptr(value).to_string_lossy();
 						println!(
 							"output={} hwdec-current={decoder} renderer=OpenGL",
 							self.index
@@ -310,7 +327,11 @@ impl Player {
 		}
 	}
 
-	pub fn present(&mut self, size: (i32, i32)) -> Result<()> {
+	pub fn needs_resize(&self, size: (i32, i32)) -> bool {
+		self.size != size
+	}
+
+	pub fn render(&mut self, size: (i32, i32)) -> Result<()> {
 		self.current()?;
 		if self.size != size {
 			self.window.resize(size.0, size.1, 0, 0);
@@ -356,7 +377,7 @@ impl Player {
 			internal_format: 0,
 		};
 		let mut flip = 1i32;
-		let mut block = 0i32;
+
 		let mut params = [
 			param(
 				mpv::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
@@ -365,10 +386,6 @@ impl Player {
 			param(
 				mpv::mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y,
 				ptr::from_mut(&mut flip).cast(),
-			),
-			param(
-				mpv::mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
-				ptr::from_mut(&mut block).cast(),
 			),
 			param(0, null_mut()),
 		];
@@ -381,6 +398,15 @@ impl Player {
 				self.render,
 				params.as_mut_ptr(),
 			))?;
+			self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+		}
+		Ok(())
+	}
+
+	pub fn present(&self) -> Result<()> {
+		let size = self.size;
+		self.current()?;
+		unsafe {
 			self.gl.disable(glow::SCISSOR_TEST);
 			self.gl
 				.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
@@ -403,10 +429,6 @@ impl Player {
 			self.gl.flush();
 		}
 		egl::API.swap_buffers(self.gpu.display, self.surface)?;
-		// This player owns the swap chain, so mpv can use presentation feedback.
-		unsafe {
-			mpv::mpv_render_context_report_swap(self.render);
-		}
 		Ok(())
 	}
 }

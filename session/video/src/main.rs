@@ -67,9 +67,15 @@ impl Output {
 		// Do not commit an empty EGL buffer while the decoder is still opening.
 		let frame = player.update()?;
 		self.started |= frame;
-		self.dirty |= frame;
+
 		if !self.started {
 			return Ok(());
+		}
+		// Always service libmpv promptly. Wayland frame callbacks throttle only
+		// the final blit, so an occluded output cannot stall a video decoder.
+		if frame || player.needs_resize(size) {
+			player.render(size)?;
+			self.dirty = true;
 		}
 		// At most one outstanding frame per monitor. If it is occluded the
 		// compositor withholds the callback until that monitor is visible.
@@ -81,7 +87,7 @@ impl Output {
 				wl.set_buffer_scale(self.scale);
 				wl.damage(0, 0, i32::MAX, i32::MAX);
 				wl.frame(q, wl.clone());
-				player.present(size)?;
+				player.present()?;
 				self.pending = Some(Instant::now());
 				self.dirty = false;
 			}
