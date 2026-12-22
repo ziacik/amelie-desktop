@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# One foreground supervisor per session. Never stop another desktop's player.
+set -u
+root=$(dirname "$0")
+state="${XDG_CONFIG_HOME:-$HOME/.config}/ai-wallpaper/state.json"
+socket=${WAYLAND_DISPLAY:?}
+[[ $socket == /* ]] || socket="${XDG_RUNTIME_DIR:?}/$socket"
+player=
+stop() {
+	if [[ -n $player ]]; then
+		kill "$player" 2>/dev/null || :
+		wait "$player" 2>/dev/null || :
+		player=
+	fi
+}
+trap stop EXIT
+trap 'exit 0' TERM INT HUP
+
+image= video= previous= current= bad_video= bad_image=
+while [[ -e $socket ]]; do
+	stamp=missing
+	if [[ -f $state ]]; then
+		stamp=$(stat -Lc '%i:%y:%s' "$state" 2>/dev/null) || stamp=missing
+	fi
+	if [[ $stamp != "$previous" ]]; then
+		previous=$stamp
+		paths=()
+		if [[ $stamp != missing ]]; then
+			mapfile -d '' -t paths < <(jq -jr '
+				.activeId as $id | select($id | type == "string") |
+				first(.history[] | select(.id == $id)) |
+				(.file, .videoFile) | (if type == "string" then . else "" end), "\u0000"
+			' "$state")
+		fi
+		image=${paths[0]-}
+		video=${paths[1]-}
+		bad_video= bad_image=
+	fi
+
+	# A missing player, deleted file or decoder failure falls back to the still.
+	if [[ -n $player ]] && ! kill -0 "$player" 2>/dev/null; then
+		wait "$player" 2>/dev/null || :
+		player=
+		case $current in
+			video:*) bad_video=$current ;;
+			image:*) bad_image=$current ;;
+		esac
+	fi
+	next="default:$root/montmartre.png"
+	if [[ $video == /* && -f $video && -r $video && $bad_video != "video:$video" ]] && command -v mpvpaper >/dev/null; then
+		next="video:$video"
+	elif [[ $image == /* && -f $image && -r $image && $bad_image != "image:$image" ]]; then
+		next="image:$image"
+	fi
+	if [[ $current != "$next" ]]; then
+		stop
+		current=$next
+		if [[ $next == video:* ]]; then
+			mpvpaper -p -o "no-audio loop-file=inf hwdec=auto keepaspect=yes panscan=1" ALL "$video" &
+		else
+			swaybg -m fill -i "${next#*:}" &
+		fi
+		player=$!
+	fi
+	sleep 2
+done

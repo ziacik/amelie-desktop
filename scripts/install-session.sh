@@ -8,7 +8,7 @@ if [[ -z $root ]]; then
 		echo "Run this script as your regular user. It calls sudo after building." >&2
 		exit 1
 	fi
-	for program in start-hyprland Hyprland swaybg foot hyprshutdown gio; do
+	for program in start-hyprland Hyprland swaybg jq foot hyprshutdown gio; do
 		if [[ ! -x /usr/bin/$program ]]; then
 			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
 			exit 1
@@ -26,6 +26,7 @@ fi
 test -x target/release/amelie-desktop
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-desktop "$dir/amelie-desktop"
+"${admin[@]}" install -m755 session/wallpaper "$dir/wallpaper"
 "${admin[@]}" install -m644 session/hyprland.lua assets/montmartre.png "$dir/"
 # Publish the login option only once all its dependencies are installed.
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"

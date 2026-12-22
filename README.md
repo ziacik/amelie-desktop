@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -44,7 +44,7 @@ Save your work, log out, select your account and choose **Amélie Desktop** from
 | Super + 1–9 | Switch workspace (add Shift to send the window there) |
 | Super + Shift + M | Log out via hyprshutdown |
 
-The session starts one panel and the Montmartre wallpaper. There is no automatic screen lock, settings service or graphical logout button yet. If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
+The session starts one panel and a wallpaper supervisor. There is no automatic screen lock, settings service or graphical logout button yet. If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
 
 To remove the session, log back into GNOME and run:
 
@@ -53,6 +53,20 @@ To remove the session, log back into GNOME and run:
 ```
 
 This removes only the session files. Packages and the separate Hyprland login entry provided by the distribution remain.
+
+## Animated wallpapers
+
+Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). Install `jq` and optionally [mpvpaper](https://github.com/GhostNaN/mpvpaper) for silent, looping video on all outputs. The player requests hardware decoding and automatic pause when hidden. If the video is missing or the player exits, Amélie tries the matching still, then the bundled Montmartre wallpaper.
+
+Install the session again after updating, then log out and back in. With the Amélie-aware [ai-wallpaper CLI](https://github.com/ziacik/ai-wallpaper), run these commands inside Amélie:
+
+```sh
+wallpaper doctor
+wallpaper history
+wallpaper restore 1
+```
+
+The last command activates the newest entry. Choose a different history number as needed. The supervisor checks for changes every two seconds. It never generates new media or calls an API. Generation with `--no-apply` leaves the active wallpaper unchanged. For a user service that runs outside the desktop environment, set `AMELIE_SESSION=1` only for jobs specifically targeting Amélie.
 
 ## Run on an existing Hyprland session
 
@@ -85,4 +99,4 @@ Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on 
 
 ## Scope of 0.1
 
-The windowed preview and Amélie login session use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications, settings and a lock screen are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
+The windowed preview and session fallback use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications, settings and a lock screen are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.

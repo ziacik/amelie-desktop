@@ -1,6 +1,7 @@
 local root = "/usr/local/lib/amelie-desktop/"
 local shell = root .. "amelie-desktop"
 
+hl.env("AMELIE_SESSION", "1")
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
 	input = { kb_layout = "us,sk" },
@@ -9,7 +10,7 @@ hl.config({
 })
 
 hl.on("hyprland.start", function()
-	hl.exec_cmd("/usr/bin/swaybg -m fill -i " .. root .. "montmartre.png")
+	hl.exec_cmd(root .. "wallpaper")
 	hl.exec_cmd(shell .. " panel")
 end)
 

@@ -19,6 +19,7 @@ echo original > "$(dirname "$entry")/gnome.desktop"
 ./scripts/install-session.sh
 "$dir/amelie-desktop" --help
 cmp "$dir/montmartre.png" assets/montmartre.png
+./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua
 cmp "$entry" session/amelie.desktop
 grep -Fxq 'Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua' "$entry"
