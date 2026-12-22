@@ -12,7 +12,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libglib2.0-bin fonts-dejavu-core lua5.4 desktop-file-utils jq libmpv-dev libgtk-3-dev libgtk-layer-shell-dev libepoxy-dev libgl1-mesa-dri sway grim ffmpeg python3-pil
-      - run: CPPFLAGS=-DAMELIE_FRAME_TEST ./scripts/build-video.sh && dbus-run-session -- ./scripts/test-video.sh
+      - run: ./scripts/build-video.sh && dbus-run-session -- ./scripts/test-video.sh
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: ./scripts/check.sh
       - uses: actions/upload-artifact@v4

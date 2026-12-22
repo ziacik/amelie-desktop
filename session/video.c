@@ -6,6 +6,7 @@
 #include <epoxy/gl.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,15 +105,6 @@ static gboolean draw(GtkGLArea *area, GdkGLContext *context, Output *out) {
 	glViewport(0, 0, fbo.w, fbo.h);
 	check(mpv_render_context_render(out->render, params));
 	glBindFramebuffer(GL_FRAMEBUFFER, id);
-#ifdef AMELIE_FRAME_TEST
-	static unsigned frames;
-	if (frames++ % 12 == 0) {
-		unsigned char rgba[4] = {0};
-		glReadPixels(fbo.w/2, fbo.h/2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-		g_printerr("frame=%u %dx%d fbo=%d pixel=%u,%u,%u,%u gl_error=%x\n",
-			frames, fbo.w, fbo.h, id, rgba[0], rgba[1], rgba[2], rgba[3], glGetError());
-	}
-#endif
 	return TRUE;
 }
 
@@ -188,6 +180,8 @@ int main(int argc, char **argv) {
 	video = argv[1];
 	gdk_set_allowed_backends("wayland");
 	if (!gtk_init_check(NULL, NULL) || !gtk_layer_is_supported()) return EXIT_FAILURE;
+	// GTK adopts the user locale. libmpv requires a decimal point even on sk_SK.
+	setlocale(LC_NUMERIC, "C");
 	GdkDisplay *display = gdk_display_get_default();
 	int count = gdk_display_get_n_monitors(display);
 	if (!count) return EXIT_FAILURE;

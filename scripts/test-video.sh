@@ -16,7 +16,7 @@ cleanup() {
 trap cleanup EXIT
 ffmpeg -v error -f lavfi -i "color=red:s=320x180:r=24,drawbox=color=blue:t=fill:enable='gte(t,0.5)'" -t 1 -c:v libx264 -pix_fmt yuv420p "$tmp/test.mp4"
 printf 'xwayland disable\nswaybg_command -\n' > "$tmp/config"
-sway -d -c "$tmp/config" &
+sway -c "$tmp/config" &
 server=$!
 for i in {1..250}; do
 	for socket in "$tmp"/wayland-*; do
