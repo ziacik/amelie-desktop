@@ -72,7 +72,7 @@ fn sample(rgba: &[u8]) -> Color {
 		return DEFAULT;
 	}
 	let mut sum = [0.; 3];
-	for pixel in rgba.chunks_exact(4) {
+	for pixel in rgba.as_chunks::<4>().0 {
 		let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
 		let chroma = r.max(g).max(b) - r.min(g).min(b);
 		let weight = f32::from(chroma) * f32::from(pixel[3]);
