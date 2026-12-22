@@ -1,15 +1,25 @@
-local config, rule
+local config, rule, active
+local events, timers = {}, {}
 local bindings, environment = {}, {}
 local function noop() end
 hl = {
 	env = function(key, value) environment[key] = value end,
-	monitor = noop, on = noop,
+	monitor = noop,
+	on = function(event, handler) events[event] = handler end,
+	get_active_window = function() return active end,
+	timer = function(callback, opts)
+		assert(opts.type == "oneshot" and opts.timeout > 0)
+		table.insert(timers, callback)
+	end,
 	config = function(value) config = value end,
 	window_rule = function(value) rule = value end,
 	dsp = {
 		exec_cmd = function(command) return command end,
 		focus = noop,
-		window = setmetatable({}, { __index = function() return noop end }),
+		window = setmetatable({
+			cycle_next = function(opts) return opts.next and "next" or "prev" end,
+			alter_zorder = function(opts) return opts end,
+		}, { __index = function() return noop end }),
 	},
 	bind = function(key, command, options)
 		assert(not bindings[key], key)
@@ -31,14 +41,39 @@ assert(bindings["SUPER + space"].command:match("switchxkblayout all next$"))
 assert(bindings["SUPER + space"].options.locked)
 assert(not bindings["SUPER + SHIFT + M"])
 assert(bindings["SUPER + Tab"].command:match("amelie%-desktop windows$"))
-hl.dsp.window.cycle_next = function(opts) return opts.next and "next" or "prev" end
-hl.dsp.window.alter_zorder = function(opts) return opts.mode end
-for key, direction in pairs({ ["ALT + Tab"] = "next", ["ALT + SHIFT + Tab"] = "prev" }) do
-	local calls = {}
-	hl.dispatch = function(value) table.insert(calls, value) end
-	bindings[key].command()
-	assert(table.concat(calls, ",") == direction .. ",top")
+assert(bindings["ALT + Tab"].command == "next")
+assert(bindings["ALT + SHIFT + Tab"].command == "prev")
+assert(config.input.follow_mouse == 2 and config.input.float_switch_override_focus == 0)
+
+-- Model overlapping windows and two switches before the next event loop turn.
+local a, b = { address = "0xa", floating = true }, { address = "0xb", floating = true }
+local top, raises = a, 0
+hl.dispatch = function(opts)
+	assert(opts.mode == "top" and opts.window == active)
+	top, raises = opts.window, raises + 1
 end
+local function focus(window)
+	active = window
+	events["window.active"](window)
+end
+local function flush()
+	for _, callback in ipairs(timers) do callback() end
+	timers = {}
+end
+focus(b)
+assert(top == a)
+flush()
+assert(top == b and raises == 1)
+focus(a)
+focus(b)
+flush()
+assert(top == b and raises == 2)
+focus(a)
+focus(nil)
+flush()
+focus({ address = "0xc", floating = false })
+flush()
+assert(raises == 2)
 assert(config.input.touchpad.natural_scroll and not config.input.natural_scroll)
 for _, key in ipairs({ "AudioRaiseVolume", "AudioLowerVolume", "MonBrightnessUp",
 	"MonBrightnessDown", "KbdBrightnessUp", "KbdBrightnessDown" }) do

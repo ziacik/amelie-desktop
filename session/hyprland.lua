@@ -7,7 +7,11 @@ hl.env("AMELIE_SESSION", "1")
 hl.env("GNOME_DESKTOP_SESSION_ID", "this-is-deprecated")
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
-	input = { kb_layout = "us,sk", touchpad = { natural_scroll = true } },
+	input = {
+		kb_layout = "us,sk", touchpad = { natural_scroll = true },
+		-- Let the pointer move independently of keyboard focus, even over tiled windows.
+		follow_mouse = 2, float_switch_override_focus = 0,
+	},
 	general = {
 		gaps_in = 0, gaps_out = 0, border_size = 0,
 		resize_on_border = true, extend_border_grab_area = 6,
@@ -36,14 +40,22 @@ end
 hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"), { locked = true })
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))
-local function cycle(forward)
-	return function()
-		hl.dispatch(hl.dsp.window.cycle_next({ next = forward }))
-		hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
-	end
-end
-hl.bind("ALT + Tab", cycle(true))
-hl.bind("ALT + SHIFT + Tab", cycle(false))
+
+-- Raise after the focus change has finished, including focus from the window picker.
+-- A newer selection or a closed window invalidates the pending raise.
+hl.on("window.active", function(window)
+	if not window or not window.floating then return end
+	local address = window.address
+	hl.timer(function()
+		local active = hl.get_active_window()
+		if active and active.address == address and active.floating then
+			hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = active }))
+		end
+	end, { type = "oneshot", timeout = 1 })
+end)
+
+hl.bind("ALT + Tab", hl.dsp.window.cycle_next({ next = true }))
+hl.bind("ALT + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
 hl.bind("SUPER + Tab", hl.dsp.exec_cmd(shell .. " windows"))
 hl.bind("ALT + F4", hl.dsp.window.close())
 hl.bind("SUPER + V", hl.dsp.window.float({ action = "toggle" }))
