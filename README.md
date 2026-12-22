@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -59,6 +59,18 @@ To remove the session, log back into GNOME and run:
 ```
 
 This removes only the session files. Packages and the separate Hyprland login entry provided by the distribution remain.
+
+## GNOME monitor profiles
+
+At login Amélie uses Python 3 to read `$XDG_CONFIG_HOME/monitors.xml` (normally `~/.config/monitors.xml`). It asks Hyprland for connected outputs and restores resolution, refresh rate, logical position and scale for a unique matching GNOME v2 profile. GNOME settings stay unchanged.
+
+Connect the displays before login. Connector names must match, as must usable serial numbers when present on both sides. Every output must offer its saved mode. Missing or ambiguous matches, mirrored or rotated layouts and physical coordinates leave Hyprland's automatic settings in place. The helper does not watch hotplug events. To preview the rules in Amélie, run:
+
+```sh
+python3 -I /usr/local/lib/amelie-desktop/monitors.py --dry-run
+```
+
+Omit `--dry-run` to reapply a profile. Run `hyprctl reload` to return to the session defaults.
 
 ## Live palette
 

@@ -18,12 +18,19 @@ grep -qx existing "$entry"
 rm "$entry"
 echo original > "$(dirname "$entry")/gnome.desktop"
 ./scripts/install-session.sh
+ln "$dir/hyprland.lua" "$tmp/original.lua"
 ./scripts/install-session.sh
+[[ "$tmp/original.lua" -ef "$dir/hyprland.lua" ]]
+echo '-- outdated' > "$dir/hyprland.lua"
+./scripts/install-session.sh
+[[ ! "$tmp/original.lua" -ef "$dir/hyprland.lua" ]]
 "$dir/amelie-desktop" --help
 "$dir/amelie-lock" --check
 cmp "$dir/montmartre.png" assets/montmartre.png
 ./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua
+cmp "$dir/monitors.py" session/monitors.py
+python3 -B scripts/test-monitors.py "$dir/monitors.py"
 if command -v lua >/dev/null; then lua scripts/test-bindings.lua "$dir/hyprland.lua"; fi
 cmp "$entry" session/amelie.desktop
 grep -Fxq 'Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua' "$entry"
