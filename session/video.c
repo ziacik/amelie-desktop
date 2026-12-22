@@ -105,6 +105,8 @@ static gboolean draw(GtkGLArea *area, GdkGLContext *context, Output *out) {
 	glViewport(0, 0, fbo.w, fbo.h);
 	check(mpv_render_context_render(out->render, params));
 	glBindFramebuffer(GL_FRAMEBUFFER, id);
+	// Submit writes before GTK samples this attachment in its shared context.
+	glFlush();
 	return TRUE;
 }
 
@@ -121,6 +123,8 @@ static gboolean poll_player(gpointer data) {
 		}
 		if (e->event_id == MPV_EVENT_PLAYBACK_RESTART && !out->started) {
 			out->started = TRUE;
+			out->last_draw = g_get_monotonic_time();
+			gtk_gl_area_queue_render(out->area);
 			char *hw = mpv_get_property_string(out->mpv, "hwdec-current");
 			g_print("output=%d hwdec-current=%s renderer=OpenGL\n", out->index,
 				hw ? hw : "unknown");
