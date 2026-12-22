@@ -95,6 +95,7 @@ struct App {
 	compositor: CompositorState,
 	shell: LayerShell,
 	region: Region,
+	opaque: Region,
 	registry: RegistryState,
 	outputs: OutputState,
 	next: u32,
@@ -116,6 +117,7 @@ impl OutputHandler for App {
 		layer.set_anchor(Anchor::all());
 		layer.set_exclusive_zone(-1);
 		layer.set_input_region(Some(self.region.wl_region()));
+		layer.set_opaque_region(Some(self.opaque.wl_region()));
 		layer.commit();
 		let scale = self
 			.outputs
@@ -239,8 +241,11 @@ fn main() -> Result<()> {
 	let (globals, mut events) = registry_queue_init::<App>(&conn)?;
 	let q = events.handle();
 	let compositor = CompositorState::bind(&globals, &q)?;
+	let opaque = Region::new(&compositor)?;
+	opaque.add(0, 0, i32::MAX, i32::MAX);
 	let mut app = App {
 		screens: Vec::new(),
+		opaque,
 		region: Region::new(&compositor)?,
 		compositor,
 		shell: LayerShell::bind(&globals, &q)?,

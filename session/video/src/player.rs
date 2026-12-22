@@ -69,6 +69,8 @@ pub struct Player {
 	render: *mut mpv::mpv_render_context,
 	window: WlEglSurface,
 	gl: glow::Context,
+	fbo: glow::NativeFramebuffer,
+	color: glow::NativeRenderbuffer,
 	surface: egl::Surface,
 	context: egl::Context,
 	gpu: Rc<Display>,
@@ -151,7 +153,12 @@ impl Player {
 					.map_or(ptr::null(), |p| p as *const c_void)
 			})
 		};
+		// Render to a known opaque attachment regardless of the native EGL format.
+		// Its storage is allocated on the first frame and reused until resize.
+		let (fbo, color) = unsafe { (gl.create_framebuffer()?, gl.create_renderbuffer()?) };
 		let mut p = Self {
+			fbo,
+			color,
 			gl,
 			mpv: null_mut(),
 			render: null_mut(),
@@ -159,7 +166,7 @@ impl Player {
 			surface,
 			context,
 			gpu,
-			size,
+			size: (0, 0),
 			index,
 			playing: false,
 			paused: false,
@@ -293,13 +300,32 @@ impl Player {
 		self.current()?;
 		if self.size != size {
 			self.window.resize(size.0, size.1, 0, 0);
+			unsafe {
+				self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+				self.gl
+					.bind_renderbuffer(glow::RENDERBUFFER, Some(self.color));
+				self.gl
+					.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, size.0, size.1);
+				self.gl.framebuffer_renderbuffer(
+					glow::FRAMEBUFFER,
+					glow::COLOR_ATTACHMENT0,
+					glow::RENDERBUFFER,
+					Some(self.color),
+				);
+				if self.gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE
+				{
+					return Err("incomplete video framebuffer".into());
+				}
+				self.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+				self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+			}
 			self.size = size;
 		}
 		let mut fbo = mpv::mpv_opengl_fbo {
-			fbo: 0,
+			fbo: self.fbo.0.get() as i32,
 			w: size.0,
 			h: size.1,
-			internal_format: 0,
+			internal_format: glow::RGBA8 as i32,
 		};
 		let mut flip = 1i32;
 		let mut params = [
@@ -313,7 +339,7 @@ impl Player {
 			),
 			param(0, null_mut()),
 		];
-		// FBO zero is the current EGL window's back buffer.
+		// Copy entirely on the GPU. No CPU readback or per-frame allocation.
 		unsafe {
 			self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
 			self.gl.draw_buffer(glow::BACK);
@@ -322,6 +348,25 @@ impl Player {
 				self.render,
 				params.as_mut_ptr(),
 			))?;
+			self.gl.disable(glow::SCISSOR_TEST);
+			self.gl
+				.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
+			self.gl.read_buffer(glow::COLOR_ATTACHMENT0);
+			self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+			self.gl.draw_buffer(glow::BACK);
+			self.gl.blit_framebuffer(
+				0,
+				0,
+				size.0,
+				size.1,
+				0,
+				0,
+				size.0,
+				size.1,
+				glow::COLOR_BUFFER_BIT,
+				glow::NEAREST,
+			);
+			self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
 			self.gl.flush();
 		}
 		egl::API.swap_buffers(self.gpu.display, self.surface)?;
@@ -340,6 +385,8 @@ impl Drop for Player {
 			if !self.render.is_null() {
 				mpv::mpv_render_context_free(self.render);
 			}
+			self.gl.delete_framebuffer(self.fbo);
+			self.gl.delete_renderbuffer(self.color);
 			if !self.mpv.is_null() {
 				mpv::mpv_terminate_destroy(self.mpv);
 			}
