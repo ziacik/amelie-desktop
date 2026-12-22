@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland brightnessctl wireplumber playerctl grim slurp wl-clipboard util-linux
 ./scripts/install-session.sh
 ```
 
@@ -32,7 +32,7 @@ The script compiles as your user, then asks for sudo to install a system-wide se
 
 Save your work, log out, select your account and choose **Amélie Desktop** from the gear menu before entering your password. Choose GNOME the same way to return. If the new entry is missing, reboot. If GDM returns to login on first launch, try once more or select GNOME.
 
-Windows open floating, without compositor borders. Drag a window to a display edge to snap it there at its current size. Drag its edge to resize.
+Natural scrolling is enabled for touchpads only. Windows open floating, without compositor borders. Drag a window to a display edge to snap it there at its current size. Drag its edge to resize.
 
 | Shortcut | Action |
 | --- | --- |
@@ -41,6 +41,11 @@ Windows open floating, without compositor borders. Drag a window to a display ed
 | Super + Enter | Open Foot |
 | Alt + Tab / Alt + Shift + Tab | Cycle windows forward / backward and raise the selected window |
 | Super + Tab or **Okná** in the panel | Show open windows across regular workspaces. Click a title or use arrows and Enter. Esc cancels. |
+| Print / Shift + Print | Copy all displays / a selected region to the clipboard as PNG |
+| Volume / mute / mic mute | Adjust default output by 5% (max 100%) or toggle output / input mute |
+| Brightness / keyboard light | Adjust panel brightness by 5% or keyboard LEDs by one hardware step |
+| Media keys | Control playback via playerctl |
+| Airplane mode / WLAN | Block all radios or unblock all when already blocked / toggle Wi-Fi |
 | Alt + F4 | Close active window |
 | Super + V | Toggle tiling for the active window |
 | Super + left or right drag | Move or resize a window |

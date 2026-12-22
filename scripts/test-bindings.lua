@@ -36,3 +36,17 @@ for key, direction in pairs({ ["ALT + Tab"] = "next", ["ALT + SHIFT + Tab"] = "p
 	bindings[key].command()
 	assert(table.concat(calls, ",") == direction .. ",top")
 end
+assert(config.input.touchpad.natural_scroll and not config.input.natural_scroll)
+for _, key in ipairs({ "AudioRaiseVolume", "AudioLowerVolume", "MonBrightnessUp",
+	"MonBrightnessDown", "KbdBrightnessUp", "KbdBrightnessDown" }) do
+	local binding = bindings["XF86" .. key]
+	assert(binding.options.repeating and binding.options.locked, key)
+end
+for _, key in ipairs({ "AudioMute", "AudioMicMute", "AudioPlay", "KbdLightOnOff", "RFKill", "WLAN" }) do
+	assert(not bindings["XF86" .. key].options.repeating, key)
+end
+for _, key in ipairs({ "Print", "SHIFT + Print" }) do
+	assert(not bindings[key].options.locked)
+	assert(bindings[key].command:match("grim .*wl%-copy %-%-type image/png"))
+end
+assert(bindings["SHIFT + Print"].command:match("slurp%) &&"))

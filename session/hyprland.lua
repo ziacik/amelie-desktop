@@ -4,7 +4,7 @@ local shell = root .. "amelie-desktop"
 hl.env("AMELIE_SESSION", "1")
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
-	input = { kb_layout = "us,sk" },
+	input = { kb_layout = "us,sk", touchpad = { natural_scroll = true } },
 	general = {
 		gaps_in = 0, gaps_out = 0, border_size = 0,
 		resize_on_border = true, extend_border_grab_area = 6,
@@ -53,3 +53,34 @@ for i = 1, 9 do
 	hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
 	hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
 end
+
+-- Only continuous controls should repeat when held.
+local function laptop_key(key, command, repeatable)
+	hl.bind("XF86" .. key, hl.dsp.exec_cmd("/usr/bin/" .. command), {
+		locked = true, repeating = repeatable or false,
+	})
+end
+laptop_key("AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", true)
+laptop_key("AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", true)
+laptop_key("AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+laptop_key("AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
+laptop_key("MonBrightnessUp", "brightnessctl -c backlight set +5%", true)
+laptop_key("MonBrightnessDown", "brightnessctl -c backlight -n1 set 5%-", true)
+local keyboard = "brightnessctl -d '*kbd_backlight*' "
+laptop_key("KbdBrightnessUp", keyboard .. "set +1", true)
+laptop_key("KbdBrightnessDown", keyboard .. "set 1-", true)
+laptop_key("KbdLightOnOff", keyboard .. 'get | grep -qx 0 && level=100% || level=0; ' .. keyboard .. 'set "$level"')
+laptop_key("AudioPlay", "playerctl play-pause")
+laptop_key("AudioPause", "playerctl pause")
+laptop_key("AudioNext", "playerctl next")
+laptop_key("AudioPrev", "playerctl previous")
+laptop_key("AudioStop", "playerctl stop")
+
+-- In a mixed state, block all radios together. Never invert each separately.
+hl.bind("XF86RFKill", hl.dsp.exec_cmd(
+	"grep -qx 0 /sys/class/rfkill/rfkill*/soft; case $? in 0) rfkill block all;; 1) rfkill unblock all;; esac"))
+hl.bind("XF86WLAN", hl.dsp.exec_cmd("/usr/bin/rfkill toggle wlan"))
+
+local copy_png = " | /usr/bin/wl-copy --type image/png"
+hl.bind("Print", hl.dsp.exec_cmd("/usr/bin/grim -" .. copy_png))
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd('area=$(/usr/bin/slurp) && /usr/bin/grim -g "$area" -' .. copy_png))

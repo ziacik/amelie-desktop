@@ -9,7 +9,7 @@ if [[ -z $root ]]; then
 		exit 1
 	fi
 	if [[ ! -r /etc/pam.d/system-auth && ! -r /usr/lib/pam.d/system-auth ]]; then echo "Missing system-auth PAM configuration" >&2; exit 1; fi
-	for program in start-hyprland Hyprland python3 hyprctl swaybg jq foot hyprshutdown systemctl gio; do
+	for program in start-hyprland Hyprland python3 hyprctl swaybg jq foot hyprshutdown systemctl gio brightnessctl wpctl playerctl grim slurp wl-copy rfkill; do
 		if [[ ! -x /usr/bin/$program ]]; then
 			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
 			exit 1
