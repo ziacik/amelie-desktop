@@ -47,6 +47,7 @@ struct Output {
 	scale: i32,
 	pending: Option<Instant>,
 	dirty: bool,
+	started: bool,
 }
 impl Output {
 	fn tick(&mut self, gpu: &Rc<Display>, q: &Q, path: &CStr) -> Result<()> {
@@ -63,7 +64,13 @@ impl Output {
 			self.player = Some(Player::new(gpu.clone(), wl, size, path, self.index)?);
 		}
 		let player = self.player.as_mut().unwrap();
-		self.dirty |= player.update()?;
+		// Do not commit an empty EGL buffer while the decoder is still opening.
+		let frame = player.update()?;
+		self.started |= frame;
+		self.dirty |= frame;
+		if !self.started {
+			return Ok(());
+		}
 		// At most one outstanding frame per monitor. If it is occluded the
 		// compositor withholds the callback until that monitor is visible.
 		if let Some(sent) = self.pending {
@@ -72,6 +79,7 @@ impl Output {
 			player.pause(false)?;
 			if self.dirty {
 				wl.set_buffer_scale(self.scale);
+				wl.damage(0, 0, i32::MAX, i32::MAX);
 				wl.frame(q, wl.clone());
 				player.present(size)?;
 				self.pending = Some(Instant::now());
@@ -122,6 +130,7 @@ impl OutputHandler for App {
 			scale,
 			pending: None,
 			dirty: true,
+			started: false,
 		});
 		self.next += 1;
 	}

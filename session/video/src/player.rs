@@ -121,7 +121,22 @@ impl Player {
 		index: u32,
 	) -> Result<Self> {
 		let window = WlEglSurface::new(wl.id(), size.0, size.1)?;
-		let context = egl::API.create_context(gpu.display, gpu.config, None, &[egl::NONE])?;
+		let context = egl::API
+			.create_context(
+				gpu.display,
+				gpu.config,
+				None,
+				&[
+					egl::CONTEXT_MAJOR_VERSION,
+					3,
+					egl::CONTEXT_MINOR_VERSION,
+					3,
+					egl::CONTEXT_OPENGL_PROFILE_MASK,
+					egl::CONTEXT_OPENGL_CORE_PROFILE_BIT,
+					egl::NONE,
+				],
+			)
+			.or_else(|_| egl::API.create_context(gpu.display, gpu.config, None, &[egl::NONE]))?;
 		// The native window is kept until after destroy_surface in Drop.
 		let surface = unsafe {
 			egl::API.create_window_surface(gpu.display, gpu.config, window.ptr().cast_mut(), None)
@@ -296,6 +311,10 @@ impl Player {
 			))?;
 		}
 		egl::API.swap_buffers(self.gpu.display, self.surface)?;
+		// This player owns the swap chain, so mpv can use presentation feedback.
+		unsafe {
+			mpv::mpv_render_context_report_swap(self.render);
+		}
 		Ok(())
 	}
 }

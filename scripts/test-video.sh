@@ -13,6 +13,10 @@ if grep -Ei 'NEEDED.*lib(gtk|Qt|epoxy)' <<< "$deps"; then
 fi
 tmp=$XDG_RUNTIME_DIR
 cleanup() {
+	if [[ -f $tmp/protocol ]]; then
+		grep -Ec 'wl_surface.*commit' "$tmp/protocol" || :
+		tail -22 "$tmp/protocol"
+	fi
 	if [[ -n ${player:-} ]]; then kill "$player" 2>/dev/null || :; fi
 	if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || :; fi
 	wait || :
@@ -30,7 +34,7 @@ for i in {1..250}; do
 	sleep .1
 done
 : "${WAYLAND_DISPLAY:?No headless output}"
-target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
+WAYLAND_DEBUG=client target/amelie-video "$tmp/test.mp4" > "$tmp/status" 2>"$tmp/protocol" &
 player=$!
 for i in {1..250}; do
 	kill -0 "$player"
