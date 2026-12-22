@@ -1,4 +1,5 @@
 mod catalog;
+mod feedback;
 mod palette;
 mod session;
 mod snapshot;
@@ -53,6 +54,7 @@ enum Msg {
 	SessionDone(Result<(), &'static str>),
 	Run,
 	Volume(Option<String>),
+	Feedback(Option<feedback::Notice>),
 	Mute,
 }
 
@@ -67,6 +69,7 @@ struct Desktop {
 	wheel: f32,
 	now: DateTime<Local>,
 	volume: Option<String>,
+	feedback: Option<feedback::Notice>,
 	windows: Vec<windows::Window>,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
@@ -143,6 +146,7 @@ impl Desktop {
 			wheel: 0.,
 			now: Local::now(),
 			volume: None,
+			feedback: None,
 			results: (0..apps.len()).collect(),
 			windows: vec![],
 			apps,
@@ -157,7 +161,13 @@ impl Desktop {
 	fn boot(mode: Mode) -> (Self, Task<Msg>) {
 		let mut desktop = Self::new(mode);
 		let task = if mode == Mode::Panel {
-			sound_task(false)
+			let (tx, rx) = futures::channel::mpsc::unbounded();
+			std::thread::spawn(move || {
+				if let Err(error) = feedback::listen(|notice| tx.unbounded_send(notice).is_ok()) {
+					eprintln!("Panel feedback: {error}");
+				}
+			});
+			Task::batch([sound_task(false), Task::stream(rx).map(Msg::Feedback)])
 		} else if mode == Mode::Windows {
 			if let Some(rows) = windows::list() {
 				desktop.results = (0..rows.len()).collect();
@@ -235,6 +245,16 @@ impl Desktop {
 				}
 			}
 			Msg::Volume(v) => self.volume = v,
+			Msg::Feedback(notice) => {
+				if let Some(value) = &notice {
+					match value.label.as_str() {
+						"Hlasitosť" => self.volume = value.percent.map(|p| format!("{p} %")),
+						"Stíšené" => self.volume = Some(value.label.clone()),
+						_ => {}
+					}
+				}
+				self.feedback = notice;
+			}
 			Msg::Mute => return sound_task(true),
 			Msg::Toggle | Msg::ShowWindows if self.mode == Mode::Panel => {
 				let command = match msg {
@@ -411,6 +431,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let mode = match command.as_str() {
 		"preview" => Mode::Preview,
 		"panel" => Mode::Panel,
+		"feedback" => {
+			let label = args.next().ok_or("Missing feedback label")?;
+			feedback::send(&label, &args.next().unwrap_or_default())?;
+			return Ok(());
+		}
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
 		"launcher" => Mode::Launcher,
 		"windows" => Mode::Windows,

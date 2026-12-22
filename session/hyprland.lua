@@ -29,7 +29,6 @@ hl.window_rule({ match = { class = ".*" }, float = true })
 hl.on("hyprland.start", function()
 	hl.exec_cmd("/usr/bin/python3 -I " .. root .. "monitors.py")
 	hl.exec_cmd(root .. "wallpaper")
-	hl.exec_cmd("/usr/bin/swayosd-server -s " .. root .. "osd.css")
 	hl.exec_cmd(shell .. " panel")
 end)
 

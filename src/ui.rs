@@ -98,6 +98,53 @@ fn icon(app: &App, size: f32, alpha: f32) -> Ui<'static> {
 	.into()
 }
 
+fn indicator(d: &Desktop) -> Ui<'_> {
+	use iced::widget::progress_bar;
+	let Some(value) = &d.feedback else {
+		return space().width(Fill).into();
+	};
+	let accent = d.palette.accent;
+	let mut content = row![].spacing(10).align_y(Center);
+	let icon = match value.label.as_str() {
+		"Hlasitosť" => "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
+		"Stíšené" => "M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6",
+		"Jas" => {
+			"M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"
+		}
+		"Klávesnica" => "M2 5h20v14H2z M6 9h.1m4 0h.1m4 0h.1m4 0h.1 M7 14h10",
+		_ => "M5 12l5 5L20 7",
+	};
+	content = content
+		.push(glyph(icon, 18))
+		.push(text(value.label.as_str()).size(14).font(SEMI).color(WHITE));
+	if let Some(percent) = value.percent {
+		content = content
+			.push(
+				progress_bar(0.0..=100.0, f32::from(percent))
+					.length(116)
+					.girth(6)
+					.style(move |_| progress_bar::Style {
+						background: WHITE.scale_alpha(0.16).into(),
+						bar: accent.into(),
+						border: Border::default().rounded(3),
+					}),
+			)
+			.push(
+				text(format!("{percent} %"))
+					.font(SEMI)
+					.size(14)
+					.color(accent),
+			);
+	}
+	container(
+		container(content)
+			.padding([5, 12])
+			.style(move |_| fill(accent.scale_alpha(0.11)).border(Border::default().rounded(16))),
+	)
+	.center_x(Fill)
+	.into()
+}
+
 fn panel(d: &Desktop) -> Ui<'_> {
 	let logo = svg(svg::Handle::from_memory(
 		&include_bytes!("../assets/mark.svg")[..],
@@ -149,7 +196,7 @@ fn panel(d: &Desktop) -> Ui<'_> {
 		.padding([5, 10])
 		.style(action)
 		.on_press_maybe((d.mode == Mode::Panel).then_some(Msg::ShowWindows));
-	container(row![apps, windows, space().width(Fill), status].align_y(Center))
+	container(row![apps, windows, indicator(d), status].align_y(Center))
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)

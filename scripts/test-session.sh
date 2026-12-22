@@ -29,7 +29,6 @@ echo '-- outdated' > "$dir/hyprland.lua"
 cmp "$dir/montmartre.png" assets/montmartre.png
 ./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua
-cmp "$dir/osd.css" session/osd.css
 bash scripts/test-controls.sh "$dir/controls.sh"
 cmp "$dir/monitors.py" session/monitors.py
 python3 -B scripts/test-monitors.py "$dir/monitors.py"

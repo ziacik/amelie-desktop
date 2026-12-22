@@ -1,18 +1,11 @@
 #!/usr/bin/env bash
-# Keep the hardware controls independent of the display service.
+# Keep the hardware controls independent of the panel.
 set -euo pipefail
 export LC_NUMERIC=C LC_MESSAGES=C
 unset LC_ALL
 
 message() {
-	swayosd-client --custom-icon "$1" --custom-message "$2" || :
-}
-
-meter() {
-	local percent=$2 fraction
-	printf -v fraction '%d.%02d' "$((percent / 100))" "$((percent % 100))"
-	(( percent <= 100 )) || fraction=1.00
-	swayosd-client --custom-icon "$1" --custom-progress "$fraction" --custom-progress-text "$percent%" || :
+	"${BASH_SOURCE[0]%/*}/amelie-desktop" feedback "$@" || :
 }
 
 case "$1" in
@@ -29,29 +22,24 @@ case "$1" in
 		state=$(LC_ALL=C wpctl get-volume "$device")
 		if [[ $1 == AudioMicMute ]]; then
 			if [[ $state == *"[MUTED]"* ]]; then
-				message microphone-sensitivity-muted-symbolic "Mikrofón vypnutý"
+				message "Mikrofón vypnutý"
 			else
-				message audio-input-microphone-symbolic "Mikrofón zapnutý"
+				message "Mikrofón zapnutý"
 			fi
 		elif [[ $state == *"[MUTED]"* ]]; then
-			message audio-volume-muted-symbolic "Stíšené"
+			message "Stíšené"
 		else
 			read -r _ volume _ <<< "$state"
 			percent=$(awk -v v="$volume" 'BEGIN {print int(v * 100 + 0.5)}')
-			icon=audio-volume-high-symbolic
-			if (( percent == 0 )); then icon=audio-volume-muted-symbolic
-			elif (( percent < 34 )); then icon=audio-volume-low-symbolic
-			elif (( percent < 67 )); then icon=audio-volume-medium-symbolic
-			fi
-			meter "$icon" "$percent"
+			message Hlasitosť "$percent"
 		fi ;;
 	MonBrightnessUp|MonBrightnessDown|KbdBrightnessUp|KbdBrightnessDown|KbdLightOnOff)
 		if [[ $1 == Kbd* ]]; then
 			device=(-d '*kbd_backlight*')
-			icon=keyboard-brightness-symbolic
+			label=Klávesnica
 		else
 			device=(-c backlight -n1)
-			icon=display-brightness-symbolic
+			label=Jas
 		fi
 		case "$1" in
 			MonBrightnessUp) step=+5% ;;
@@ -64,17 +52,17 @@ case "$1" in
 		esac
 		state=$(brightnessctl -m "${device[@]}" set "$step")
 		IFS=, read -r _ _ _ percent _ <<< "$state"
-		[[ $percent =~ ^[0-9]+%$ ]] && meter "$icon" "${percent%\%}" ;;
+		[[ $percent =~ ^[0-9]+%$ ]] && message "$label" "${percent%\%}" ;;
 	AudioPlay) playerctl play-pause
 		if [[ $(playerctl status) == Playing ]]; then
-			message media-playback-start-symbolic "Prehrávanie"
+			message "Prehrávanie"
 		else
-			message media-playback-pause-symbolic "Pozastavené"
+			message "Pozastavené"
 		fi ;;
-	AudioPause) playerctl pause && message media-playback-pause-symbolic "Pozastavené" ;;
-	AudioNext) playerctl next && message media-skip-forward-symbolic "Ďalšia skladba" ;;
-	AudioPrev) playerctl previous && message media-skip-backward-symbolic "Predošlá skladba" ;;
-	AudioStop) playerctl stop && message media-playback-stop-symbolic "Zastavené" ;;
+	AudioPause) playerctl pause && message "Pozastavené" ;;
+	AudioNext) playerctl next && message "Ďalšia skladba" ;;
+	AudioPrev) playerctl previous && message "Predošlá skladba" ;;
+	AudioStop) playerctl stop && message "Zastavené" ;;
 	RFKill|WLAN)
 		target=all
 		[[ $1 == WLAN ]] && target=wlan
@@ -87,12 +75,12 @@ case "$1" in
 		(( ${#states[@]} )) || exit 1
 		if [[ ${states[*]} == *0* ]]; then
 			rfkill block "$target"
-			if [[ $target == all ]]; then message airplane-mode-symbolic "Letový režim zapnutý"
-			else message network-wireless-offline-symbolic "Wi-Fi vypnuté"; fi
+			if [[ $target == all ]]; then message "Letový režim zapnutý"
+			else message "Wi-Fi vypnuté"; fi
 		else
 			rfkill unblock "$target"
-			if [[ $target == all ]]; then message network-wireless-symbolic "Letový režim vypnutý"
-			else message network-wireless-symbolic "Wi-Fi zapnuté"; fi
+			if [[ $target == all ]]; then message "Letový režim vypnutý"
+			else message "Wi-Fi zapnuté"; fi
 		fi ;;
 	Print|Region)
 		args=()
@@ -101,6 +89,6 @@ case "$1" in
 			args=(-g "$area")
 		fi
 		grim "${args[@]}" - | wl-copy --type image/png
-		message camera-photo-symbolic "Snímka v schránke" ;;
+		message "Snímka v schránke" ;;
 	*) exit 2 ;;
 esac
