@@ -18,7 +18,12 @@ grep -qx existing "$entry"
 rm "$entry"
 echo original > "$(dirname "$entry")/gnome.desktop"
 ./scripts/install-session.sh
+ln "$dir/hyprland.lua" "$tmp/original.lua"
 ./scripts/install-session.sh
+[[ "$tmp/original.lua" -ef "$dir/hyprland.lua" ]]
+echo '-- outdated' > "$dir/hyprland.lua"
+./scripts/install-session.sh
+[[ ! "$tmp/original.lua" -ef "$dir/hyprland.lua" ]]
 "$dir/amelie-desktop" --help
 "$dir/amelie-lock" --check
 cmp "$dir/montmartre.png" assets/montmartre.png

@@ -33,7 +33,15 @@ target/amelie-lock --check
 "${admin[@]}" install -m755 target/amelie-video "$dir/amelie-video"
 "${admin[@]}" install -m755 target/amelie-lock "$dir/amelie-lock"
 "${admin[@]}" install -m755 session/wallpaper "$dir/wallpaper"
-"${admin[@]}" install -m644 session/hyprland.lua session/monitors.py assets/montmartre.png "$dir/"
+"${admin[@]}" install -m644 session/monitors.py assets/montmartre.png "$dir/"
+# Hyprland watches this path during upgrades. Never unlink the live config.
+if ! cmp -s session/hyprland.lua "$dir/hyprland.lua"; then
+	config_tmp=$("${admin[@]}" mktemp "$dir/.hyprland.lua.XXXXXXXX")
+	trap '"${admin[@]}" rm -f -- "$config_tmp"' EXIT
+	"${admin[@]}" install -m644 session/hyprland.lua "$config_tmp"
+	"${admin[@]}" mv -fT -- "$config_tmp" "$dir/hyprland.lua"
+	trap - EXIT
+fi
 # Publish the login option only once all its dependencies are installed.
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
 printf 'Installed Amélie Desktop at %s\n' "$entry"
