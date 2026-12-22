@@ -30,7 +30,7 @@ for i in {1..250}; do
 	sleep .1
 done
 : "${WAYLAND_DISPLAY:?No headless output}"
-target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
+AMELIE_VIDEO_VERBOSE=1 target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
 player=$!
 for i in {1..250}; do
 	kill -0 "$player"

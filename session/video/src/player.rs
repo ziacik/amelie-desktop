@@ -70,7 +70,7 @@ pub struct Player {
 	window: WlEglSurface,
 	gl: glow::Context,
 	fbo: glow::NativeFramebuffer,
-	color: glow::NativeRenderbuffer,
+	color: glow::NativeTexture,
 	surface: egl::Surface,
 	context: egl::Context,
 	gpu: Rc<Display>,
@@ -155,7 +155,7 @@ impl Player {
 		};
 		// Render to a known opaque attachment regardless of the native EGL format.
 		// Its storage is allocated on the first frame and reused until resize.
-		let (fbo, color) = unsafe { (gl.create_framebuffer()?, gl.create_renderbuffer()?) };
+		let (fbo, color) = unsafe { (gl.create_framebuffer()?, gl.create_texture()?) };
 		let mut p = Self {
 			fbo,
 			color,
@@ -212,6 +212,12 @@ impl Player {
 				))?;
 			}
 			check(mpv::mpv_initialize(self.mpv))?;
+			let level = if std::env::var_os("AMELIE_VIDEO_VERBOSE").is_some() {
+				c"v"
+			} else {
+				c"warn"
+			};
+			check(mpv::mpv_request_log_messages(self.mpv, level.as_ptr()))?;
 			let mut gl = mpv::mpv_opengl_init_params {
 				get_proc_address: Some(resolve),
 				get_proc_address_ctx: null_mut(),
@@ -271,6 +277,14 @@ impl Player {
 				check(event.error)?;
 				match event.event_id {
 					mpv::mpv_event_id_MPV_EVENT_NONE => break,
+					mpv::mpv_event_id_MPV_EVENT_LOG_MESSAGE => {
+						let msg = &*event.data.cast::<mpv::mpv_event_log_message>();
+						eprint!(
+							"[{}] {}",
+							CStr::from_ptr(msg.prefix).to_string_lossy(),
+							CStr::from_ptr(msg.text).to_string_lossy()
+						);
+					}
 					mpv::mpv_event_id_MPV_EVENT_END_FILE | mpv::mpv_event_id_MPV_EVENT_SHUTDOWN => {
 						return Err("video playback stopped".into());
 					}
@@ -302,21 +316,35 @@ impl Player {
 			self.window.resize(size.0, size.1, 0, 0);
 			unsafe {
 				self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-				self.gl
-					.bind_renderbuffer(glow::RENDERBUFFER, Some(self.color));
-				self.gl
-					.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, size.0, size.1);
-				self.gl.framebuffer_renderbuffer(
+				self.gl.bind_texture(glow::TEXTURE_2D, Some(self.color));
+				self.gl.tex_parameter_i32(
+					glow::TEXTURE_2D,
+					glow::TEXTURE_MIN_FILTER,
+					glow::LINEAR as i32,
+				);
+				self.gl.tex_image_2d(
+					glow::TEXTURE_2D,
+					0,
+					glow::RGBA8 as i32,
+					size.0,
+					size.1,
+					0,
+					glow::RGBA,
+					glow::UNSIGNED_BYTE,
+					glow::PixelUnpackData::Slice(None),
+				);
+				self.gl.framebuffer_texture_2d(
 					glow::FRAMEBUFFER,
 					glow::COLOR_ATTACHMENT0,
-					glow::RENDERBUFFER,
+					glow::TEXTURE_2D,
 					Some(self.color),
+					0,
 				);
 				if self.gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE
 				{
 					return Err("incomplete video framebuffer".into());
 				}
-				self.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+				self.gl.bind_texture(glow::TEXTURE_2D, None);
 				self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
 			}
 			self.size = size;
@@ -391,7 +419,7 @@ impl Drop for Player {
 				mpv::mpv_render_context_free(self.render);
 			}
 			self.gl.delete_framebuffer(self.fbo);
-			self.gl.delete_renderbuffer(self.color);
+			self.gl.delete_texture(self.color);
 			if !self.mpv.is_null() {
 				mpv::mpv_terminate_destroy(self.mpv);
 			}
