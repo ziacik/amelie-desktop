@@ -1,4 +1,5 @@
 mod catalog;
+mod palette;
 mod session;
 mod snapshot;
 use session::Action;
@@ -31,6 +32,8 @@ enum Mode {
 #[derive(Clone, Debug)]
 enum Msg {
 	Tick,
+	Sample,
+	Fade,
 	Toggle,
 	Focus,
 	Animate,
@@ -51,6 +54,7 @@ enum Msg {
 }
 
 struct Desktop {
+	palette: palette::Palette,
 	mode: Mode,
 	open: bool,
 	reveal: Option<std::time::Instant>,
@@ -121,6 +125,7 @@ impl Desktop {
 		};
 		Self {
 			mode,
+			palette: palette::Palette::new(mode == Mode::Preview),
 			open: mode != Mode::Panel,
 			reveal: None,
 			progress: 1.,
@@ -203,6 +208,8 @@ impl Desktop {
 					Err(error) => self.error = Some(error.into()),
 				}
 			}
+			Msg::Sample => self.palette.refresh(),
+			Msg::Fade => self.palette.advance(),
 			Msg::Tick => {
 				self.now = Local::now();
 				if self.mode == Mode::Panel {
@@ -331,7 +338,17 @@ impl Desktop {
 		} else {
 			Subscription::none()
 		};
-		Subscription::batch([clock, keys, motion])
+		let sample = if self.mode == Mode::Preview {
+			Subscription::none()
+		} else {
+			time::every(Duration::from_secs(1)).map(|_| Msg::Sample)
+		};
+		let fade = if self.palette.changing() {
+			time::every(Duration::from_millis(50)).map(|_| Msg::Fade)
+		} else {
+			Subscription::none()
+		};
+		Subscription::batch([clock, keys, motion, sample, fade])
 	}
 }
 

@@ -60,6 +60,10 @@ To remove the session, log back into GNOME and run:
 
 This removes only the session files. Packages and the separate Hyprland login entry provided by the distribution remain.
 
+## Live palette
+
+The panel and Focus tint their backgrounds, selection, search field and marker from the current wallpaper. Preview uses Montmartre. Still images are sampled once. During playback the video helper downsamples the wallpaper on the GPU at most once per second across all outputs, then reads 16 × 16 RGBA pixels. It never captures application windows. The session shares this sample via the Wayland socket path plus `.amelie-palette` and removes it on exit. Colors ease toward the new hue, with a coral fallback for neutral or missing samples.
+
 ## Animated wallpapers
 
 Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). The `amelie-video` helper in `session/video` embeds libmpv. The Rust player uses wayland-client, Smithay Client Toolkit and EGL/OpenGL directly on Wayland, with silent looping playback and one decoder per output. Each player requests `hwdec=auto` and pauses if the compositor stops delivering frames for two seconds. If the file is missing or playback fails, Amélie tries the matching still, then the bundled Montmartre wallpaper.

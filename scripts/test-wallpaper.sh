@@ -17,6 +17,10 @@ mkdir -p "$(dirname "$state")"
 touch "$WAYLAND_DISPLAY" "$tmp/photo.jpg" "$tmp/movie 1.mp4" "$tmp/broken.mp4"
 cat > "$tmp/swaybg" <<'STUB'
 #!/usr/bin/env bash
+if [[ $1 == --palette ]]; then
+	head -c 1024 /dev/zero
+	exit 0
+fi
 echo "${0##*/} $*" >> "$log"
 [[ ${!#} != */broken.mp4 ]] || exit 1
 exec /bin/sleep 60
@@ -56,4 +60,5 @@ rm "$tmp/photo.jpg"
 expect "/montmartre.png"
 rm "$WAYLAND_DISPLAY"
 wait "$job"
+[[ ! -e $WAYLAND_DISPLAY.amelie-palette ]]
 job=

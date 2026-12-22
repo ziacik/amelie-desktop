@@ -199,6 +199,12 @@ fn main() -> Result<()> {
 	let file = env::args_os()
 		.nth(1)
 		.ok_or("expected an absolute video path")?;
+	if file == "--palette" {
+		let path = env::args_os().nth(2).ok_or("missing still image")?;
+		let image = image::open(path)?.thumbnail_exact(16, 16).to_rgba8();
+		io::Write::write_all(&mut io::stdout(), &image)?;
+		return Ok(());
+	}
 	if file == "--check" {
 		println!(
 			"libmpv API {}, Wayland EGL/OpenGL, hwdec=auto",

@@ -105,7 +105,7 @@ fn panel(d: &Desktop) -> Ui<'_> {
 	.width(24)
 	.height(24);
 	let apps = button(
-		row![logo, text("Amélie").font(SEMI).size(15)]
+		row![logo, text("Amélie").font(SEMI).size(15).color(d.palette.accent)]
 			.spacing(8)
 			.align_y(Center),
 	)
@@ -146,7 +146,7 @@ fn panel(d: &Desktop) -> Ui<'_> {
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)
-		.style(|_| fill(color!(0x171619)))
+		.style(|_| fill(d.palette.tint(0.19).scale_alpha(0.94)))
 		.into()
 }
 
@@ -175,11 +175,11 @@ fn orbit(d: &Desktop, width: f32) -> Ui<'_> {
 				let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
 				let a = if hover { 1. } else { emphasis };
 				button::Style {
-					background: Some(color!(0xfff0e2).scale_alpha(a * 0.135).into()),
+					background: Some(d.palette.accent.scale_alpha(a * 0.21).into()),
 					border: Border {
 						width: 1.,
 						radius: (0.28 * side).into(),
-						color: Color::WHITE.scale_alpha(0.34 * a),
+						color: d.palette.accent.scale_alpha(0.52 * a),
 					},
 					shadow: Shadow {
 						color: Color::BLACK.scale_alpha(a * 0.24),
@@ -207,7 +207,7 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			icon: MUTED,
 			placeholder: color!(0xe1dade),
 			value: WHITE,
-			selection: color!(0x9a2c41),
+			selection: d.palette.tint(0.53),
 		});
 	let field = container(
 		row![
@@ -224,10 +224,10 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	.max_width(372)
 	.width(Fill)
 	.style(|_| {
-		fill(color!(0x181519).scale_alpha(0.65)).border(Border {
+		fill(d.palette.tint(0.22).scale_alpha(0.81)).border(Border {
 			radius: 28.into(),
 			width: 1.,
-			color: WHITE.scale_alpha(0.26),
+			color: d.palette.accent.scale_alpha(0.36),
 		})
 	});
 	let name = d
@@ -255,7 +255,7 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	let marker = container(space())
 		.width(26)
 		.height(3)
-		.style(|_| fill(color!(0xff8a78)).border(Border::default().rounded(2)));
+		.style(|_| fill(d.palette.accent).border(Border::default().rounded(2)));
 	let stage = stack![
 		arc,
 		container(column![marker, caption].spacing(6).align_x(Center))
@@ -318,8 +318,8 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 			let shade = iced::gradient::Linear::new(std::f32::consts::PI)
 				.add_stop(0., color!(0x130e18).scale_alpha(0.12 * opacity))
 				.add_stop(0.3, color!(0x120e17).scale_alpha(0.2 * opacity))
-				.add_stop(0.69, color!(0x110e18).scale_alpha(0.82 * opacity))
-				.add_stop(1., color!(0x0e0d12).scale_alpha(0.96 * opacity));
+				.add_stop(0.69, d.palette.tint(0.16).scale_alpha(0.82 * opacity))
+				.add_stop(1., d.palette.tint(0.09).scale_alpha(0.96 * opacity));
 			container::Style::default().background(shade)
 		});
 		layers = layers.push(shade).push(launcher(d));

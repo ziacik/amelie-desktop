@@ -5,6 +5,7 @@ root=$(dirname "$0")
 state="${XDG_CONFIG_HOME:-$HOME/.config}/ai-wallpaper/state.json"
 socket=${WAYLAND_DISPLAY:?}
 [[ $socket == /* ]] || socket="${XDG_RUNTIME_DIR:?}/$socket"
+palette="$socket.amelie-palette"
 player=
 stop() {
 	if [[ -n $player ]]; then
@@ -15,7 +16,7 @@ stop() {
 }
 cleanup() {
 	stop
-	rm -f -- "$socket.amelie-video"
+	rm -f -- "$socket.amelie-video" "$palette" "$palette.tmp"
 }
 trap cleanup EXIT
 trap 'exit 0' TERM INT HUP
@@ -59,13 +60,18 @@ while [[ -e $socket ]]; do
 	if [[ $current != "$next" ]]; then
 		stop
 		current=$next
+		rm -f -- "$palette"
 		if [[ $next == video:* ]]; then
-			"$root/amelie-video" "$video" > "$socket.amelie-video" &
+			AMELIE_PALETTE="$palette" "$root/amelie-video" "$video" > "$socket.amelie-video" &
+			player=$!
 		else
 			rm -f -- "$socket.amelie-video"
 			swaybg -m fill -i "${next#*:}" &
+			player=$!
+			if [[ -x $root/amelie-video ]] && "$root/amelie-video" --palette "${next#*:}" > "$palette.tmp"; then
+				mv -f -- "$palette.tmp" "$palette"
+			fi
 		fi
-		player=$!
 	fi
 	sleep 2
 done

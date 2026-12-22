@@ -3,10 +3,12 @@ use glow::HasContext;
 use khronos_egl as egl;
 use libmpv2_sys as mpv;
 use std::{
+	cell::Cell,
 	ffi::{CStr, c_char, c_void},
 	os::fd::{AsRawFd, OwnedFd},
 	ptr::{self, null_mut},
 	rc::Rc,
+	time::{Duration, Instant},
 };
 use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
@@ -16,6 +18,8 @@ pub struct Display {
 	display: egl::Display,
 	config: egl::Config,
 	pub wake: OwnedFd,
+	palette: Option<std::path::PathBuf>,
+	sampled: Cell<Option<Instant>>,
 }
 
 impl Display {
@@ -54,6 +58,8 @@ impl Display {
 			display,
 			config,
 			wake,
+			palette: std::env::var_os("AMELIE_PALETTE").map(Into::into),
+			sampled: Cell::new(None),
 		}))
 	}
 }
@@ -422,6 +428,49 @@ impl Player {
 		Ok(())
 	}
 
+	// Use a corner of the back buffer as scratch before the full-size blit.
+	// All outputs share one sampling clock. Lock players have no palette path.
+	fn sample(&self) {
+		let Some(path) = &self.gpu.palette else {
+			return;
+		};
+		let (w, h) = self.size;
+		if w < 16 || h < 16 {
+			return;
+		}
+		if let Some(last) = self.gpu.sampled.get()
+			&& last.elapsed() < Duration::from_secs(1)
+		{
+			return;
+		}
+		self.gpu.sampled.set(Some(Instant::now()));
+		let gl = &self.gl;
+		let mut pixels = [0; 1024];
+		unsafe {
+			gl.blit_framebuffer(0, 0, w, h, 0, 0, 16, 16, glow::COLOR_BUFFER_BIT, glow::LINEAR);
+			gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+			gl.read_buffer(glow::BACK);
+			gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+			gl.pixel_store_i32(glow::PACK_ROW_LENGTH, 0);
+			gl.pixel_store_i32(glow::PACK_SKIP_ROWS, 0);
+			gl.pixel_store_i32(glow::PACK_SKIP_PIXELS, 0);
+			gl.read_pixels(
+				0,
+				0,
+				16,
+				16,
+				glow::RGBA,
+				glow::UNSIGNED_BYTE,
+				glow::PixelPackData::Slice(Some(&mut pixels)),
+			);
+			gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
+		}
+		let temp = path.with_extension("amelie-palette.tmp");
+		if std::fs::write(&temp, pixels).is_ok() {
+			let _ = std::fs::rename(temp, path);
+		}
+	}
+
 	pub fn present(&self) -> Result<()> {
 		let size = self.size;
 		self.current()?;
@@ -432,6 +481,7 @@ impl Player {
 			self.gl.read_buffer(glow::COLOR_ATTACHMENT0);
 			self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
 			self.gl.draw_buffer(glow::BACK);
+			self.sample();
 			self.gl.blit_framebuffer(
 				0,
 				0,
