@@ -4,4 +4,4 @@ Comment=Amélie on Hyprland
 Type=Application
 TryExec=/usr/bin/start-hyprland
 Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua
-DesktopNames=Hyprland
+DesktopNames=Amelie;Hyprland;

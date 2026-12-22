@@ -2,6 +2,9 @@ local root = "/usr/local/lib/amelie-desktop/"
 local shell = root .. "amelie-desktop"
 
 hl.env("AMELIE_SESSION", "1")
+-- Electron's synchronous keyring selector checks this legacy hint after XDG.
+-- Keep it local to Hyprland's children so other login sessions are unaffected.
+hl.env("GNOME_DESKTOP_SESSION_ID", "this-is-deprecated")
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
 	input = { kb_layout = "us,sk", touchpad = { natural_scroll = true } },

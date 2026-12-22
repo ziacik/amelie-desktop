@@ -34,7 +34,7 @@ python3 -B scripts/test-monitors.py "$dir/monitors.py"
 if command -v lua >/dev/null; then lua scripts/test-bindings.lua "$dir/hyprland.lua"; fi
 cmp "$entry" session/amelie.desktop
 grep -Fxq 'Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua' "$entry"
-grep -Fxq 'DesktopNames=Hyprland' "$entry"
+grep -Fxq 'DesktopNames=Amelie;Hyprland;' "$entry"
 # DesktopNames is a display-manager extension outside the application spec.
 sed '/^DesktopNames=/d' "$entry" > check.desktop
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate check.desktop; fi

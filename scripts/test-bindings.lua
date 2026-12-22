@@ -1,8 +1,9 @@
 local config, rule
-local bindings = {}
+local bindings, environment = {}, {}
 local function noop() end
 hl = {
-	env = noop, monitor = noop, on = noop,
+	env = function(key, value) environment[key] = value end,
+	monitor = noop, on = noop,
 	config = function(value) config = value end,
 	window_rule = function(value) rule = value end,
 	dsp = {
@@ -16,6 +17,8 @@ hl = {
 	end,
 }
 dofile(arg[1])
+assert(environment.GNOME_DESKTOP_SESSION_ID == "this-is-deprecated")
+assert(environment.XDG_CURRENT_DESKTOP == nil, "preserve desktop names set by GDM")
 assert(rule.float and rule.match.class == ".*")
 assert(config.general.border_size == 0 and config.general.resize_on_border)
 assert(config.general.snap.enabled and config.general.snap.monitor_gap > 0)

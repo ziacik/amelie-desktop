@@ -32,6 +32,8 @@ The script compiles as your user, then asks for sudo to install a system-wide se
 
 Save your work, log out, select your account and choose **Amélie Desktop** from the gear menu before entering your password. Choose GNOME the same way to return. If the new entry is missing, reboot. If GDM returns to login on first launch, try once more or select GNOME.
 
+GDM sets `XDG_CURRENT_DESKTOP=Amelie:Hyprland` so portal lookup can fall back to Hyprland. Applications started through Focus or a new terminal inherit the legacy `GNOME_DESKTOP_SESSION_ID` hint. This lets Electron's synchronous password storage use an existing Secret Service via libsecret. Other applications that check this hint may also assume GNOME. The hint does not install or unlock a keyring. Log out and back in after updating the session.
+
 Natural scrolling is enabled for touchpads only. Windows open floating, without compositor borders. Drag a window to a display edge to snap it there at its current size. Drag its edge to resize.
 
 | Shortcut | Action |
