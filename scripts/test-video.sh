@@ -20,6 +20,14 @@ cleanup() {
 }
 trap cleanup EXIT
 ffmpeg -v error -f lavfi -i "color=red:s=320x180:r=24,drawbox=color=blue:t=fill:enable='gte(t,0.5)'" -t 1 -c:v libx264 -pix_fmt yuv420p "$tmp/test.mp4"
+# Validate both halves independently of the compositor capture.
+ffmpeg -v error -i "$tmp/test.mp4" -vf fps=4,scale=1:1 -pix_fmt rgb24 -f rawvideo "$tmp/colors"
+python3 - "$tmp/colors" <<'PYTEST'
+import pathlib, sys
+data = pathlib.Path(sys.argv[1]).read_bytes()
+print("Decoded test input", list(data))
+assert data[0] > 180 and data[2] < 70 and data[-1] > 180 and data[-3] < 70
+PYTEST
 printf 'xwayland disable\nswaybg_command -\n' > "$tmp/config"
 sway -c "$tmp/config" &
 server=$!

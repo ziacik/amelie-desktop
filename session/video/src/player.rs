@@ -211,6 +211,22 @@ impl Player {
 					value.as_ptr(),
 				))?;
 			}
+			// Mesa's software drivers cannot share a hardware decoder surface.
+			// Use a single-pass shader and skip direct decoder uploads there.
+			let renderer = self.gl.get_parameter_string(glow::RENDERER);
+			eprintln!("GL renderer: {renderer}");
+			if ["llvmpipe", "softpipe", "swrast"]
+				.iter()
+				.any(|name| renderer.contains(name))
+			{
+				for (k, v) in [
+					(c"vd-lavc-dr", c"no"),
+					(c"gpu-dumb-mode", c"yes"),
+					(c"hwdec", c"no"),
+				] {
+					check(mpv::mpv_set_option_string(self.mpv, k.as_ptr(), v.as_ptr()))?;
+				}
+			}
 			check(mpv::mpv_initialize(self.mpv))?;
 			let level = if std::env::var_os("AMELIE_VIDEO_VERBOSE").is_some() {
 				c"v"
