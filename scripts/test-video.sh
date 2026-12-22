@@ -74,8 +74,8 @@ wrapper=$(dpkg -L libpam-wrapper | grep '/libpam_wrapper.so$')
 printf '%s:amelietest:system-auth\n' "$(id -un)" > "$tmp/users"
 printf 'auth required %s passdb=%s/users\naccount required %s passdb=%s/users\n' "$matrix" "$tmp" "$matrix" "$tmp" > "$tmp/pam/system-auth"
 printf '{"activeId":"test","history":[{"id":"test","videoFile":"%s/test.mp4"}]}' "$tmp" > "$tmp/config-home/ai-wallpaper/state.json"
-cargo test --release --manifest-path session/video/Cargo.toml --locked --target-dir target/video --bin amelie-lock --no-run
-testbin=$(find target/video/release/deps -name 'amelie_lock-*' -type f -executable -print -quit)
+testbin=$(cargo test --release --manifest-path session/video/Cargo.toml --locked --target-dir target/video --bin amelie-lock --no-run --message-format=json |
+    jq -er 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
 LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_DEBUGLEVEL=2 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" "$testbin" --ignored --exact auth::private_pam_stack
 # Keep a keyboard attached to the otherwise input-less headless seat.
 wtype -s 5000 -d 80 wrong -k Return -s 5500 -k Escape -d 80 amelietest -k Return -s 3000 &
