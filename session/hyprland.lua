@@ -3,7 +3,7 @@ local shell = root .. "amelie-desktop"
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
-	input = { kb_layout = "us,sk", kb_options = "grp:alt_shift_toggle" },
+	input = { kb_layout = "us,sk" },
 	general = { gaps_in = 5, gaps_out = 10, border_size = 1 },
 	decoration = { rounding = 12 },
 })
@@ -13,7 +13,11 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd(shell .. " panel")
 end)
 
-hl.bind("SUPER + space", hl.dsp.exec_cmd(shell .. " launcher"))
+-- A bare modifier on release lets Hyprland suppress Focus after a chord.
+for _, key in ipairs({ "Super_L", "Super_R" }) do
+	hl.bind(key, hl.dsp.exec_cmd(shell .. " launcher"), { release = true })
+end
+hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"))
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
 hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("/usr/bin/hyprshutdown"))
 hl.bind("ALT + F4", hl.dsp.window.close())

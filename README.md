@@ -34,14 +34,14 @@ Save your work, log out, select your account and choose **Amélie Desktop** from
 
 | Shortcut | Action |
 | --- | --- |
-| Super + Space | Open Focus |
+| Super (Win), tapped alone | Open Focus on release |
+| Super + Space | Switch US / Slovak keyboard layout |
 | Super + Enter | Open Foot |
 | Alt + F4 | Close active window |
 | Super + V | Toggle floating |
 | Super + left or right drag | Move or resize a window |
 | Super + arrows | Focus a nearby window |
 | Super + 1–9 | Switch workspace (add Shift to send the window there) |
-| Alt + Shift | Switch US / Slovak keyboard layout |
 | Super + Shift + M | Log out via hyprshutdown |
 
 The session starts one panel and the Montmartre wallpaper. There is no automatic screen lock, settings service or graphical logout button yet. If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
