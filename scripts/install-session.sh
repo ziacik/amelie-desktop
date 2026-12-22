@@ -8,7 +8,7 @@ if [[ -z $root ]]; then
 		echo "Run this script as your regular user. It calls sudo after building." >&2
 		exit 1
 	fi
-	for program in start-hyprland Hyprland swaybg jq foot hyprshutdown gio; do
+	for program in start-hyprland Hyprland swaybg jq foot hyprshutdown swaylock systemctl gio; do
 		if [[ ! -x /usr/bin/$program ]]; then
 			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
 			exit 1

@@ -20,7 +20,7 @@ for _, key in ipairs({ "Super_L", "Super_R" }) do
 end
 hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"))
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
-hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("/usr/bin/hyprshutdown"))
+hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))
 hl.bind("ALT + F4", hl.dsp.window.close())
 hl.bind("SUPER + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })

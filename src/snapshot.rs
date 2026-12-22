@@ -107,7 +107,22 @@ mod tests {
 		);
 		assert!(send(right, press.clone()).is_empty());
 		let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
-		assert!(matches!(send(right, release).as_slice(), [Msg::Select(1)]));
+		assert!(matches!(
+			send(right, release.clone()).as_slice(),
+			[Msg::Select(1)]
+		));
+		for (x, expected) in [
+			(374., crate::Action::Lock),
+			(466., crate::Action::Suspend),
+			(558., crate::Action::Logout),
+			(650., crate::Action::PowerOff),
+		] {
+			let cursor = mouse::Cursor::Available(Point::new(x, 725.));
+			assert!(send(cursor, press.clone()).is_empty());
+			assert!(
+				matches!(send(cursor,release.clone()).as_slice(),[Msg::Session(a)] if *a==expected)
+			);
+		}
 		assert!(matches!(
 			send(mouse::Cursor::Available(Point::new(600., 120.)), press).as_slice(),
 			[Msg::Close]

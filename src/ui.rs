@@ -266,9 +266,12 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if let Some(error) = &d.error {
 		body = body.push(text(error).color(ACCENT).size(15));
 	}
+	body = body
+		.push(space().height(14))
+		.push(opaque(session_actions(d)));
 	let content = container(body).width(Fill).align_bottom(Fill).padding(
 		iced::Padding::default()
-			.bottom(82. - (1. - d.progress) * 24.)
+			.bottom(18. * d.progress)
 			.left(14)
 			.right(14),
 	);
@@ -325,4 +328,55 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 		layers = layers.push(panel(d));
 	}
 	layers.into()
+}
+
+fn session_actions(d: &Desktop) -> Ui<'static> {
+	use crate::Action::*;
+	let control = |label: &'static str, path: &'static str, message, width: u32| {
+		button(
+			container(
+				column![glyph(path, 18), text(label).size(12)]
+					.spacing(4)
+					.align_x(Center),
+			)
+			.center_x(width)
+			.center_y(50),
+		)
+		.padding(0)
+		.style(action)
+		.on_press(message)
+	};
+	let logout = "M10 4H4v16h6 M9 12h12 M16 7l5 5-5 5";
+	let power = "M12 2v10 M6 5a9 9 0 1 0 12 0";
+	if let Some(choice) = d.confirm {
+		let (label, icon) = if choice == Logout {
+			("Odhlásiť sa?", logout)
+		} else {
+			("Vypnúť počítač?", power)
+		};
+		return row![
+			control(label, icon, Msg::Session(choice), 144),
+			control("Zrušiť", "M6 6l12 12M18 6 6 18", Msg::CancelSession, 144)
+		]
+		.spacing(8)
+		.into();
+	}
+	row![
+		control(
+			"Zamknúť",
+			"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
+			Msg::Session(Lock),
+			84
+		),
+		control(
+			"Uspať",
+			"M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
+			Msg::Session(Suspend),
+			84
+		),
+		control("Odhlásiť sa", logout, Msg::Session(Logout), 84),
+		control("Vypnúť", power, Msg::Session(PowerOff), 84)
+	]
+	.spacing(8)
+	.into()
 }

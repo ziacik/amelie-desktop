@@ -1,5 +1,7 @@
 mod catalog;
+mod session;
 mod snapshot;
+use session::Action;
 mod ui;
 
 use chrono::{DateTime, Local};
@@ -40,6 +42,9 @@ enum Msg {
 	Page(isize),
 	Shortcut(usize),
 	Select(usize),
+	Session(Action),
+	CancelSession,
+	SessionDone(Result<(), &'static str>),
 	Run,
 	Volume(Option<String>),
 	Mute,
@@ -60,6 +65,8 @@ struct Desktop {
 	selected: usize,
 	query: String,
 	error: Option<String>,
+	confirm: Option<Action>,
+	busy: bool,
 }
 
 fn read_volume() -> Option<String> {
@@ -127,6 +134,8 @@ impl Desktop {
 			selected: 0,
 			query: String::new(),
 			error: None,
+			confirm: None,
+			busy: false,
 		}
 	}
 
@@ -142,6 +151,7 @@ impl Desktop {
 
 	fn search(&mut self, query: String) {
 		self.results = catalog::search(&self.apps, &query);
+		self.confirm = None;
 		self.query = query;
 		self.offset = 0.;
 		self.slide = None;
@@ -167,7 +177,32 @@ impl Desktop {
 		}
 	}
 	fn update(&mut self, msg: Msg) -> Task<Msg> {
+		if self.busy && !matches!(msg, Msg::SessionDone(_)) {
+			return Task::none();
+		}
 		match msg {
+			Msg::CancelSession => self.confirm = None,
+			Msg::Session(action) if self.open => {
+				self.error = None;
+				if self.mode != Mode::Launcher {
+					self.error = Some("V náhľade sú systémové akcie vypnuté.".into());
+				} else if matches!(action, Action::Logout | Action::PowerOff)
+					&& self.confirm != Some(action)
+				{
+					self.confirm = Some(action);
+				} else {
+					self.confirm = None;
+					self.busy = true;
+					return Task::perform(async move { action.run() }, Msg::SessionDone);
+				}
+			}
+			Msg::SessionDone(result) => {
+				self.busy = false;
+				match result {
+					Ok(()) => return self.close(),
+					Err(error) => self.error = Some(error.into()),
+				}
+			}
 			Msg::Tick => {
 				self.now = Local::now();
 				if self.mode == Mode::Panel {
@@ -244,7 +279,7 @@ impl Desktop {
 				self.selected = i;
 				return self.update(Msg::Run);
 			}
-			Msg::Run if self.open => {
+			Msg::Run if self.open && self.confirm.is_none() => {
 				if let Some(&app) = self.results.get(self.selected) {
 					match self.apps[app].launch() {
 						Ok(()) => return self.close(),
@@ -324,10 +359,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let mode = match command.as_str() {
 		"preview" => Mode::Preview,
 		"panel" => Mode::Panel,
+		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
 		"launcher" => Mode::Launcher,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
-			println!("amelie-desktop [preview | panel [OUTPUT] | launcher | snapshot FILE.png]");
+			println!(
+				"amelie-desktop [preview | panel [OUTPUT] | launcher | lock | snapshot FILE.png]"
+			);
 			return Ok(());
 		}
 		_ => return Err("Unknown command. Run amelie-desktop --help".into()),
@@ -395,6 +433,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn session_actions_guard_preview_and_confirm_destructive_choices() {
+		let mut d = Desktop::new(Mode::Panel);
+		d.open = true;
+		d.mode = Mode::Preview;
+		let _ = d.update(Msg::Session(Action::Lock));
+		assert!(d.error.is_some() && !d.busy);
+		d.mode = Mode::Launcher;
+		for choice in [Action::Logout, Action::PowerOff] {
+			let _ = d.update(Msg::Session(choice));
+			assert_eq!(d.confirm, Some(choice));
+			assert!(!d.busy);
+			let _ = d.update(Msg::CancelSession);
+			assert_eq!(d.confirm, None);
+		}
+	}
 
 	#[test]
 	fn panel_reserves_only_its_height_and_never_grabs_keys() {

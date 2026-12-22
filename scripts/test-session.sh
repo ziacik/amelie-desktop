@@ -22,6 +22,7 @@ echo original > "$(dirname "$entry")/gnome.desktop"
 cmp "$dir/montmartre.png" assets/montmartre.png
 ./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua
+grep -Fxq 'hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))' "$dir/hyprland.lua"
 cmp "$entry" session/amelie.desktop
 grep -Fxq 'Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua' "$entry"
 grep -Fxq 'DesktopNames=Hyprland' "$entry"

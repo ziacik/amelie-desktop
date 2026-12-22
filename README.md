@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown swaylock xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -42,9 +42,11 @@ Save your work, log out, select your account and choose **Amélie Desktop** from
 | Super + left or right drag | Move or resize a window |
 | Super + arrows | Focus a nearby window |
 | Super + 1–9 | Switch workspace (add Shift to send the window there) |
-| Super + Shift + M | Log out via hyprshutdown |
+| Super + L | Lock immediately with swaylock |
 
-The session starts one panel and a wallpaper supervisor. There is no automatic screen lock, settings service or graphical logout button yet. If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
+Tap Super to open Focus. Below search, choose **Zamknúť** (lock), **Uspať** (suspend after swaylock confirms the lock), **Odhlásiť sa** (log out) or **Vypnúť** (power off). Confirm logout or power off in the same row. Session actions are disabled in preview. There is no automatic idle lock.
+
+If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
 
 To remove the session, log back into GNOME and run:
 
@@ -114,4 +116,4 @@ Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on 
 
 ## Scope of 0.1
 
-The windowed preview and session fallback use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications, settings and a lock screen are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
+The windowed preview and session fallback use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications and settings are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
