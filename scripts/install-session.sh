@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/session-paths.sh
+
+if [[ -z $root ]]; then
+	if (( EUID == 0 )); then
+		echo "Run this script as your regular user. It calls sudo after building." >&2
+		exit 1
+	fi
+	for program in start-hyprland Hyprland swaybg foot hyprshutdown gio; do
+		if [[ ! -x /usr/bin/$program ]]; then
+			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
+			exit 1
+		fi
+	done
+	if command -v pacman >/dev/null && package=$(pacman -Q hyprland 2>/dev/null); then
+		version=${package#* }
+		if [[ $(vercmp "${version#*:}" 0.55.0) == -1 ]]; then
+			echo "Amélie requires Hyprland 0.55 or newer with Lua support." >&2
+			exit 1
+		fi
+	fi
+	cargo build --locked --release --target-dir target
+fi
+test -x target/release/amelie-desktop
+"${admin[@]}" install -Dm644 /dev/null "$marker"
+"${admin[@]}" install -m755 target/release/amelie-desktop "$dir/amelie-desktop"
+"${admin[@]}" install -m644 session/hyprland.lua assets/montmartre.png "$dir/"
+# Publish the login option only once all its dependencies are installed.
+"${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
+printf 'Installed Amélie Desktop at %s\n' "$entry"

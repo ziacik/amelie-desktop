@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export DESTDIR="$tmp/root"
+entry="$DESTDIR/usr/share/wayland-sessions/amelie.desktop"
+dir="$DESTDIR/usr/local/lib/amelie-desktop"
+mkdir -p "$tmp/target/release" "$(dirname "$entry")"
+cp -r scripts assets session "$tmp/"
+ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
+cd "$tmp"
+echo existing > "$entry"
+if ./scripts/install-session.sh || ./scripts/uninstall-session.sh; then exit 1; fi
+grep -qx existing "$entry"
+rm "$entry"
+echo original > "$(dirname "$entry")/gnome.desktop"
+./scripts/install-session.sh
+./scripts/install-session.sh
+"$dir/amelie-desktop" --help
+cmp "$dir/montmartre.png" assets/montmartre.png
+cmp "$dir/hyprland.lua" session/hyprland.lua
+cmp "$entry" session/amelie.desktop
+grep -Fxq 'Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua' "$entry"
+grep -Fxq 'DesktopNames=Hyprland' "$entry"
+# DesktopNames is a display-manager extension outside the application spec.
+sed '/^DesktopNames=/d' "$entry" > check.desktop
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate check.desktop; fi
+if command -v luac >/dev/null; then luac -p "$dir/hyprland.lua"; fi
+./scripts/uninstall-session.sh
+./scripts/uninstall-session.sh
+[[ ! -e $dir && ! -e $entry ]]
+grep -qx original "$(dirname "$entry")/gnome.desktop"

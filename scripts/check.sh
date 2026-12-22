@@ -6,3 +6,4 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked
 target/debug/amelie-desktop snapshot target/preview.png
+./scripts/test-session.sh

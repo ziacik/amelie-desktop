@@ -19,7 +19,42 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 - F1 through F7 open visible apps from left to right. Page Up and Page Down jump seven places.
 - Press Escape or click outside the launcher to dismiss it. Click **Amélie** to reopen it.
 
-## Run on Hyprland
+## Install alongside GNOME on Manjaro
+
+This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
+
+```sh
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
+./scripts/install-session.sh
+```
+
+The script compiles as your user, then asks for sudo to install a system-wide session for all users. It puts a private copy of the binary, wallpaper and Lua configuration in `/usr/local/lib/amelie-desktop/` and registers `/usr/share/wayland-sessions/amelie.desktop`. It leaves GNOME, your standalone preview and `~/.config/hypr` alone. Rerun the script after pulling updates.
+
+Save your work, log out, select your account and choose **Amélie Desktop** from the gear menu before entering your password. Choose GNOME the same way to return. If the new entry is missing, reboot. If GDM returns to login on first launch, try once more or select GNOME.
+
+| Shortcut | Action |
+| --- | --- |
+| Super + Space | Open Focus |
+| Super + Enter | Open Foot |
+| Alt + F4 | Close active window |
+| Super + V | Toggle floating |
+| Super + left or right drag | Move or resize a window |
+| Super + arrows | Focus a nearby window |
+| Super + 1–9 | Switch workspace (add Shift to send the window there) |
+| Alt + Shift | Switch US / Slovak keyboard layout |
+| Super + Shift + M | Log out via hyprshutdown |
+
+The session starts one panel and the Montmartre wallpaper. There is no automatic screen lock, settings service or graphical logout button yet. If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
+
+To remove the session, log back into GNOME and run:
+
+```sh
+./scripts/uninstall-session.sh
+```
+
+This removes only the session files. Packages and the separate Hyprland login entry provided by the distribution remain.
+
+## Run on an existing Hyprland session
 
 In an existing Hyprland session run the following in a terminal.
 
@@ -36,7 +71,7 @@ For two displays, run one panel process per output. Use the actual names from `h
 ~/.local/bin/amelie-desktop launcher
 ```
 
-The installer builds with the release profile and copies only the executable into `~/.local/bin`. Set `PREFIX` to choose another prefix. Remove that executable to uninstall. No session files, key bindings or autostart entries are changed.
+The standalone `install.sh` builds with the release profile and copies only the executable into `~/.local/bin`. Set `PREFIX` to choose another prefix. Remove that executable to uninstall. No session files, key bindings or autostart entries are changed.
 
 ## Development
 
@@ -50,4 +85,4 @@ Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on 
 
 ## Scope of 0.1
 
-The windowed preview uses `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications, settings, lock screen and session management are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
+The windowed preview and Amélie login session use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications, settings and a lock screen are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
