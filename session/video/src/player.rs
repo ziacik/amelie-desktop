@@ -1,0 +1,318 @@
+use crate::Result;
+use khronos_egl as egl;
+use libmpv2_sys as mpv;
+use std::{
+	ffi::{CStr, c_char, c_void},
+	os::fd::{AsRawFd, OwnedFd},
+	ptr::{self, null_mut},
+	rc::Rc,
+};
+use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
+use wayland_egl::WlEglSurface;
+
+pub struct Display {
+	conn: Connection,
+	display: egl::Display,
+	config: egl::Config,
+	pub wake: OwnedFd,
+}
+
+impl Display {
+	pub fn new(conn: Connection, wake: OwnedFd) -> Result<Rc<Self>> {
+		// The connection owns the native display for every EGL and mpv user.
+		const EGL_PLATFORM_WAYLAND_KHR: u32 = 0x31d8;
+		let display = unsafe {
+			egl::API.get_platform_display(
+				EGL_PLATFORM_WAYLAND_KHR,
+				conn.backend().display_ptr().cast(),
+				&[egl::ATTRIB_NONE],
+			)
+		}?;
+		egl::API.initialize(display)?;
+		egl::API.bind_api(egl::OPENGL_API)?;
+		let attrs = [
+			egl::SURFACE_TYPE,
+			egl::WINDOW_BIT,
+			egl::RENDERABLE_TYPE,
+			egl::OPENGL_BIT,
+			egl::RED_SIZE,
+			8,
+			egl::GREEN_SIZE,
+			8,
+			egl::BLUE_SIZE,
+			8,
+			egl::ALPHA_SIZE,
+			0,
+			egl::NONE,
+		];
+		let config = egl::API
+			.choose_first_config(display, &attrs)?
+			.ok_or("no EGL window config")?;
+		Ok(Rc::new(Self {
+			conn,
+			display,
+			config,
+			wake,
+		}))
+	}
+}
+
+impl Drop for Display {
+	fn drop(&mut self) {
+		let _ = egl::API.terminate(self.display);
+	}
+}
+
+pub struct Player {
+	mpv: *mut mpv::mpv_handle,
+	render: *mut mpv::mpv_render_context,
+	window: WlEglSurface,
+	surface: egl::Surface,
+	context: egl::Context,
+	gpu: Rc<Display>,
+	size: (i32, i32),
+	index: u32,
+	playing: bool,
+	paused: bool,
+}
+
+fn check(code: i32) -> Result<()> {
+	if code < 0 {
+		return Err(unsafe { CStr::from_ptr(mpv::mpv_error_string(code)) }
+			.to_string_lossy()
+			.into_owned()
+			.into());
+	}
+	Ok(())
+}
+
+// Both libmpv callbacks may run on worker threads. Only signal the shared
+// nonblocking eventfd. It outlives all handles, and no Rust object is borrowed.
+unsafe extern "C" fn wake(data: *mut c_void) {
+	let value = 1u64;
+	unsafe {
+		libc::write(data as i32, ptr::from_ref(&value).cast(), 8);
+	}
+}
+
+unsafe extern "C" fn resolve(_: *mut c_void, name: *const c_char) -> *mut c_void {
+	let Ok(name) = unsafe { CStr::from_ptr(name) }.to_str() else {
+		return null_mut();
+	};
+	egl::API
+		.get_proc_address(name)
+		.map_or(null_mut(), |p| p as *mut c_void)
+}
+
+fn param(type_: mpv::mpv_render_param_type, data: *mut c_void) -> mpv::mpv_render_param {
+	mpv::mpv_render_param { type_, data }
+}
+
+pub fn version() -> libc::c_ulong {
+	unsafe { mpv::mpv_client_api_version() }
+}
+
+impl Player {
+	pub fn new(
+		gpu: Rc<Display>,
+		wl: &WlSurface,
+		size: (i32, i32),
+		path: &CStr,
+		index: u32,
+	) -> Result<Self> {
+		let window = WlEglSurface::new(wl.id(), size.0, size.1)?;
+		let context = egl::API.create_context(gpu.display, gpu.config, None, &[egl::NONE])?;
+		// The native window is kept until after destroy_surface in Drop.
+		let surface = unsafe {
+			egl::API.create_window_surface(gpu.display, gpu.config, window.ptr().cast_mut(), None)
+		}?;
+		let mut p = Self {
+			mpv: null_mut(),
+			render: null_mut(),
+			window,
+			surface,
+			context,
+			gpu,
+			size,
+			index,
+			playing: false,
+			paused: false,
+		};
+		p.current()?;
+		// Visibility and throttling are driven by wl_surface.frame. A hidden
+		// monitor must never block the other outputs in eglSwapBuffers.
+		egl::API.swap_interval(p.gpu.display, 0)?;
+		p.start(path)?;
+		Ok(p)
+	}
+
+	fn current(&self) -> Result<()> {
+		egl::API.make_current(
+			self.gpu.display,
+			Some(self.surface),
+			Some(self.surface),
+			Some(self.context),
+		)?;
+		Ok(())
+	}
+
+	fn start(&mut self, path: &CStr) -> Result<()> {
+		// All strings and parameter lists stay valid through their synchronous
+		// FFI calls. mpv_command_async copies the argv before returning.
+		unsafe {
+			self.mpv = mpv::mpv_create();
+			if self.mpv.is_null() {
+				return Err("mpv_create failed".into());
+			}
+			for (key, value) in [
+				(c"config", c"no"),
+				(c"vo", c"libmpv"),
+				(c"hwdec", c"auto"),
+				(c"aid", c"no"),
+				(c"sid", c"no"),
+				(c"loop-file", c"inf"),
+				(c"panscan", c"1.0"),
+			] {
+				check(mpv::mpv_set_option_string(
+					self.mpv,
+					key.as_ptr(),
+					value.as_ptr(),
+				))?;
+			}
+			check(mpv::mpv_initialize(self.mpv))?;
+			let mut gl = mpv::mpv_opengl_init_params {
+				get_proc_address: Some(resolve),
+				get_proc_address_ctx: null_mut(),
+			};
+			let mut params = [
+				param(
+					mpv::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE,
+					c"opengl".as_ptr().cast_mut().cast(),
+				),
+				param(
+					mpv::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+					ptr::from_mut(&mut gl).cast(),
+				),
+				param(
+					mpv::mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY,
+					self.gpu.conn.backend().display_ptr().cast(),
+				),
+				param(0, null_mut()),
+			];
+			check(mpv::mpv_render_context_create(
+				&mut self.render,
+				self.mpv,
+				params.as_mut_ptr(),
+			))?;
+			let fd = self.gpu.wake.as_raw_fd() as *mut c_void;
+			mpv::mpv_set_wakeup_callback(self.mpv, Some(wake), fd);
+			mpv::mpv_render_context_set_update_callback(self.render, Some(wake), fd);
+			let mut args = [c"loadfile".as_ptr(), path.as_ptr(), ptr::null()];
+			check(mpv::mpv_command_async(self.mpv, 0, args.as_mut_ptr()))?;
+		}
+		Ok(())
+	}
+
+	pub fn pause(&mut self, hidden: bool) -> Result<()> {
+		if self.playing && hidden != self.paused {
+			let mut value = i32::from(hidden);
+			unsafe {
+				check(mpv::mpv_set_property_async(
+					self.mpv,
+					0,
+					c"pause".as_ptr(),
+					mpv::mpv_format_MPV_FORMAT_FLAG,
+					ptr::from_mut(&mut value).cast(),
+				))?;
+			}
+			self.paused = hidden;
+		}
+		Ok(())
+	}
+
+	pub fn update(&mut self) -> Result<bool> {
+		self.current()?;
+		// Event storage belongs to mpv until the next wait_event.
+		unsafe {
+			loop {
+				let event = &*mpv::mpv_wait_event(self.mpv, 0.);
+				check(event.error)?;
+				match event.event_id {
+					mpv::mpv_event_id_MPV_EVENT_NONE => break,
+					mpv::mpv_event_id_MPV_EVENT_END_FILE | mpv::mpv_event_id_MPV_EVENT_SHUTDOWN => {
+						return Err("video playback stopped".into());
+					}
+					mpv::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART if !self.playing => {
+						self.playing = true;
+						let hw = mpv::mpv_get_property_string(self.mpv, c"hwdec-current".as_ptr());
+						let decoder = if hw.is_null() {
+							"unknown".to_owned()
+						} else {
+							let name = CStr::from_ptr(hw).to_string_lossy().into_owned();
+							mpv::mpv_free(hw.cast());
+							name
+						};
+						println!(
+							"output={} hwdec-current={decoder} renderer=OpenGL",
+							self.index
+						);
+					}
+					_ => {}
+				}
+			}
+			Ok(mpv::mpv_render_context_update(self.render) & 1 != 0)
+		}
+	}
+
+	pub fn present(&mut self, size: (i32, i32)) -> Result<()> {
+		self.current()?;
+		if self.size != size {
+			self.window.resize(size.0, size.1, 0, 0);
+			self.size = size;
+		}
+		let mut fbo = mpv::mpv_opengl_fbo {
+			fbo: 0,
+			w: size.0,
+			h: size.1,
+			internal_format: 0,
+		};
+		let mut flip = 1i32;
+		let mut params = [
+			param(
+				mpv::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
+				ptr::from_mut(&mut fbo).cast(),
+			),
+			param(
+				mpv::mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y,
+				ptr::from_mut(&mut flip).cast(),
+			),
+			param(0, null_mut()),
+		];
+		// FBO zero is the current EGL window's back buffer.
+		unsafe {
+			check(mpv::mpv_render_context_render(
+				self.render,
+				params.as_mut_ptr(),
+			))?;
+		}
+		egl::API.swap_buffers(self.gpu.display, self.surface)?;
+		Ok(())
+	}
+}
+
+impl Drop for Player {
+	fn drop(&mut self) {
+		let _ = self.current();
+		unsafe {
+			if !self.render.is_null() {
+				mpv::mpv_render_context_free(self.render);
+			}
+			if !self.mpv.is_null() {
+				mpv::mpv_terminate_destroy(self.mpv);
+			}
+		}
+		let _ = egl::API.make_current(self.gpu.display, None, None, None);
+		let _ = egl::API.destroy_surface(self.gpu.display, self.surface);
+		let _ = egl::API.destroy_context(self.gpu.display, self.context);
+	}
+}

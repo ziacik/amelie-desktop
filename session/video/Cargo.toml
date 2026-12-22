@@ -1,0 +1,13 @@
+[package]
+name = "amelie-video"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+smithay-client-toolkit = { version = "0.19", default-features = false }
+wayland-client = "0.31"
+wayland-egl = "0.32"
+khronos-egl = { version = "6", features = ["static"] }
+libc = "0.2"
+libmpv2-sys = "4"

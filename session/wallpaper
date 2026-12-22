@@ -43,14 +43,8 @@ while [[ -e $socket ]]; do
 
 	# A missing player, deleted file or decoder failure falls back to the still.
 	if [[ -n $player ]] && ! kill -0 "$player" 2>/dev/null; then
-		status=0
-		wait "$player" 2>/dev/null || status=$?
+		wait "$player" 2>/dev/null || :
 		player=
-		if [[ $status == 75 ]]; then
-			current=
-			sleep 1
-			continue
-		fi
 		case $current in
 			video:*) bad_video=$current ;;
 			image:*) bad_image=$current ;;

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Real libmpv, GTK and layer-shell on a virtual output with software GL in CI.
+# Real libmpv, EGL and layer-shell on a virtual output with software GL in CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(mktemp -d)
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
-export NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland
+export LIBGL_ALWAYS_SOFTWARE=1
+deps=$(readelf -d target/amelie-video)
+if grep -Ei 'NEEDED.*lib(gtk|Qt|epoxy)' <<< "$deps"; then
+	echo "Unexpected GUI dependency in amelie-video" >&2
+	exit 1
+fi
 tmp=$XDG_RUNTIME_DIR
 cleanup() {
 	if [[ -n ${player:-} ]]; then kill "$player" 2>/dev/null || :; fi

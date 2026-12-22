@@ -24,7 +24,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv gtk3 gtk-layer-shell libepoxy foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland swaybg jq mpv libglvnd foot hyprshutdown xorg-xwayland xdg-desktop-portal-hyprland
 ./scripts/install-session.sh
 ```
 
@@ -56,12 +56,12 @@ This removes only the session files. Packages and the separate Hyprland login en
 
 ## Animated wallpapers
 
-Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). The compiled `amelie-video` helper embeds libmpv. It uses GTK 3 layer-shell surfaces and EGL/OpenGL on Wayland, with silent looping playback and one decoder per output. Each player requests `hwdec=auto` and pauses if the compositor stops delivering frames for two seconds. If the file is missing or playback fails, Amélie tries the matching still, then the bundled Montmartre wallpaper.
+Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). The `amelie-video` helper in `session/video` embeds libmpv. The Rust player uses wayland-client, Smithay Client Toolkit and EGL/OpenGL directly on Wayland, with silent looping playback and one decoder per output. Each player requests `hwdec=auto` and pauses if the compositor stops delivering frames for two seconds. If the file is missing or playback fails, Amélie tries the matching still, then the bundled Montmartre wallpaper.
 
 For an existing installation, run these commands from the Amélie repository:
 
 ```sh
-sudo pacman -S --needed mpv gtk3 gtk-layer-shell libepoxy jq
+sudo pacman -S --needed mpv libglvnd wayland jq
 ./scripts/install-session.sh
 ```
 
