@@ -11,3 +11,4 @@ wayland-egl = "0.32"
 khronos-egl = { version = "6", features = ["static"] }
 libc = "0.2"
 libmpv2-sys = "4"
+glow = "0.16"

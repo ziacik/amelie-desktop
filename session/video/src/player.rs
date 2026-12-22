@@ -1,4 +1,5 @@
 use crate::Result;
+use glow::HasContext;
 use khronos_egl as egl;
 use libmpv2_sys as mpv;
 use std::{
@@ -67,6 +68,7 @@ pub struct Player {
 	mpv: *mut mpv::mpv_handle,
 	render: *mut mpv::mpv_render_context,
 	window: WlEglSurface,
+	gl: glow::Context,
 	surface: egl::Surface,
 	context: egl::Context,
 	gpu: Rc<Display>,
@@ -141,7 +143,16 @@ impl Player {
 		let surface = unsafe {
 			egl::API.create_window_surface(gpu.display, gpu.config, window.ptr().cast_mut(), None)
 		}?;
+		egl::API.make_current(gpu.display, Some(surface), Some(surface), Some(context))?;
+		let gl = unsafe {
+			glow::Context::from_loader_function(|name| {
+				egl::API
+					.get_proc_address(name)
+					.map_or(ptr::null(), |p| p as *const c_void)
+			})
+		};
 		let mut p = Self {
+			gl,
 			mpv: null_mut(),
 			render: null_mut(),
 			window,
@@ -153,7 +164,6 @@ impl Player {
 			playing: false,
 			paused: false,
 		};
-		p.current()?;
 		// Visibility and throttling are driven by wl_surface.frame. A hidden
 		// monitor must never block the other outputs in eglSwapBuffers.
 		egl::API.swap_interval(p.gpu.display, 0)?;
@@ -305,10 +315,14 @@ impl Player {
 		];
 		// FBO zero is the current EGL window's back buffer.
 		unsafe {
+			self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+			self.gl.draw_buffer(glow::BACK);
+			self.gl.viewport(0, 0, size.0, size.1);
 			check(mpv::mpv_render_context_render(
 				self.render,
 				params.as_mut_ptr(),
 			))?;
+			self.gl.flush();
 		}
 		egl::API.swap_buffers(self.gpu.display, self.surface)?;
 		// This player owns the swap chain, so mpv can use presentation feedback.
