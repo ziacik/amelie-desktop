@@ -101,6 +101,7 @@ static gboolean draw(GtkGLArea *area, GdkGLContext *context, Output *out) {
 	out->last_draw = g_get_monotonic_time();
 	mpv_render_context_update(out->render);
 	check(mpv_render_context_render(out->render, params));
+	glBindFramebuffer(GL_FRAMEBUFFER, id);
 	return TRUE;
 }
 
