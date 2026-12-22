@@ -105,9 +105,12 @@ fn panel(d: &Desktop) -> Ui<'_> {
 	.width(24)
 	.height(24);
 	let apps = button(
-		row![logo, text("Amélie").font(SEMI).size(15).color(d.palette.accent)]
-			.spacing(8)
-			.align_y(Center),
+		row![
+			logo,
+			text("Amélie").font(SEMI).size(15).color(d.palette.accent)
+		]
+		.spacing(8)
+		.align_y(Center),
 	)
 	.padding([4, 10])
 	.style(action)
@@ -142,7 +145,11 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.font(SEMI)
 			.color(WHITE),
 	);
-	container(row![apps, space().width(Fill), status].align_y(Center))
+	let windows = button(text("Okná").size(14))
+		.padding([5, 10])
+		.style(action)
+		.on_press_maybe((d.mode == Mode::Panel).then_some(Msg::ShowWindows));
+	container(row![apps, windows, space().width(Fill), status].align_y(Center))
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)
@@ -288,6 +295,71 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 		})
 		.into()
 }
+fn windows(d: &Desktop) -> Ui<'_> {
+	let count = d.windows.len();
+	let mut body = column![
+		row![
+			text(format!("Otvorené okná  ·  {count}"))
+				.font(SEMI)
+				.size(18),
+			space().width(Fill),
+			button(text("Zavrieť  Esc").size(13))
+				.style(action)
+				.on_press(Msg::Close)
+		]
+		.align_y(Center)
+	]
+	.spacing(6);
+	if let Some(error) = &d.error {
+		body = body.push(text(error).color(ACCENT));
+	} else if count == 0 {
+		body = body.push(text("Žiadne otvorené okná").color(MUTED));
+	}
+	for (slot, index) in d.window_page().enumerate() {
+		let selected = index == d.selected;
+		let label = &d.windows[index].label;
+		body = body.push(
+			button(
+				row![
+					text(format!("F{}", slot + 1))
+						.size(13)
+						.width(32)
+						.color(MUTED),
+					text(label).size(15).wrapping(text::Wrapping::None)
+				]
+				.align_y(Center),
+			)
+			.width(Fill)
+			.padding([10, 12])
+			.style(move |theme, status| {
+				let mut style = action(theme, status);
+				if selected {
+					style.background = Some(d.palette.tint(0.38).into());
+				}
+				style
+			})
+			.on_press(Msg::Select(index)),
+		);
+	}
+	if count > 1 {
+		body = body.push(
+			row![
+				button(text("↑")).style(action).on_press(Msg::Step(-1)),
+				button(text("↓")).style(action).on_press(Msg::Step(1)),
+				text("Enter  ·  Prepnúť").size(13).color(MUTED)
+			]
+			.spacing(10)
+			.align_y(Center),
+		);
+	}
+	let card = container(body)
+		.padding(18)
+		.max_width(660)
+		.width(Fill)
+		.style(|_| fill(d.palette.tint(0.14)).border(Border::default().rounded(18)));
+	container(opaque(card)).center(Fill).padding(16).into()
+}
+
 pub fn view(d: &Desktop) -> Ui<'_> {
 	if d.mode == Mode::Panel {
 		return panel(d);
@@ -322,7 +394,12 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 				.add_stop(1., d.palette.tint(0.09).scale_alpha(0.96 * opacity));
 			container::Style::default().background(shade)
 		});
-		layers = layers.push(shade).push(launcher(d));
+		let overlay = if d.mode == Mode::Windows {
+			windows(d)
+		} else {
+			launcher(d)
+		};
+		layers = layers.push(shade).push(overlay);
 	}
 	if d.mode == Mode::Preview {
 		layers = layers.push(panel(d));

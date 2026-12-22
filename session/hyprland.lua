@@ -32,6 +32,15 @@ end
 hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"), { locked = true })
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))
+local function cycle(forward)
+	return function()
+		hl.dispatch(hl.dsp.window.cycle_next({ next = forward }))
+		hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
+	end
+end
+hl.bind("ALT + Tab", cycle(true))
+hl.bind("ALT + SHIFT + Tab", cycle(false))
+hl.bind("SUPER + Tab", hl.dsp.exec_cmd(shell .. " windows"))
 hl.bind("ALT + F4", hl.dsp.window.close())
 hl.bind("SUPER + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })

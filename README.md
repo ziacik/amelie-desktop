@@ -39,6 +39,8 @@ Windows open floating, without compositor borders. Drag a window to a display ed
 | Super (Win), tapped alone | Open Focus on release |
 | Super + Space | Switch US / Slovak keyboard layout |
 | Super + Enter | Open Foot |
+| Alt + Tab / Alt + Shift + Tab | Cycle windows forward / backward and raise the selected window |
+| Super + Tab or **Okná** in the panel | Show open windows across regular workspaces. Click a title or use arrows and Enter. Esc cancels. |
 | Alt + F4 | Close active window |
 | Super + V | Toggle tiling for the active window |
 | Super + left or right drag | Move or resize a window |

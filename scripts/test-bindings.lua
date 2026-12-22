@@ -27,3 +27,12 @@ assert(bindings["SUPER + L"].command:match("amelie%-desktop lock$"))
 assert(bindings["SUPER + space"].command:match("switchxkblayout all next$"))
 assert(bindings["SUPER + space"].options.locked)
 assert(not bindings["SUPER + SHIFT + M"])
+assert(bindings["SUPER + Tab"].command:match("amelie%-desktop windows$"))
+hl.dsp.window.cycle_next = function(opts) return opts.next and "next" or "prev" end
+hl.dsp.window.alter_zorder = function(opts) return opts.mode end
+for key, direction in pairs({ ["ALT + Tab"] = "next", ["ALT + SHIFT + Tab"] = "prev" }) do
+	local calls = {}
+	hl.dispatch = function(value) table.insert(calls, value) end
+	bindings[key].command()
+	assert(table.concat(calls, ",") == direction .. ",top")
+end

@@ -4,6 +4,7 @@ mod session;
 mod snapshot;
 use session::Action;
 mod ui;
+mod windows;
 
 use chrono::{DateTime, Local};
 use iced::{
@@ -26,6 +27,7 @@ enum Mode {
 	Preview,
 	Panel,
 	Launcher,
+	Windows,
 }
 
 #[iced_layershell::to_layer_message]
@@ -35,6 +37,7 @@ enum Msg {
 	Sample,
 	Fade,
 	Toggle,
+	ShowWindows,
 	Focus,
 	Animate,
 	Close,
@@ -64,6 +67,7 @@ struct Desktop {
 	wheel: f32,
 	now: DateTime<Local>,
 	volume: Option<String>,
+	windows: Vec<windows::Window>,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
 	selected: usize,
@@ -117,8 +121,13 @@ fn slots(count: usize, selected: usize) -> impl Iterator<Item = (isize, usize)> 
 }
 
 impl Desktop {
+	fn window_page(&self) -> std::ops::Range<usize> {
+		let first = self.selected / PAGE * PAGE;
+		first..(first + PAGE).min(self.windows.len())
+	}
+
 	fn new(mode: Mode) -> Self {
-		let apps = if mode == Mode::Panel {
+		let apps = if matches!(mode, Mode::Panel | Mode::Windows) {
 			vec![]
 		} else {
 			catalog::installed()
@@ -135,6 +144,7 @@ impl Desktop {
 			now: Local::now(),
 			volume: None,
 			results: (0..apps.len()).collect(),
+			windows: vec![],
 			apps,
 			selected: 0,
 			query: String::new(),
@@ -148,6 +158,14 @@ impl Desktop {
 		let mut desktop = Self::new(mode);
 		let task = if mode == Mode::Panel {
 			sound_task(false)
+		} else if mode == Mode::Windows {
+			if let Some(rows) = windows::list() {
+				desktop.results = (0..rows.len()).collect();
+				desktop.windows = rows;
+			} else {
+				desktop.error = Some("Okná sa nepodarilo načítať.".into());
+			}
+			Task::none()
 		} else {
 			desktop.update(Msg::Focus)
 		};
@@ -166,7 +184,7 @@ impl Desktop {
 	}
 
 	fn close(&mut self) -> Task<Msg> {
-		if self.mode == Mode::Launcher {
+		if matches!(self.mode, Mode::Launcher | Mode::Windows) {
 			return iced::exit();
 		}
 		self.open = false;
@@ -218,17 +236,21 @@ impl Desktop {
 			}
 			Msg::Volume(v) => self.volume = v,
 			Msg::Mute => return sound_task(true),
-			Msg::Toggle if self.mode == Mode::Panel => {
-				match env::current_exe().and_then(|exe| Command::new(exe).arg("launcher").spawn()) {
+			Msg::Toggle | Msg::ShowWindows if self.mode == Mode::Panel => {
+				let command = match msg {
+					Msg::ShowWindows => "windows",
+					_ => "launcher",
+				};
+				match env::current_exe().and_then(|exe| Command::new(exe).arg(command).spawn()) {
 					Ok(mut child) => {
 						std::thread::spawn(move || {
 							let _ = child.wait();
 						});
 					}
-					Err(e) => eprintln!("launcher: {e}"),
+					Err(e) => eprintln!("{command}: {e}"),
 				}
 			}
-			Msg::Focus => {
+			Msg::Focus if self.mode != Mode::Windows => {
 				self.reveal = Some(std::time::Instant::now());
 				self.progress = 0.;
 				return operation::focus("query");
@@ -277,6 +299,11 @@ impl Desktop {
 				self.slide = None;
 				self.offset = 0.;
 			}
+			Msg::Shortcut(slot) if self.mode == Mode::Windows => {
+				if let Some(index) = self.window_page().nth(slot) {
+					return self.update(Msg::Select(index));
+				}
+			}
 			Msg::Shortcut(slot) if slot < PAGE => {
 				if let Some((_, index)) = slots(self.results.len(), self.selected).nth(slot) {
 					return self.update(Msg::Select(index));
@@ -285,6 +312,14 @@ impl Desktop {
 			Msg::Select(i) => {
 				self.selected = i;
 				return self.update(Msg::Run);
+			}
+			Msg::Run if self.mode == Mode::Windows => {
+				if let Some(window) = self.windows.get(self.selected) {
+					if window.focus() {
+						return self.close();
+					}
+					self.error = Some("Okno sa nepodarilo aktivovať.".into());
+				}
 			}
 			Msg::Run if self.open && self.confirm.is_none() => {
 				if let Some(&app) = self.results.get(self.selected) {
@@ -301,7 +336,7 @@ impl Desktop {
 
 	fn subscription(&self) -> Subscription<Msg> {
 		let clock = match self.mode {
-			Mode::Launcher => Subscription::none(),
+			Mode::Launcher | Mode::Windows => Subscription::none(),
 			_ => time::every(Duration::from_secs(3)).map(|_| Msg::Tick),
 		};
 		let keys = if self.open {
@@ -378,10 +413,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 		"panel" => Mode::Panel,
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
 		"launcher" => Mode::Launcher,
+		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
 			println!(
-				"amelie-desktop [preview | panel [OUTPUT] | launcher | lock | snapshot FILE.png]"
+				"amelie-desktop [preview | panel [OUTPUT] | launcher | windows | lock | snapshot FILE.png]"
 			);
 			return Ok(());
 		}
@@ -412,7 +448,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 		return Err("A Wayland session with layer-shell is required".into());
 	}
 	// Avoid opening multiple keyboard-grabbing overlays on repeated shortcuts.
-	let _guard = if mode == Mode::Launcher {
+	let _guard = if matches!(mode, Mode::Launcher | Mode::Windows) {
 		let runtime =
 			PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("Missing XDG_RUNTIME_DIR")?);
 		let file = File::options()
