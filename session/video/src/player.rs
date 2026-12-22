@@ -439,7 +439,7 @@ impl Player {
 			return;
 		}
 		if let Some(last) = self.gpu.sampled.get()
-			&& last.elapsed() < Duration::from_secs(1)
+			&& last.elapsed() < Duration::from_millis(1250)
 		{
 			return;
 		}

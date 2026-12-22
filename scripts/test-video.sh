@@ -39,7 +39,9 @@ for i in {1..250}; do
 	sleep .1
 done
 : "${WAYLAND_DISPLAY:?No headless output}"
-AMELIE_VIDEO_VERBOSE=1 target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
+target/amelie-video --palette assets/montmartre.png > "$tmp/still"
+[[ $(stat -c %s "$tmp/still") == 1024 ]]
+AMELIE_PALETTE="$tmp/sample" AMELIE_VIDEO_VERBOSE=1 target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
 player=$!
 for i in {1..250}; do
 	kill -0 "$player"
@@ -47,22 +49,33 @@ for i in {1..250}; do
 	sleep .1
 done
 grep "hwdec-current=" "$tmp/status"
-python3 - <<'PY'
-import io, subprocess, time
+python3 - "$tmp/sample" <<'PY'
+import io, pathlib, subprocess, sys, time
+sample = pathlib.Path(sys.argv[1])
+hues = set()
 from PIL import Image
 colors = []
 end = time.monotonic() + 12
 while time.monotonic() < end:
+	if sample.exists():
+		pixels = sample.read_bytes()
+		assert len(pixels) == 1024
+		red, green, blue = pixels[544:547]
+		if red > 180 and max(green, blue) < 70:
+			hues.add('red')
+		if blue > 180 and max(red, green) < 70:
+			hues.add('blue')
 	data = subprocess.check_output(['grim', '-t', 'ppm', '-'])
 	im = Image.open(io.BytesIO(data)).convert('RGB')
 	r, g, b = im.getpixel((im.width // 2, im.height // 2))
 	color = 'red' if r > 180 and max(g, b) < 70 else 'blue' if b > 180 and max(r, g) < 70 else None
 	if color and (not colors or colors[-1] != color):
 		colors.append(color)
-		if len(colors) >= 5:
+		if len(colors) >= 5 and len(hues) == 2:
 			break
 	time.sleep(.1)
 print("Observed frames", colors, "last pixel", (r,g,b))
+assert hues == {"red", "blue"}, hues
 assert len(colors) >= 5, "Expected two video loops"
 PY
 kill -0 "$player"
