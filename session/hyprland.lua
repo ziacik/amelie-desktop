@@ -40,16 +40,32 @@ hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all n
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))
 
--- Raise after the focus change has finished, including focus from the window picker.
--- A newer selection or a closed window invalidates the pending raise.
+-- Hyprland renders floating windows allowed above a maximized/fullscreen
+-- client in a separate pass. Raising that client alone cannot cover them.
+local function restack(active)
+	local workspace = active.workspace
+	if (active.fullscreen or 0) > 0 and workspace then
+		local windows = workspace:get_windows()
+		-- Lower in reverse stacking order to preserve the order of the floats.
+		for i = #windows, 1, -1 do
+			local other = windows[i]
+			if other.address ~= active.address and other.mapped and other.floating
+				and not other.hidden and not other.pinned then
+				hl.dispatch(hl.dsp.window.alter_zorder({ mode = "bottom", window = other }))
+			end
+		end
+	elseif active.floating then
+		hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = active }))
+	end
+end
+
+-- Wait until focus settles, including selection from the window picker.
 hl.on("window.active", function(window)
-	if not window or not window.floating then return end
+	if not window then return end
 	local address = window.address
 	hl.timer(function()
 		local active = hl.get_active_window()
-		if active and active.address == address and active.floating then
-			hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = active }))
-		end
+		if active and active.address == address then restack(active) end
 	end, { type = "oneshot", timeout = 1 })
 end)
 

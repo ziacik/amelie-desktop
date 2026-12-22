@@ -74,6 +74,45 @@ flush()
 focus({ address = "0xc", floating = false })
 flush()
 assert(raises == 2)
+
+-- Maximized clients occupy their own layer. Raising the browser alone
+-- cannot clear another client's permission to render above that layer.
+local browser = { address = "0xd", fullscreen = 1, floating = false }
+local terminal = { address = "0xe", floating = true, mapped = true }
+local editor = { address = "0xf", floating = true, mapped = true }
+local pinned = { address = "0x10", floating = true, mapped = true, pinned = true }
+local hidden = { address = "0x11", floating = true, mapped = true, hidden = true }
+local workspace = {
+	get_windows = function() return { browser, terminal, editor, pinned, hidden } end,
+}
+browser.workspace, terminal.workspace, editor.workspace = workspace, workspace, workspace
+local above = { [terminal] = true, [editor] = true }
+hl.dispatch = function(opts)
+	local target = opts.window
+	assert(target == terminal or target == editor)
+	if opts.mode == "bottom" then
+		assert(active == browser)
+		above[target] = false
+	else
+		assert(opts.mode == "top" and target == active)
+		above[target] = true
+	end
+end
+for _, mode in ipairs({ 1, 2 }) do
+	browser.fullscreen = mode
+	focus(browser)
+	flush()
+	assert(not above[terminal] and not above[editor], "floating window obscures browser")
+	focus(terminal)
+	flush()
+	assert(above[terminal], "cannot switch back to terminal")
+	focus(browser)
+	focus(editor)
+	flush()
+	assert(above[editor] and above[terminal], "stale switch hid a window")
+	browser.floating = true
+end
+
 assert(config.input.touchpad.natural_scroll and not config.input.natural_scroll)
 for _, key in ipairs({ "AudioRaiseVolume", "AudioLowerVolume", "MonBrightnessUp",
 	"MonBrightnessDown", "KbdBrightnessUp", "KbdBrightnessDown" }) do
