@@ -78,6 +78,8 @@ pub struct Player {
 	index: u32,
 	playing: bool,
 	paused: bool,
+	trace: bool,
+	frames: u64,
 }
 
 fn check(code: i32) -> Result<()> {
@@ -170,6 +172,8 @@ impl Player {
 			index,
 			playing: false,
 			paused: false,
+			trace: std::env::var_os("AMELIE_GL_TRACE").is_some(),
+			frames: 0,
 		};
 		// Visibility and throttling are driven by wl_surface.frame. A hidden
 		// monitor must never block the other outputs in eglSwapBuffers.
@@ -209,6 +213,18 @@ impl Player {
 					self.mpv,
 					key.as_ptr(),
 					value.as_ptr(),
+				))?;
+			}
+			if self.trace {
+				check(mpv::mpv_set_option_string(
+					self.mpv,
+					c"terminal".as_ptr(),
+					c"yes".as_ptr(),
+				))?;
+				check(mpv::mpv_set_option_string(
+					self.mpv,
+					c"msg-level".as_ptr(),
+					c"all=warn,libmpv_render=debug".as_ptr(),
 				))?;
 			}
 			check(mpv::mpv_initialize(self.mpv))?;
@@ -368,6 +384,27 @@ impl Player {
 			);
 			self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
 			self.gl.flush();
+			self.frames += 1;
+			if self.trace && self.frames % 12 == 1 && self.frames < 120 {
+				let mut pixel = [0u8; 4];
+				for buffer in [Some(self.fbo), None] {
+					self.gl.bind_framebuffer(glow::READ_FRAMEBUFFER, buffer);
+					self.gl.read_pixels(
+						size.0 / 2,
+						size.1 / 2,
+						1,
+						1,
+						glow::RGBA,
+						glow::UNSIGNED_BYTE,
+						glow::PixelPackData::Slice(Some(&mut pixel)),
+					);
+					eprintln!(
+						"frame={} size={size:?} framebuffer={buffer:?} rgba={pixel:?} error={:x}",
+						self.frames,
+						self.gl.get_error()
+					);
+				}
+			}
 		}
 		egl::API.swap_buffers(self.gpu.display, self.surface)?;
 		// This player owns the swap chain, so mpv can use presentation feedback.
