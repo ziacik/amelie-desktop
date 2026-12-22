@@ -29,3 +29,13 @@ pub fn verify(user: String, password: Secret) -> bool {
 			.and_then(|mut auth| auth.authenticate())
 			.is_ok()
 }
+
+#[test]
+#[ignore = "only run with the isolated pam_wrapper database"]
+fn private_pam_stack() {
+	assert_eq!(std::env::var("PAM_WRAPPER").as_deref(), Ok("1"));
+	let user = uzers::get_user_by_uid(uzers::get_current_uid()).unwrap();
+	let name = user.name().to_str().unwrap();
+	assert!(!verify(name.into(), Secret::new("wrong".into())));
+	assert!(verify(name.into(), Secret::new("amelietest".into())));
+}

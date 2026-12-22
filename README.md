@@ -32,13 +32,15 @@ The script compiles as your user, then asks for sudo to install a system-wide se
 
 Save your work, log out, select your account and choose **Amélie Desktop** from the gear menu before entering your password. Choose GNOME the same way to return. If the new entry is missing, reboot. If GDM returns to login on first launch, try once more or select GNOME.
 
+Windows open floating, without compositor borders. Drag a window to a display edge to snap it there at its current size. Drag its edge to resize.
+
 | Shortcut | Action |
 | --- | --- |
 | Super (Win), tapped alone | Open Focus on release |
 | Super + Space | Switch US / Slovak keyboard layout |
 | Super + Enter | Open Foot |
 | Alt + F4 | Close active window |
-| Super + V | Toggle floating |
+| Super + V | Toggle tiling for the active window |
 | Super + left or right drag | Move or resize a window |
 | Super + arrows | Focus a nearby window |
 | Super + 1–9 | Switch workspace (add Shift to send the window there) |
@@ -46,7 +48,7 @@ Save your work, log out, select your account and choose **Amélie Desktop** from
 
 Tap Super to open Focus. Below search, choose **Zamknúť** (lock), **Uspať** (suspend after the compositor confirms the lock), **Odhlásiť sa** (log out) or **Vypnúť** (power off). Confirm logout or power off in the same row. Session actions are disabled in preview. There is no automatic idle lock.
 
-Amélie Lock uses Wayland `ext-session-lock-v1` and the Manjaro `system-auth` PAM stack for the account that started it. Type your password and press Enter. Escape clears the field. The lock shows the current ai-wallpaper video through libmpv, with a still fallback. Only single-password login is supported.
+Amélie Lock uses Wayland `ext-session-lock-v1` and the Manjaro `system-auth` PAM stack for the account that started it. Switch layout with Super + Space even when locked. Type your password and press Enter. Escape clears the field. The lock shows the current ai-wallpaper video through libmpv, with a still fallback. Only single-password login is supported.
 
 If necessary, switch to a text console with Ctrl + Alt + F3, log in, inspect `loginctl list-sessions` and use `loginctl terminate-session ID` only for the stuck graphical session. This discards unsaved work.
 

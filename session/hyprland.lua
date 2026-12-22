@@ -5,9 +5,19 @@ hl.env("AMELIE_SESSION", "1")
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({
 	input = { kb_layout = "us,sk" },
-	general = { gaps_in = 5, gaps_out = 10, border_size = 1 },
-	decoration = { rounding = 12 },
+	general = {
+		gaps_in = 0, gaps_out = 0, border_size = 0,
+		resize_on_border = true, extend_border_grab_area = 6,
+		snap = { enabled = true, monitor_gap = 14, window_gap = 0 },
+	},
+	decoration = {
+		rounding = 10,
+		shadow = { enabled = true, range = 22, render_power = 3, color = 0x520b080d },
+	},
 })
+
+-- Let applications choose their own size. Super+V still opts a window into tiling.
+hl.window_rule({ match = { class = ".*" }, float = true })
 
 hl.on("hyprland.start", function()
 	hl.exec_cmd(root .. "wallpaper")
@@ -18,7 +28,7 @@ end)
 for _, key in ipairs({ "Super_L", "Super_R" }) do
 	hl.bind(key, hl.dsp.exec_cmd(shell .. " launcher"), { release = true })
 end
-hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"))
+hl.bind("SUPER + space", hl.dsp.exec_cmd("/usr/bin/hyprctl switchxkblayout all next"), { locked = true })
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/bin/foot"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd(shell .. " lock"))
 hl.bind("ALT + F4", hl.dsp.window.close())

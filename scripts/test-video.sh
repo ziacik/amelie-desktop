@@ -74,12 +74,15 @@ wrapper=$(dpkg -L libpam-wrapper | grep '/libpam_wrapper.so$')
 printf '%s:amelietest:system-auth\n' "$(id -un)" > "$tmp/users"
 printf 'auth required %s passdb=%s/users\naccount required %s passdb=%s/users\n' "$matrix" "$tmp" "$matrix" "$tmp" > "$tmp/pam/system-auth"
 printf '{"activeId":"test","history":[{"id":"test","videoFile":"%s/test.mp4"}]}' "$tmp" > "$tmp/config-home/ai-wallpaper/state.json"
+cargo test --release --manifest-path session/video/Cargo.toml --locked --target-dir target/video --bin amelie-lock --no-run
+testbin=$(find target/video/release/deps -name 'amelie_lock-*' -type f -executable -print -quit)
+LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_DEBUGLEVEL=2 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" "$testbin" --ignored --exact auth::private_pam_stack
 # Keep a keyboard attached to the otherwise input-less headless seat.
-wtype -s 45000 -k Escape &
+wtype -s 5000 -d 80 wrong -k Return -s 5500 -k Escape -d 80 amelietest -k Return -s 3000 &
 keyboard=$!
 sleep .5
 kill -0 "$keyboard"
-XDG_CONFIG_HOME="$tmp/config-home" LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" target/amelie-lock > "$tmp/ready" &
+XDG_CONFIG_HOME="$tmp/config-home" LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_DEBUGLEVEL=2 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" target/amelie-lock > "$tmp/ready" &
 locker=$!
 for i in {1..150}; do
 	kill -0 "$locker"
@@ -89,10 +92,9 @@ done
 [[ -s $tmp/ready ]]
 head -n1 "$tmp/ready" | grep -qx ''
 echo "Lock acknowledged"
-wtype wrong -k Return
-sleep 3
+sleep 7
 kill -0 "$locker"
-wtype amelietest -k Return
+echo "Still locked after wrong password"
 for i in {1..100}; do
 	if ! kill -0 "$locker" 2>/dev/null; then break; fi
 	sleep .1
