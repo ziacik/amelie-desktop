@@ -2,9 +2,13 @@
 
 **Status** — Direction pending owner review. The current preview is a baseline. No final typography, measurements or colors have been selected.
 
-## Compare the same task
+## First comparison (A–C)
 
 Use the same 1920 × 1080 wallpaper, clock, overlapping windows, app set and Slovak text for all three concepts. Show the idle panel and Focus after “Aktivuj Firefox” with two possible targets. Keep the arc recognizable. Compare hierarchy, typography, spacing and interaction, beyond palette changes.
+
+## Follow-up (D)
+
+[Try direct search](docs/design/search/README.md) without the carousel. Compare switching to an existing window via “fire” with opening a new window. Reserve the separate confirmation view for a proposed action such as moving both windows.
 
 ## Review criteria
 
