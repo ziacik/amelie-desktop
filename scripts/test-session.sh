@@ -10,6 +10,7 @@ mkdir -p "$tmp/target/release" "$(dirname "$entry")"
 cp -r scripts assets session "$tmp/"
 ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
 ln -s "$PWD/target/amelie-video" "$tmp/target/amelie-video"
+ln -s "$PWD/target/amelie-still" "$tmp/target/amelie-still"
 ln -s "$PWD/target/amelie-lock" "$tmp/target/amelie-lock"
 cd "$tmp"
 echo existing > "$entry"
@@ -27,6 +28,7 @@ echo '-- outdated' > "$dir/hyprland.lua"
 "$dir/amelie-desktop" --help
 "$dir/amelie-lock" --check
 cmp "$dir/montmartre.png" assets/montmartre.png
+test -x "$dir/amelie-still"
 ./scripts/test-wallpaper.sh "$dir/wallpaper"
 cmp "$dir/hyprland.lua" session/hyprland.lua
 bash scripts/test-controls.sh "$dir/controls.sh"

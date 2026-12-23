@@ -6,7 +6,7 @@ A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven 
 
 [Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
 
-The instructions below describe the current prototype. The native Smithay session and AI actions are planned. The legacy installer and video CI still reference dependencies scheduled for [removal](https://github.com/ziacik/amelie-desktop/issues/3).
+The instructions below describe the current prototype. The native Smithay session and AI actions are planned.
 
 ## Try it in a window
 
@@ -30,7 +30,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 This experimental session uses Hyprland 0.55 or newer with Lua. Keep GNOME installed and leave GDM enabled. From the repository directory, run as your usual user with a current stable Rust toolchain:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python swaybg jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland brightnessctl wireplumber playerctl grim slurp wl-clipboard util-linux
+sudo pacman -S --needed base-devel pkgconf wayland libxkbcommon glib2 hyprland python jq mpv libglvnd foot hyprshutdown ttf-dejavu pam xorg-xwayland xdg-desktop-portal-hyprland brightnessctl wireplumber playerctl grim slurp wl-clipboard util-linux
 ./scripts/install-session.sh
 ```
 
@@ -96,6 +96,8 @@ The panel and Focus tint their backgrounds, selection, search field and marker f
 ## Animated wallpapers
 
 Amélie follows the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (normally `~/.config/ai-wallpaper/state.json`). The `amelie-video` helper in `session/video` embeds libmpv. The Rust player uses wayland-client, Smithay Client Toolkit and EGL/OpenGL directly on Wayland, with silent looping playback and one decoder per output. Each player requests `hwdec=auto` and pauses if the compositor stops delivering frames for two seconds. If the file is missing or playback fails, Amélie tries the matching still, then the bundled Montmartre wallpaper.
+
+The separate `amelie-still` helper draws PNG, JPEG and WebP files on the background layer using Wayland shared memory. It center-crops to fill each output and needs neither EGL nor a running video decoder. CI uses headless labwc to check the still, video playback and session lock.
 
 For an existing installation, run these commands from the Amélie repository:
 

@@ -66,7 +66,7 @@ while [[ -e $socket ]]; do
 			player=$!
 		else
 			rm -f -- "$socket.amelie-video"
-			swaybg -m fill -i "${next#*:}" &
+			"$root/amelie-still" "${next#*:}" &
 			player=$!
 			if [[ -x $root/amelie-video ]] && "$root/amelie-video" --palette "${next#*:}" > "$palette.tmp"; then
 				mv -f -- "$palette.tmp" "$palette"

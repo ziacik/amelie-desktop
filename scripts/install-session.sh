@@ -9,7 +9,7 @@ if [[ -z $root ]]; then
 		exit 1
 	fi
 	if [[ ! -r /etc/pam.d/system-auth && ! -r /usr/lib/pam.d/system-auth ]]; then echo "Missing system-auth PAM configuration" >&2; exit 1; fi
-	for program in start-hyprland Hyprland python3 hyprctl swaybg jq foot hyprshutdown systemctl gio brightnessctl wpctl playerctl grim slurp wl-copy rfkill; do
+	for program in start-hyprland Hyprland python3 hyprctl jq foot hyprshutdown systemctl gio brightnessctl wpctl playerctl grim slurp wl-copy rfkill; do
 		if [[ ! -x /usr/bin/$program ]]; then
 			echo "Missing /usr/bin/$program. Install the Manjaro dependencies in README.md." >&2
 			exit 1
@@ -31,6 +31,7 @@ target/amelie-lock --check
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-desktop "$dir/amelie-desktop"
 "${admin[@]}" install -m755 target/amelie-video "$dir/amelie-video"
+"${admin[@]}" install -m755 target/amelie-still "$dir/amelie-still"
 "${admin[@]}" install -m755 target/amelie-lock "$dir/amelie-lock"
 "${admin[@]}" install -m755 session/wallpaper "$dir/wallpaper"
 "${admin[@]}" install -m644 session/monitors.py session/controls.sh assets/montmartre.png "$dir/"

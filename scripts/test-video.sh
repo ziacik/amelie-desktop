@@ -13,7 +13,7 @@ if grep -Ei 'NEEDED.*lib(gtk|Qt|epoxy)' <<< "$deps"; then
 fi
 tmp=$XDG_RUNTIME_DIR
 cleanup() {
-	for pid in "${locker:-}" "${keyboard:-}"; do if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; fi; done
+	for pid in "${still:-}" "${locker:-}" "${keyboard:-}"; do if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; fi; done
 	if [[ -n ${player:-} ]]; then kill "$player" 2>/dev/null || :; fi
 	if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || :; fi
 	wait || :
@@ -29,10 +29,13 @@ data = pathlib.Path(sys.argv[1]).read_bytes()
 print("Decoded test input", list(data))
 assert data[0] > 180 and data[2] < 70 and data[-1] > 180 and data[-3] < 70
 PYTEST
-printf 'xwayland disable\nswaybg_command -\n' > "$tmp/config"
-sway -c "$tmp/config" &
+unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY
+mkdir -p "$tmp/labwc"
+touch "$tmp/labwc/autostart"
+WLR_HEADLESS_OUTPUTS=1 labwc -C "$tmp/labwc" &
 server=$!
 for i in {1..250}; do
+	kill -0 "$server"
 	for socket in "$tmp"/wayland-*; do
 		if [[ -S $socket ]]; then export WAYLAND_DISPLAY=${socket##*/}; break 2; fi
 	done
@@ -41,6 +44,33 @@ done
 : "${WAYLAND_DISPLAY:?No headless output}"
 target/amelie-video --palette assets/montmartre.png > "$tmp/still"
 [[ $(stat -c %s "$tmp/still") == 1024 ]]
+# Capture the actual background. A wide source must lose both outer bands.
+python3 - "$tmp/wide.png" <<'PY'
+from PIL import Image
+import sys
+im = Image.new("RGB", (800, 100), "red")
+im.paste((0, 255, 0), (200, 0, 600, 100))
+im.save(sys.argv[1])
+PY
+target/amelie-still "$tmp/wide.png" &
+still=$!
+python3 - <<'PY'
+from PIL import Image
+import io, subprocess, time
+end = time.monotonic() + 15
+while time.monotonic() < end:
+	data = subprocess.check_output(['grim', '-t', 'ppm', '-'])
+	im = Image.open(io.BytesIO(data)).convert('RGB')
+	if all(im.getpixel((x, im.height // 2)) == (0, 255, 0)
+	       for x in (0, im.width // 2, im.width - 1)):
+		break
+	time.sleep(.1)
+else:
+	raise AssertionError("Static wallpaper did not fill the output")
+PY
+kill "$still"
+wait "$still" || :
+still=
 AMELIE_PALETTE="$tmp/sample" AMELIE_VIDEO_VERBOSE=1 target/amelie-video "$tmp/test.mp4" > "$tmp/status" &
 player=$!
 for i in {1..250}; do
