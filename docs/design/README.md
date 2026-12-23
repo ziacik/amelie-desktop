@@ -6,4 +6,4 @@ When the owner chooses a direction, link the selected images here with the issue
 
 ## Candidates
 
-[Compare the three Focus directions](focus/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). Awaiting owner selection.
+[D · Search first](search/README.md) follows feedback on [A–C](focus/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). C was closest. Try its compact panel and previews without the carousel. Selection remains open.
