@@ -4,7 +4,7 @@
 
 ## Resume here
 
-Start with [#3](https://github.com/ziacik/amelie-desktop/issues/3) for CI and fallback cleanup. The design track starts with [#2](https://github.com/ziacik/amelie-desktop/issues/2) independently. While visual selection is pending, [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed. Use the linked issues for live status and dependencies. Phase labels group the work.
+M0 is complete. Review the [Focus candidates](docs/design/focus/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). While visual selection is pending, [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed. Use the linked issues for live status and dependencies. Phase labels group the work.
 
 ## Milestones
 
