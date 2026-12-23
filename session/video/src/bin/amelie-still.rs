@@ -48,9 +48,10 @@ impl Output {
 		let mut pool = SlotPool::new(len as usize, shm)?;
 		let (buffer, canvas) = pool.create_buffer(width, height, stride, Format::Xrgb8888)?;
 		let frame = image.resize_to_fill(width as u32, height as u32, FilterType::Triangle);
-		for (pixel, dest) in frame.to_rgb8().pixels().zip(canvas.chunks_exact_mut(4)) {
+		let (pixels, _) = canvas.as_chunks_mut::<4>();
+		for (pixel, dest) in frame.to_rgb8().pixels().zip(pixels) {
 			let [r, g, b] = pixel.0;
-			dest.copy_from_slice(&u32::from_be_bytes([255, r, g, b]).to_ne_bytes());
+			*dest = u32::from_be_bytes([255, r, g, b]).to_ne_bytes();
 		}
 		let surface = self.layer.wl_surface();
 		surface.set_buffer_scale(self.scale);
