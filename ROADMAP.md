@@ -1,0 +1,55 @@
+# Amélie roadmap
+
+[Vision](VISION.md) · [Decisions](docs/decisions/README.md) · [Architecture](ARCHITECTURE.md) · [Open issues](https://github.com/ziacik/amelie-desktop/issues)
+
+## Resume here
+
+Start with [#3](https://github.com/ziacik/amelie-desktop/issues/3) for CI and fallback cleanup. The design track starts with [#2](https://github.com/ziacik/amelie-desktop/issues/2) independently. While visual selection is pending, [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed. Use the linked issues for live status and dependencies. Phase labels group the work.
+
+## Milestones
+
+| Stage | Exit condition |
+| --- | --- |
+| M0 · Foundations | Decisions and contribution rules are versioned. CI and wallpaper fallback run without excluded dependencies. |
+| M1 · Identity | Owner selects a concept and the team records tokens and surface states. |
+| M2 · Native desktop and actions | A nested session runs real clients. Focus can activate the right window through a cancellable offline proposal. One optional model follows the same contract. |
+| M3 · Amélie UI | A deterministic gallery and shared controls reproduce the chosen direction in panel and Focus. Can overlap M2 after design selection. |
+| M4 · Standalone session | GDM, input, displays, clipboard, drag and drop, lock, suspend, wallpapers, screenshots and screen sharing work on hardware. Retire Hyprland only after parity and rollback checks. |
+| M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Measure latency, memory and battery. |
+| M6 · Workspace tools | Evaluate an edge shelf, opt-in project restore, contextual actions and editable automation rules. |
+
+## Initial work queue
+
+### M0
+
+- [#3 Remove prohibited dependencies from CI and wallpaper fallback](https://github.com/ziacik/amelie-desktop/issues/3)
+
+### M1
+
+- [#2 Compare three visual directions for Focus](https://github.com/ziacik/amelie-desktop/issues/2)
+- [#4 Specify the selected visual system](https://github.com/ziacik/amelie-desktop/issues/4)
+- [#5 Design desktop surfaces and action confirmation states](https://github.com/ziacik/amelie-desktop/issues/5)
+
+### M2
+
+- [#6 Define typed desktop actions and results in Rust](https://github.com/ziacik/amelie-desktop/issues/6)
+- [#7 Enforce scoped permissions for agent requests](https://github.com/ziacik/amelie-desktop/issues/7)
+- [#8 Start a nested Smithay compositor](https://github.com/ziacik/amelie-desktop/issues/8)
+- [#9 Map a native Wayland client and route input](https://github.com/ziacik/amelie-desktop/issues/9)
+- [#10 Unify focus and stacking for overlapping windows](https://github.com/ziacik/amelie-desktop/issues/10)
+- [#11 Implement floating geometry and edge snapping](https://github.com/ziacik/amelie-desktop/issues/11)
+- [#12 Host the existing panel and Focus on layer-shell](https://github.com/ziacik/amelie-desktop/issues/12)
+- [#13 Preview a Slovak window action in Focus offline](https://github.com/ziacik/amelie-desktop/issues/13)
+- [#14 Connect one opt-in model to the Focus action preview](https://github.com/ziacik/amelie-desktop/issues/14)
+
+### M3
+
+- [#15 Build shared Iced theme tokens and a component gallery](https://github.com/ziacik/amelie-desktop/issues/15)
+- [#16 Implement keyboard-accessible controls](https://github.com/ziacik/amelie-desktop/issues/16)
+- [#17 Migrate panel and Focus to the shared controls](https://github.com/ziacik/amelie-desktop/issues/17)
+
+### M4
+
+- [#18 Validate a standalone session on Manjaro](https://github.com/ziacik/amelie-desktop/issues/18)
+
+Expand M4 before hardware cutover. Later stages describe outcomes and carry no delivery dates.

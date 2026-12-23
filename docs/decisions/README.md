@@ -1,0 +1,10 @@
+# Accepted decisions
+
+- [ADR 0001 — Keep Rust](0001-rust.md)
+- [ADR 0002 — Target native Wayland only](0002-wayland.md)
+- [ADR 0003 — Build the compositor with Smithay](0003-smithay.md)
+- [ADR 0004 — Float windows by default](0004-windows.md)
+- [ADR 0005 — Share an Iced component library](0005-iced.md)
+- [ADR 0006 — Exclude Sway and i3](0006-dependencies.md)
+- [ADR 0007 — Give UI and agents the same typed operations](0007-actions.md)
+- [ADR 0008 — Keep providers optional and replaceable](0008-providers.md)

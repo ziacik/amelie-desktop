@@ -2,6 +2,12 @@
 
 A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven apps in an arc over the desktop. Scroll to bring an app to the center or start typing to filter the arc. The interface is in Slovak. Hyprland manages windows, input and displays. Amélie uses Iced and the layer-shell protocol.
 
+## Project direction
+
+[Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
+
+The instructions below describe the current prototype. The native Smithay session and AI actions are planned. The legacy installer and video CI still reference dependencies scheduled for [removal](https://github.com/ziacik/amelie-desktop/issues/3).
+
 ## Try it in a window
 
 Use current stable Rust, a C toolchain, pkg-config, Wayland, libxkbcommon and GLib's `gio` command. On Manjaro, the relevant packages are `base-devel`, `rust` (or an existing rustup toolchain), `wayland`, `libxkbcommon` and `glib2`.
