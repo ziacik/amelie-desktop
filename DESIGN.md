@@ -38,6 +38,8 @@ Use the fixed accent for reference snapshots and missing palettes. Accept a wall
 
 ## Interaction
 
+Use direct manipulation and keyboard shortcuts for routine window management. Keep [AI examples](docs/design/surfaces/README.md) focused on tasks where interpreting information saves effort.
+
 Typing filters locally. Arrows change the highlighted result. Enter activates it. Tab on a window group attaches those handles to the field. Offer the same selection by pointer and let Backspace on an empty instruction remove it. Hide irrelevant shortcuts. Ctrl+Enter explicitly requests AI. Review outbound context before external sharing. Esc cancels pending work and restores the previous task on dismissal.
 
 | State | Visible cue |

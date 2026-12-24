@@ -4,7 +4,9 @@ A Slovak desktop for people who switch between projects, applications and displa
 
 ## First experience
 
-Press Super. Browse pinned and frequent apps or type “fire” to see open Firefox windows. Enter switches to the selected window. Tab attaches the matching windows to the field so “Presuň na druhý monitor” can preview a move. Escape cancels. Ask Amélie explicitly from the same field. Ordinary search works offline.
+Press Super. Browse pinned and frequent apps or type “fire” to see open Firefox windows. Enter switches to the selected window. Escape cancels. Drag a window to another display or use a keyboard shortcut. These everyday tasks work offline.
+
+Ask Amélie explicitly when a task involves reading or reasoning across information. For example, [compare two offers](docs/design/surfaces/README.md#compare-two-offers) with different introductory prices and setup fees. Show the inputs and the calculation so the answer is easy to check.
 
 ## Principles
 

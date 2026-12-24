@@ -5,11 +5,11 @@ Approved direction · 2026-12-24 · [#2](https://github.com/ziacik/amelie-deskto
 | Super | Type `fire` |
 | --- | --- |
 | [![Home](home.jpg)](home.jpg) | [![Local results](windows.jpg)](windows.jpg) |
-| **Tab, then type a command** | **Separate example · ask a question** |
-| [![Move preview](action.jpg)](action.jpg) | [![Local answer](ask.jpg)](ask.jpg) |
+
+[Local question and answer](ask.jpg) · [Proposed comparison of two offers](../surfaces/README.md#compare-two-offers)
 
 - **Find** · Super opens local search. Type `fire`, use arrows to choose a window and Enter to switch. Ctrl+N opens another Firefox window.
-- **Act** · Tab on the Firefox group or “Vybrať obe okná” replaces the query with a removable selection of those two windows. Type “Presuň na druhý monitor” to preview the proposed layout locally. Enter confirms only the visible proposal. Esc cancels. A new window never joins the selection automatically. Invalidate the preview if a selected window or the destination disappears.
+- **Select** · Tab on a group or “Vybrať obe okná” attaches the matching windows to the field. A new window never joins the selection automatically.
 - **Ask** · From a fresh field, type a question and press Ctrl+Enter or click “Opýtať sa Amélie”. The illustrated answer assumes an enabled local model receiving only the question. Typing never invokes a provider. Selecting windows does not grant access to titles or pixels. A hosted provider would need a separate sharing review. Search and manual actions remain available with AI off.
 
-The example assumes two displays. Group execution, partial failures and model integration remain future work.
+The [original layout study](action.jpg) illustrates an attached selection. Its monitor example is historical. Arrange windows directly by dragging or using keyboard shortcuts.
