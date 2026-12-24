@@ -38,15 +38,16 @@ A dark, empty window titled **Amélie – vnorená plocha** should open. Resize 
 The terminal prints `WAYLAND_DISPLAY=amelie-<pid>`. In another terminal, replace `amelie-12345` with that value in both commands. Keep the display override local to each command.
 
 ```sh
-WAYLAND_DISPLAY=amelie-12345 foot &
+WAYLAND_DISPLAY=amelie-12345 foot -m &
 WAYLAND_DISPLAY=amelie-12345 foot &
 ```
 
-1. The terminals should appear side by side. Type `echo right` in the newest window. Click the other window, type `echo left` and drag across the text to select it.
-2. Run `stty size` before and after resizing the outer window. Both terminals should follow the new size.
-3. Type `exit` in one terminal. The other should fill the window and accept typing. Close that terminal and check that the dark background returns.
+1. Start the maximized terminal first. Wait until it appears before starting the floating terminal. Type `echo front` in the floating terminal.
+2. Click the exposed right edge of the maximized terminal. It should cover the floating terminal and receive `echo back`. Press Alt+Tab to bring the floating terminal back to its original position.
+3. Open a third terminal. Hold Alt and press Tab twice to visit both older windows. While holding Alt, press Shift+Tab to go back one step. Release Alt and type `exit`. The window immediately underneath should receive the next keystrokes.
+4. Resize the host and check `stty size` in each survivor. Close both and check that the dark background returns.
 
-This test layout is temporary. [Overlapping windows](https://github.com/ziacik/amelie-desktop/issues/10) and [floating geometry](https://github.com/ziacik/amelie-desktop/issues/11) come next. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+The host may reserve Alt+Tab. Use a host that passes the shortcut through or run the automated test below. Floating windows use a temporary cascade until [interactive placement](https://github.com/ziacik/amelie-desktop/issues/11). The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
 
 For an automated check, install `wayland-utils` and `foot` and run
 
@@ -55,7 +56,7 @@ cargo build --locked -p amelie-compositor
 ./scripts/test-compositor.sh
 ```
 
-The test checks the nested globals, starts two terminals, kills one and verifies that the surviving terminal gains columns. It closes the survivor, sends SIGTERM to Amélie and checks that its socket and lock disappear. The same host socket must still answer Wayland requests. CI runs this check on a virtual labwc output.
+The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
 ## Install alongside GNOME on Manjaro
 

@@ -1,4 +1,5 @@
 use super::Desktop;
+use amelie_actions::{Action, WindowId};
 use smithay::{
 	backend::{
 		input::{
@@ -11,7 +12,7 @@ use smithay::{
 	desktop::{WindowSurfaceType, utils::under_from_surface_tree},
 	input::{
 		Seat, SeatHandler, SeatState,
-		keyboard::FilterResult,
+		keyboard::{FilterResult, Keycode, Keysym},
 		pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent},
 	},
 	reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -30,29 +31,22 @@ impl Desktop {
 		if !focused {
 			let keyboard = self.seat.get_keyboard().unwrap();
 			for key in keyboard.pressed_keys() {
-				keyboard.input::<(), _>(
-					self,
-					key,
-					KeyState::Released,
-					SERIAL_COUNTER.next_serial(),
-					self.clock.now().as_millis(),
-					|_, _, _| FilterResult::Forward,
-				);
+				self.key(key, KeyState::Released, self.clock.now().as_millis());
 			}
 		}
 		self.layout();
 	}
 
-	fn hit(
+	pub(super) fn hit(
 		&self,
 		point: Point<f64, Logical>,
-	) -> Option<(WlSurface, Point<f64, Logical>, WlSurface)> {
-		for (index, window) in self.windows.iter().enumerate().rev() {
-			let root = window.wl_surface();
+	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
+		for window in self.front_to_back() {
+			let root = window.surface.wl_surface();
 			if let Some((surface, origin)) =
-				under_from_surface_tree(root, point, self.origin(index), WindowSurfaceType::ALL)
+				under_from_surface_tree(root, point, self.origin(window), WindowSurfaceType::ALL)
 			{
-				return Some((surface, origin.to_f64(), root.clone()));
+				return Some((surface, origin.to_f64(), window.id));
 			}
 		}
 		None
@@ -63,7 +57,7 @@ impl Desktop {
 		self.motion(pointer.current_location(), self.clock.now().as_millis());
 	}
 
-	fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
+	pub(super) fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
 		let pointer = self.seat.get_pointer().unwrap();
 		let focus = self
 			.hit(location)
@@ -80,29 +74,82 @@ impl Desktop {
 		pointer.frame(self);
 	}
 
+	pub(super) fn click(&mut self) {
+		let pointer = self.seat.get_pointer().unwrap();
+		if !pointer.is_grabbed()
+			&& let Some((_, _, id)) = self.hit(pointer.current_location())
+		{
+			self.cycle.clear();
+			let _ = self.manual(Action::ActivateWindow { window: id });
+		}
+	}
+
+	pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
+		let keyboard = self.seat.get_keyboard().unwrap();
+		let switch = keyboard.input(
+			self,
+			code,
+			state,
+			SERIAL_COUNTER.next_serial(),
+			time,
+			|desktop, mods, key| {
+				if !mods.alt {
+					desktop.cycle.clear();
+				}
+				// Consume the matching release even if Alt was released first.
+				if desktop.switch_key == Some(code) {
+					if state == KeyState::Released {
+						desktop.switch_key = None;
+					}
+					return FilterResult::Intercept(None);
+				}
+				if state == KeyState::Pressed
+					&& mods.alt
+					&& !mods.ctrl
+					&& !mods.logo
+					&& matches!(key.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab)
+				{
+					desktop.switch_key = Some(code);
+					return FilterResult::Intercept(Some(mods.shift));
+				}
+				FilterResult::Forward
+			},
+		);
+		if let Some(Some(reverse)) = switch {
+			self.switch(reverse);
+		}
+	}
+
+	fn switch(&mut self, reverse: bool) {
+		if self.windows.len() < 2 {
+			return;
+		}
+		// Freeze most-recent order while Alt is held so raising cannot skip a window.
+		if self.cycle.is_empty() {
+			self.cycle = self.front_to_back().map(|w| w.id).collect();
+		}
+		if reverse {
+			self.cycle.rotate_right(1);
+		} else {
+			self.cycle.rotate_left(1);
+		}
+		let _ = self.manual(Action::ActivateWindow {
+			window: self.cycle[0],
+		});
+	}
+
 	pub fn input(&mut self, event: InputEvent<WinitInput>) {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
 			InputEvent::Keyboard { event } => {
-				self.seat.get_keyboard().unwrap().input::<(), _>(
-					self,
-					event.key_code(),
-					event.state(),
-					SERIAL_COUNTER.next_serial(),
-					event.time_msec(),
-					|_, _, _| FilterResult::Forward,
-				);
+				self.key(event.key_code(), event.state(), event.time_msec());
 			}
 			InputEvent::PointerMotionAbsolute { event } => {
 				self.motion(event.position_transformed(self.size), event.time_msec())
 			}
 			InputEvent::PointerButton { event } => {
-				if event.state() == ButtonState::Pressed
-					&& !pointer.is_grabbed()
-					&& let Some((_, _, root)) = self.hit(pointer.current_location())
-				{
-					self.active = Some(root);
-					self.layout();
+				if event.state() == ButtonState::Pressed {
+					self.click();
 				}
 				pointer.button(
 					self,

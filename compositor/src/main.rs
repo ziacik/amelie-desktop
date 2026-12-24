@@ -1,8 +1,11 @@
 mod input;
 mod shell;
+#[cfg(test)]
+mod tests;
 
 use std::{env, error::Error, os::fd::AsFd, process, sync::Arc};
 
+use amelie_actions::{Dispatcher, SessionIds, WindowId};
 use calloop::{
 	EventLoop, Interest, Mode, PostAction,
 	generic::Generic,
@@ -23,10 +26,12 @@ use smithay::{
 	},
 	delegate_compositor,
 	desktop::utils::send_frames_surface_tree,
-	input::{Seat, SeatState},
+	input::{Seat, SeatState, keyboard::Keycode},
 	output::{Output, PhysicalProperties, Subpixel},
 	reexports::{
-		wayland_server::{Client, Display, backend::ClientData, protocol::wl_surface::WlSurface},
+		wayland_server::{
+			Client, Display, DisplayHandle, backend::ClientData, protocol::wl_surface::WlSurface,
+		},
 		winit::{dpi::LogicalSize, window::Window},
 	},
 	utils::{Clock, Logical, Monotonic, Rectangle, Size, Transform},
@@ -39,6 +44,12 @@ use smithay::{
 	},
 };
 
+struct Mapped {
+	id: WindowId,
+	surface: ToplevelSurface,
+	slot: usize,
+}
+
 struct Desktop {
 	compositor: CompositorState,
 	shm: ShmState,
@@ -48,8 +59,12 @@ struct Desktop {
 	seat: Seat<Self>,
 	output: Output,
 	size: Size<i32, Logical>,
-	windows: Vec<ToplevelSurface>,
-	active: Option<WlSurface>,
+	// Back to front. The last window owns keyboard focus while the host is focused.
+	windows: Vec<Mapped>,
+	ids: SessionIds,
+	dispatcher: Arc<Dispatcher>,
+	cycle: Vec<WindowId>,
+	switch_key: Option<Keycode>,
 	focused: bool,
 	clock: Clock<Monotonic>,
 	redraw: bool,
@@ -94,11 +109,11 @@ fn draw(
 	}
 	let (renderer, mut buffer) = host.bind()?;
 	let mut elements = Vec::<WaylandSurfaceRenderElement<GlesRenderer>>::new();
-	for (index, window) in desktop.windows.iter().enumerate().rev() {
-		let location = desktop.origin(index).to_physical(1);
+	for window in desktop.front_to_back() {
+		let location = desktop.origin(window).to_physical(1);
 		elements.extend(render_elements_from_surface_tree(
 			renderer,
-			window.wl_surface(),
+			window.surface.wl_surface(),
 			location,
 			1.0,
 			1.0,
@@ -114,9 +129,13 @@ fn draw(
 	host.submit(None)?;
 	let time = desktop.clock.now();
 	for window in &desktop.windows {
-		send_frames_surface_tree(window.wl_surface(), &desktop.output, time, None, |_, _| {
-			Some(desktop.output.clone())
-		});
+		send_frames_surface_tree(
+			window.surface.wl_surface(),
+			&desktop.output,
+			time,
+			None,
+			|_, _| Some(desktop.output.clone()),
+		);
 	}
 	Ok(())
 }
@@ -135,37 +154,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let (mut host, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 	let mut display = Display::<Desktop>::new()?;
 	let mut clients = display.handle();
-	let mut seats = SeatState::new();
-	let mut seat = seats.new_wl_seat(&clients, "Amélie");
-	seat.add_keyboard(Default::default(), 400, 25)?;
-	seat.add_pointer();
-	let output = Output::new(
-		"Amélie".into(),
-		PhysicalProperties {
-			size: (0, 0).into(),
-			subpixel: Subpixel::Unknown,
-			make: "Amélie".into(),
-			model: "Wayland".into(),
-		},
-	);
-	output.create_global::<Desktop>(&clients);
-	let mut desktop = Desktop {
-		shm: ShmState::new::<Desktop>(&clients, vec![]),
-		shell: XdgShellState::new::<Desktop>(&clients),
-		devices: DataDeviceState::new::<Desktop>(&clients),
-		seats,
-		seat,
-		output,
-		size: Size::default(),
-		windows: Vec::new(),
-		active: None,
-		focused: true,
-		clock: Clock::new(),
-		compositor: CompositorState::new::<Desktop>(&clients),
-		redraw: false,
-		quit: false,
-	};
-
+	let mut desktop = new_desktop(clients.clone())?;
 	desktop.resize(host.window_size());
 	let mut event_loop = EventLoop::<Desktop>::try_new()?;
 	let handle = event_loop.handle();
@@ -209,4 +198,42 @@ fn main() -> Result<(), Box<dyn Error>> {
 		}
 		flush.flush_clients()?;
 	}
+}
+
+fn new_desktop(clients: DisplayHandle) -> Result<Desktop, Box<dyn Error>> {
+	let mut seats = SeatState::new();
+	let mut seat = seats.new_wl_seat(&clients, "Amélie");
+	seat.add_keyboard(Default::default(), 400, 25)?;
+	seat.add_pointer();
+	let output = Output::new(
+		"Amélie".into(),
+		PhysicalProperties {
+			size: (0, 0).into(),
+			subpixel: Subpixel::Unknown,
+			make: "Amélie".into(),
+			model: "Wayland".into(),
+		},
+	);
+	output.create_global::<Desktop>(&clients);
+	let mut session = [0; 16];
+	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
+	Ok(Desktop {
+		shm: ShmState::new::<Desktop>(&clients, vec![]),
+		shell: XdgShellState::new::<Desktop>(&clients),
+		devices: DataDeviceState::new::<Desktop>(&clients),
+		seats,
+		seat,
+		output,
+		size: Size::default(),
+		windows: Vec::new(),
+		ids: SessionIds::new(u128::from_ne_bytes(session)),
+		dispatcher: Arc::default(),
+		cycle: Vec::new(),
+		switch_key: None,
+		focused: true,
+		clock: Clock::new(),
+		compositor: CompositorState::new::<Desktop>(&clients),
+		redraw: false,
+		quit: false,
+	})
 }
