@@ -61,7 +61,7 @@ impl Desktop {
 		let mut rect = drag.initial;
 		if drag.button == LEFT {
 			rect.loc += delta;
-			drag.snap = Placement::edge(point, self.size);
+			drag.snap = Placement::edge(rect, delta, self.size);
 		} else {
 			rect.size.w = (rect.size.w + delta.x).min(self.size.w - rect.loc.x);
 			rect.size.h = (rect.size.h + delta.y).min(self.size.h - rect.loc.y);

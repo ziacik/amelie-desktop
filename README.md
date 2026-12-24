@@ -51,7 +51,7 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 
 | Control | Expected result |
 | --- | --- |
-| Alt + left drag | Move the window. Within 12 logical pixels of any edge, preview the corresponding half. Move away to cancel or release to snap. |
+| Alt + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
 | Alt + right drag | Resize from the bottom right, respecting client limits. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |

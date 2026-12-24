@@ -232,6 +232,19 @@ impl Desktop {
 			let bounds = mapped.bounds(self.size);
 			window.with_pending_state(|state| {
 				state.size = Some(bounds.size);
+				// Without a tiled edge, terminals may round the preview to a cell grid.
+				for (placement, edge) in [
+					(Placement::Left, State::TiledLeft),
+					(Placement::Right, State::TiledRight),
+					(Placement::Top, State::TiledTop),
+					(Placement::Bottom, State::TiledBottom),
+				] {
+					if mapped.placement == placement {
+						state.states.set(edge);
+					} else {
+						state.states.unset(edge);
+					}
+				}
 				if mapped.placement == Placement::Maximized {
 					state.states.set(State::Maximized);
 				} else {
