@@ -9,7 +9,7 @@ if [[ $host != /* ]]; then host="$XDG_RUNTIME_DIR/$host"; fi
 identity=$(stat -Lc '%d:%i' "$host")
 timeout 10 wayland-info >/dev/null
 
-cargo test --locked -p amelie-compositor -- --ignored tests::overlapping_clients
+cargo test --locked -p amelie-compositor -- --ignored
 
 tmp=$(mktemp -d)
 pid=

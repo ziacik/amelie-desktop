@@ -44,7 +44,8 @@ fn overlapping_clients() {
 	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
 	let mut display = Display::<Desktop>::new().unwrap();
 	let mut desktop = new_desktop(display.handle()).unwrap();
-	desktop.resize((960, 600).into());
+	desktop.output.create_global::<Desktop>(&display.handle());
+	desktop.configure_output(desktop.output.clone(), (960, 600).into());
 	let mut wait = |desktop: &mut Desktop, count| {
 		let start = Instant::now();
 		while desktop.windows.len() != count {
@@ -107,6 +108,13 @@ fn overlapping_clients() {
 	let third = launch("Third", false);
 	wait(&mut desktop, 3);
 	let newest = desktop.windows[2].id;
+	desktop.minimize(desktop.windows[2].surface.clone());
+	assert_active(&desktop, front);
+	assert_eq!(desktop.front_to_back().count(), 2);
+	desktop
+		.manual(Action::ActivateWindow { window: newest })
+		.unwrap();
+	assert_active(&desktop, newest);
 	// XKB keycodes for left Alt, Tab and left Shift.
 	let (alt, tab, shift) = (Keycode::new(64), Keycode::new(23), Keycode::new(50));
 	desktop.key(alt, Pressed, 2);
@@ -122,7 +130,7 @@ fn overlapping_clients() {
 	desktop.key(tab, Released, 10);
 	desktop.key(shift, Released, 11);
 	assert_active(&desktop, front);
-	assert!(desktop.switch_key.is_none());
+	assert!(desktop.consumed.is_empty());
 	drop(editor);
 	wait(&mut desktop, 2);
 	assert_active(&desktop, back);
@@ -150,4 +158,147 @@ fn overlapping_clients() {
 			.current_focus()
 			.is_none()
 	);
+}
+
+fn settle(display: &mut Display<Desktop>, desktop: &mut Desktop) {
+	let start = Instant::now();
+	loop {
+		display.flush_clients().unwrap();
+		display.dispatch_clients(desktop).unwrap();
+		let w = desktop.windows.last().unwrap();
+		let state = w.surface.current_state();
+		send_frames_surface_tree(
+			w.surface.wl_surface(),
+			&desktop.output,
+			desktop.clock.now(),
+			None,
+			|_, _| Some(desktop.output.clone()),
+		);
+		if state.size == Some(w.bounds(desktop.size).size)
+			&& state.states.contains(State::Maximized)
+				== (w.placement == geometry::Placement::Maximized)
+		{
+			return;
+		}
+		assert!(
+			start.elapsed() < Duration::from_secs(5),
+			"client did not commit {:?}",
+			w.bounds(desktop.size)
+		);
+		thread::sleep(Duration::from_millis(5));
+	}
+}
+
+#[test]
+#[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
+fn floating_client() {
+	use geometry::Rect;
+	use smithay::backend::input::ButtonState;
+
+	let dir = tempfile::tempdir().unwrap();
+	let path = dir.path().join("display");
+	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
+	let mut display = Display::<Desktop>::new().unwrap();
+	let handle = display.handle();
+	let mut desktop = new_desktop(handle.clone()).unwrap();
+	let original = desktop.output.create_global::<Desktop>(&handle);
+	desktop.configure_output(desktop.output.clone(), (960, 600).into());
+	let _terminal = Terminal(
+		Command::new("foot")
+			.env_remove("WAYLAND_SOCKET")
+			.env("WAYLAND_DISPLAY", path)
+			.args(["-c", "/dev/null", "-o", "csd.preferred=none", "sleep", "60"])
+			.spawn()
+			.unwrap(),
+	);
+	let start = Instant::now();
+	while desktop.windows.is_empty() {
+		assert!(start.elapsed() < Duration::from_secs(10));
+		if let Some(stream) = socket.accept().unwrap() {
+			handle
+				.clone()
+				.insert_client(stream, Arc::new(ClientState::default()))
+				.unwrap();
+		}
+		display.dispatch_clients(&mut desktop).unwrap();
+		display.flush_clients().unwrap();
+		thread::sleep(Duration::from_millis(5));
+	}
+	let id = desktop.windows[0].id;
+	let alt = Keycode::new(64);
+	desktop.key(alt, Pressed, 1);
+	let drag = |desktop: &mut Desktop, button, end: (f64, f64), preview| {
+		desktop.motion((300., 200.).into(), 2);
+		desktop.button(button, ButtonState::Pressed, 3);
+		desktop.motion(end.into(), 4);
+		assert_eq!(desktop.preview(), preview);
+		desktop.button(button, ButtonState::Released, 5);
+		assert!(desktop.preview().is_none());
+	};
+	let shortcut = |desktop: &mut Desktop, code| {
+		desktop.key(Keycode::new(code), Pressed, 6);
+		desktop.key(Keycode::new(code), Released, 7);
+	};
+	drag(&mut desktop, 0x110, (400., 270.), None);
+	drag(&mut desktop, 0x111, (180., 150.), None);
+	let saved = Rect::new((100, 70).into(), (600, 400).into());
+	assert_eq!(desktop.windows[0].floating, saved);
+	settle(&mut display, &mut desktop);
+	for (point, loc, size) in [
+		((1., 200.), (0, 0), (480, 600)),
+		((959., 200.), (480, 0), (480, 600)),
+		((300., 0.), (0, 0), (960, 300)),
+		((300., 599.), (0, 300), (960, 300)),
+	] {
+		let target = Rect::new(loc.into(), size.into());
+		drag(&mut desktop, 0x110, point, Some(target));
+		settle(&mut display, &mut desktop);
+		assert_eq!(desktop.windows[0].bounds(desktop.size), target);
+		assert_eq!(
+			desktop
+				.hit((loc.0 as f64 + 80., loc.1 as f64 + 80.).into())
+				.unwrap()
+				.2,
+			id
+		);
+		shortcut(&mut desktop, 76); // F10
+		settle(&mut display, &mut desktop);
+		assert_eq!(desktop.windows[0].bounds(desktop.size), saved);
+	}
+	shortcut(&mut desktop, 76);
+	settle(&mut display, &mut desktop);
+	assert_eq!(
+		desktop.windows[0].bounds(desktop.size),
+		Rect::from_size(desktop.size)
+	);
+	shortcut(&mut desktop, 75); // F9
+	assert!(desktop.hit((300., 200.).into()).is_none());
+	assert!(
+		desktop
+			.seat
+			.get_keyboard()
+			.unwrap()
+			.current_focus()
+			.is_none()
+	);
+	shortcut(&mut desktop, 74); // F8
+	assert_active(&desktop, id);
+	shortcut(&mut desktop, 76);
+	settle(&mut display, &mut desktop);
+	assert_eq!(desktop.windows[0].bounds(desktop.size), saved);
+
+	// Replace the nested wl_output with a smaller one while minimized.
+	shortcut(&mut desktop, 75);
+	let replacement = Output::new("Small".into(), desktop.output.physical_properties());
+	replacement.create_global::<Desktop>(&handle);
+	desktop.configure_output(replacement, (480, 320).into());
+	handle.remove_global::<Desktop>(original);
+	shortcut(&mut desktop, 74);
+	settle(&mut display, &mut desktop);
+	assert_eq!(
+		desktop.windows[0].bounds(desktop.size),
+		Rect::from_size(desktop.size)
+	);
+	assert_eq!(desktop.hit((40., 40.).into()).unwrap().2, id);
+	assert_eq!(desktop.windows[0].floating, saved);
 }

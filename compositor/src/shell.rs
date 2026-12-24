@@ -1,9 +1,12 @@
-use super::{Desktop, Mapped};
+use super::{
+	Desktop, Mapped,
+	geometry::{self, Extent, Placement, Rect},
+};
 use amelie_actions::{Action, ActionError, Outcome};
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_output, delegate_shm, delegate_xdg_shell,
-	output::Mode,
+	output::{Mode, Output},
 	reexports::{
 		wayland_protocols::xdg::shell::server::xdg_toplevel::State,
 		wayland_server::protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
@@ -21,10 +24,32 @@ use smithay::{
 	},
 };
 
+fn hints(surface: &ToplevelSurface) -> SurfaceCachedState {
+	with_states(surface.wl_surface(), |states| {
+		*states.cached_state.get::<SurfaceCachedState>().current()
+	})
+}
+
+impl Mapped {
+	pub fn bounds(&self, area: Extent) -> Rect {
+		self.bounds_for(self.placement, area)
+	}
+	pub fn bounds_for(&self, placement: Placement, area: Extent) -> Rect {
+		placement.bounds(self.floating, area, hints(&self.surface))
+	}
+}
+
 impl Desktop {
-	pub fn resize(&mut self, size: Size<i32, Physical>) {
+	pub fn configure_output(&mut self, output: Output, size: Size<i32, Physical>) {
 		if size.is_empty() {
 			return;
+		}
+		let replaced = self.output != output;
+		if replaced {
+			for w in &self.windows {
+				self.output.leave(w.surface.wl_surface());
+			}
+			self.output = output;
 		}
 		if let Some(old) = self.output.current_mode() {
 			self.output.delete_mode(old);
@@ -36,12 +61,18 @@ impl Desktop {
 		self.output.set_preferred(mode);
 		self.output
 			.change_current_state(Some(mode), None, None, None);
+		self.drag = None;
 		self.size = size.to_logical(1);
+		if replaced {
+			for w in &self.windows {
+				self.output.enter(w.surface.wl_surface());
+			}
+		}
 		self.layout();
 	}
 
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
-		self.windows.iter().rev()
+		self.windows.iter().rev().filter(|w| !w.minimized)
 	}
 
 	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -62,7 +93,8 @@ impl Desktop {
 		if !self.focused || keyboard.is_grabbed() {
 			return Err(ActionError::Denied);
 		}
-		let raised = index + 1 != self.windows.len();
+		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
+		self.windows[index].minimized = false;
 		self.windows[index..].rotate_left(1);
 		self.layout();
 		let top = self.windows.last().unwrap();
@@ -72,40 +104,52 @@ impl Desktop {
 		Ok(Outcome::Activated { window, raised })
 	}
 
-	fn configure(&self, surface: &ToplevelSurface) {
+	fn configure_initial(&self, surface: &ToplevelSurface) {
 		surface.with_pending_state(|state| {
-			let mut size = self.size;
-			if !state.states.contains(State::Maximized) {
-				size.w = (size.w * 3 / 4).max(1);
-				size.h = (size.h * 3 / 4).max(1);
-			}
-			state.size = Some(size);
+			state.size = Some(if state.states.contains(State::Maximized) {
+				self.size
+			} else {
+				geometry::initial(self.size, 0).size
+			});
 		});
 	}
 
 	// Client-side decorations can extend above or to the left of the root buffer.
 	pub fn origin(&self, window: &Mapped) -> Point<i32, Logical> {
-		let offset = with_states(window.surface.wl_surface(), |states| {
-			states
-				.cached_state
-				.get::<SurfaceCachedState>()
-				.current()
-				.geometry
-				.map(|g| g.loc)
-				.unwrap_or_default()
-		});
-		let mut origin = Point::default();
-		if !window
-			.surface
-			.current_state()
-			.states
-			.contains(State::Maximized)
-		{
-			// Keep placement independent of stacking until interactive geometry (#11).
-			let step = window.slot as i32;
-			origin = (self.size.w * step / 16, self.size.h * step / 16).into();
+		let offset = hints(&window.surface)
+			.geometry
+			.map(|g| g.loc)
+			.unwrap_or_default();
+		window.bounds(self.size).loc - offset
+	}
+
+	pub fn maximize(&mut self, surface: ToplevelSurface, enabled: bool) {
+		if let Some(w) = self.windows.iter_mut().find(|w| w.surface == surface) {
+			w.placement = if enabled {
+				Placement::Maximized
+			} else {
+				Placement::Floating
+			};
+			self.layout();
+		} else {
+			surface.with_pending_state(|state| {
+				if enabled {
+					state.states.set(State::Maximized);
+				} else {
+					state.states.unset(State::Maximized);
+				}
+			});
+			self.configure_initial(&surface);
 		}
-		origin - offset
+		surface.send_configure();
+	}
+
+	pub fn minimize(&mut self, surface: ToplevelSurface) {
+		if let Some(w) = self.windows.iter_mut().find(|w| w.surface == surface) {
+			w.minimized = true;
+			self.cycle.clear();
+			self.layout();
+		}
 	}
 
 	pub fn committed(&mut self, surface: &WlSurface) {
@@ -120,16 +164,29 @@ impl Desktop {
 		};
 		let mapped =
 			with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false);
-		if self.windows.iter().any(|w| w.surface == window) {
+		if let Some(w) = self.windows.iter().find(|w| w.surface == window) {
 			if !mapped {
 				self.remove(&window);
+			} else {
+				// A client may change its size limits on any commit.
+				let size = w.bounds(self.size).size;
+				window.with_pending_state(|state| state.size = Some(size));
+				window.send_pending_configure();
 			}
 		} else if mapped {
 			self.output.enter(surface);
 			let slot = (0..=4)
 				.find(|slot| self.windows.iter().all(|w| w.slot != *slot))
 				.unwrap_or(self.windows.len() % 5);
+			let placement = if window.current_state().states.contains(State::Maximized) {
+				Placement::Maximized
+			} else {
+				Placement::Floating
+			};
 			self.windows.push(Mapped {
+				placement,
+				floating: geometry::initial(self.size, slot),
+				minimized: false,
 				id: self.ids.window(),
 				surface: window,
 				slot,
@@ -137,7 +194,7 @@ impl Desktop {
 			self.cycle.clear();
 			self.layout();
 		} else if !window.is_initial_configure_sent() {
-			self.configure(&window);
+			self.configure_initial(&window);
 			window.send_configure();
 		}
 	}
@@ -153,9 +210,17 @@ impl Desktop {
 	}
 
 	pub fn layout(&mut self) {
+		let active = self.front_to_back().next().map(|w| w.id);
+		if self
+			.drag
+			.as_ref()
+			.is_some_and(|d| Some(d.id) != active || !self.focused)
+		{
+			self.drag = None;
+		}
 		let focus = self
-			.windows
-			.last()
+			.front_to_back()
+			.next()
 			.filter(|_| self.focused)
 			.map(|w| w.surface.wl_surface().clone());
 		let keyboard = self.seat.get_keyboard().unwrap();
@@ -164,8 +229,14 @@ impl Desktop {
 		}
 		for mapped in &self.windows {
 			let window = &mapped.surface;
-			self.configure(window);
+			let bounds = mapped.bounds(self.size);
 			window.with_pending_state(|state| {
+				state.size = Some(bounds.size);
+				if mapped.placement == Placement::Maximized {
+					state.states.set(State::Maximized);
+				} else {
+					state.states.unset(State::Maximized);
+				}
 				if Some(window.wl_surface()) == focus.as_ref() {
 					state.states.set(State::Activated);
 				} else {
@@ -184,14 +255,13 @@ impl XdgShellHandler for Desktop {
 		&mut self.shell
 	}
 	fn maximize_request(&mut self, surface: ToplevelSurface) {
-		surface.with_pending_state(|state| state.states.set(State::Maximized));
-		self.configure(&surface);
-		surface.send_configure();
+		self.maximize(surface, true);
 	}
 	fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-		surface.with_pending_state(|state| state.states.unset(State::Maximized));
-		self.configure(&surface);
-		surface.send_configure();
+		self.maximize(surface, false);
+	}
+	fn minimize_request(&mut self, surface: ToplevelSurface) {
+		self.minimize(surface);
 	}
 	fn new_toplevel(&mut self, _: ToplevelSurface) {}
 	fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
