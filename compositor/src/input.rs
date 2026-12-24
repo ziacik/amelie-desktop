@@ -51,7 +51,9 @@ impl Desktop {
 	pub fn preview(&self) -> Option<Rect> {
 		let edge = self.drag.as_ref()?.snap?;
 		let window = self.front_to_back().next()?;
-		Some(window.bounds_for(edge, self.size))
+		let mut target = window.bounds_for(edge, self.area.size);
+		target.loc += self.area.loc;
+		Some(target)
 	}
 
 	fn drag_motion(&mut self, point: Position) {
@@ -61,14 +63,14 @@ impl Desktop {
 		let mut rect = drag.initial;
 		if drag.button == LEFT {
 			rect.loc += delta;
-			drag.snap = Placement::edge(rect, delta, self.size);
+			drag.snap = Placement::edge(rect, delta, self.area.size);
 		} else {
-			rect.size.w = (rect.size.w + delta.x).min(self.size.w - rect.loc.x);
-			rect.size.h = (rect.size.h + delta.y).min(self.size.h - rect.loc.y);
+			rect.size.w = (rect.size.w + delta.x).min(self.area.size.w - rect.loc.x);
+			rect.size.h = (rect.size.h + delta.y).min(self.area.size.h - rect.loc.y);
 		}
 		window.placement = Placement::Floating;
 		window.floating = rect;
-		window.floating = window.bounds(self.size);
+		window.floating = window.bounds(self.area.size);
 		self.layout();
 	}
 
@@ -96,10 +98,10 @@ impl Desktop {
 				&& let Some((_, _, id)) = self.hit(location)
 				&& let Some(w) = self.windows.last().filter(|w| w.id == id)
 			{
-				let start = location.to_i32_round();
-				let mut initial = w.bounds(self.size);
+				let start = location.to_i32_round() - self.area.loc;
+				let mut initial = w.bounds(self.area.size);
 				if button == LEFT && w.placement != Placement::Floating {
-					let size = w.bounds_for(Placement::Floating, self.size).size;
+					let size = w.bounds_for(Placement::Floating, self.area.size).size;
 					initial.loc.x = start.x - (start.x - initial.loc.x) * size.w / initial.size.w;
 					initial.loc.y = start.y - (start.y - initial.loc.y) * size.h / initial.size.h;
 					initial.size = size;
@@ -143,6 +145,11 @@ impl Desktop {
 		&self,
 		point: Point<f64, Logical>,
 	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
+		if self.visible_layers.iter().any(|(root, loc)| {
+			under_from_surface_tree(root, point, *loc, WindowSurfaceType::ALL).is_some()
+		}) {
+			return None;
+		}
 		for window in self.front_to_back() {
 			let root = window.surface.wl_surface();
 			if let Some((surface, origin)) =
@@ -165,11 +172,13 @@ impl Desktop {
 	pub(super) fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
 		let pointer = self.seat.get_pointer().unwrap();
 		let focus = if self.drag.is_some() {
-			self.drag_motion(location.to_i32_round());
+			self.drag_motion(location.to_i32_round() - self.area.loc);
 			None
 		} else {
-			self.hit(location)
-				.map(|(surface, origin, _)| (surface, origin))
+			self.scene().find_map(|(root, loc)| {
+				under_from_surface_tree(root, location, loc, WindowSurfaceType::ALL)
+					.map(|(surface, origin)| (surface, origin.to_f64()))
+			})
 		};
 		pointer.motion(
 			self,
@@ -212,7 +221,12 @@ impl Desktop {
 					}
 					return FilterResult::Intercept(None);
 				}
-				if state == KeyState::Pressed && mods.alt && !mods.ctrl && !mods.logo {
+				if desktop.exclusive.is_none()
+					&& state == KeyState::Pressed
+					&& mods.alt
+					&& !mods.ctrl
+					&& !mods.logo
+				{
 					let action = match key.modified_sym() {
 						Keysym::Tab | Keysym::ISO_Left_Tab => Shortcut::Cycle(mods.shift),
 						Keysym::F8 => Shortcut::Restore,

@@ -1,5 +1,6 @@
 mod geometry;
 mod input;
+mod layers;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -38,7 +39,9 @@ use smithay::{
 	utils::{Clock, Logical, Monotonic, Rectangle, Size, Transform},
 	wayland::{
 		compositor::{CompositorClientState, CompositorHandler, CompositorState},
+		output::OutputManagerState,
 		selection::data_device::DataDeviceState,
+		shell::wlr_layer::WlrLayerShellState,
 		shell::xdg::{ToplevelSurface, XdgShellState},
 		shm::ShmState,
 		socket::ListeningSocketSource,
@@ -63,7 +66,11 @@ struct Desktop {
 	seat: Seat<Self>,
 	output: Output,
 	size: Size<i32, Logical>,
-	// Back to front. The last window owns keyboard focus while the host is focused.
+	layers: WlrLayerShellState,
+	visible_layers: Vec<(WlSurface, geometry::Position)>,
+	exclusive: Option<WlSurface>,
+	area: geometry::Rect,
+	// Back to front, with geometry relative to the work area.
 	windows: Vec<Mapped>,
 	ids: SessionIds,
 	dispatcher: Arc<Dispatcher>,
@@ -95,14 +102,19 @@ impl CompositorHandler for Desktop {
 			.compositor
 	}
 
+	fn destroyed(&mut self, surface: &WlSurface) {
+		self.remove_layer(surface);
+	}
 	fn commit(&mut self, surface: &WlSurface) {
 		on_commit_buffer_handler::<Self>(surface);
+		self.commit_layer(surface);
 		self.committed(surface);
 		self.redraw = true;
 	}
 }
 
 delegate_compositor!(Desktop);
+smithay::delegate_viewporter!(Desktop);
 
 fn draw(
 	desktop: &Desktop,
@@ -114,11 +126,11 @@ fn draw(
 	}
 	let (renderer, mut buffer) = host.bind()?;
 	let mut elements = Vec::<WaylandSurfaceRenderElement<GlesRenderer>>::new();
-	for window in desktop.front_to_back() {
-		let location = desktop.origin(window).to_physical(1);
+	for (root, position) in desktop.scene() {
+		let location = position.to_physical(1);
 		elements.extend(render_elements_from_surface_tree(
 			renderer,
-			window.surface.wl_surface(),
+			root,
 			location,
 			1.0,
 			1.0,
@@ -138,14 +150,10 @@ fn draw(
 	drop(buffer);
 	host.submit(None)?;
 	let time = desktop.clock.now();
-	for window in desktop.front_to_back() {
-		send_frames_surface_tree(
-			window.surface.wl_surface(),
-			&desktop.output,
-			time,
-			None,
-			|_, _| Some(desktop.output.clone()),
-		);
+	for (root, _) in desktop.scene() {
+		send_frames_surface_tree(root, &desktop.output, time, None, |_, _| {
+			Some(desktop.output.clone())
+		});
 	}
 	Ok(())
 }
@@ -228,7 +236,13 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop, Box<dyn Error>> {
 	);
 	let mut session = [0; 16];
 	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
+	smithay::wayland::viewporter::ViewporterState::new::<Desktop>(&clients);
+	OutputManagerState::new_with_xdg_output::<Desktop>(&clients);
 	Ok(Desktop {
+		layers: WlrLayerShellState::new::<Desktop>(&clients),
+		visible_layers: vec![],
+		exclusive: None,
+		area: Default::default(),
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),

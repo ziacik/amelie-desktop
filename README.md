@@ -59,14 +59,29 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 
 GNOME may intercept Super drags to manage the host window. The host can also reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
 
+### Try the panel and Focus
+
+Keep a maximized terminal open on the nested display. Use the printed socket name in place of `amelie-12345`.
+
+```sh
+cargo build --locked
+WAYLAND_DISPLAY=amelie-12345 target/debug/amelie-desktop panel &
+```
+
+The terminal should shrink by the 42 px panel height and still receive typing. Click **Amélie** on the panel or run `WAYLAND_DISPLAY=amelie-12345 target/debug/amelie-desktop launcher`. Type in Focus and resize the host. Focus should cover the output. Press Escape and type in the terminal again. The panel stays and the search text should never reach the terminal.
+
+This runs the existing shell. Only connect trusted clients. The nested socket isolates display traffic, but session controls can affect the host. Avoid power and session actions during this check. The new visual system is scheduled for [#17](https://github.com/ziacik/amelie-desktop/issues/17).
+
+### Automated checks
+
 For an automated check, install `wayland-utils` and `foot` and run
 
 ```sh
-cargo build --locked -p amelie-compositor
+cargo build --locked
 ./scripts/test-compositor.sh
 ```
 
-The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
+The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
 ## Install alongside GNOME on Manjaro
 

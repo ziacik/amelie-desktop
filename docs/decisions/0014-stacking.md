@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-24 · [#10](https://github.com/ziacik/amelie-desktop/issues/10) · [Floating windows](0004-windows.md)
 
+[ADR 0018](0018-layers.md) supersedes the keyboard rule while an exclusive layer is mapped.
+
 ## Rationale
 
 An independent active window can receive typing while hidden behind another window. Raising a window must preserve its position and keep it reachable on the next switch.

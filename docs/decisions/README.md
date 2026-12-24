@@ -17,3 +17,4 @@
 - [ADR 0015 — Remember floating geometry independently of placement](0015-geometry.md)
 - [ADR 0016 — Preview snapping when the window reaches the edge](0016-snap.md)
 - [ADR 0017 — Use Super for window drags](0017-super-drag.md)
+- [ADR 0018 — Give Focus temporary keyboard priority](0018-layers.md)

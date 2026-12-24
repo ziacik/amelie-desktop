@@ -12,9 +12,9 @@ use std::{
 	time::{Duration, Instant},
 };
 
-struct Terminal(Child);
+struct TestClient(Child);
 
-impl Drop for Terminal {
+impl Drop for TestClient {
 	fn drop(&mut self) {
 		let _ = self.0.kill();
 		let _ = self.0.wait();
@@ -73,7 +73,7 @@ fn overlapping_clients() {
 		if maximized {
 			command.arg("-m");
 		}
-		Terminal(command.args(["sleep", "60"]).spawn().unwrap())
+		TestClient(command.args(["sleep", "60"]).spawn().unwrap())
 	};
 	// Real xdg clients with the geometry of a maximized browser and a floating editor.
 	let browser = launch("Browser", true);
@@ -203,7 +203,7 @@ fn floating_client() {
 	let mut desktop = new_desktop(handle.clone()).unwrap();
 	let original = desktop.output.create_global::<Desktop>(&handle);
 	desktop.configure_output(desktop.output.clone(), (960, 600).into());
-	let _terminal = Terminal(
+	let _terminal = TestClient(
 		Command::new("foot")
 			.env_remove("WAYLAND_SOCKET")
 			.env("WAYLAND_DISPLAY", path)
@@ -324,4 +324,132 @@ fn floating_client() {
 	);
 	assert_eq!(desktop.hit((40., 40.).into()).unwrap().2, id);
 	assert_eq!(desktop.windows[0].floating, saved);
+}
+
+#[test]
+#[ignore = "requires foot and the built shell, exercised by scripts/test-compositor.sh"]
+fn panel_and_focus() {
+	let dir = tempfile::tempdir().unwrap();
+	let socket = ListeningSocket::bind_absolute(dir.path().join("display")).unwrap();
+	let mut display = Display::<Desktop>::new().unwrap();
+	let mut desktop = new_desktop(display.handle()).unwrap();
+	desktop.output.create_global::<Desktop>(&display.handle());
+	desktop.configure_output(desktop.output.clone(), (960, 600).into());
+	let mut wait = |desktop: &mut Desktop, ready: &dyn Fn(&Desktop) -> bool| {
+		let start = Instant::now();
+		while !ready(desktop) {
+			assert!(
+				start.elapsed() < Duration::from_secs(20),
+				"windows: {}, layers: {}",
+				desktop.windows.len(),
+				desktop.visible_layers.len()
+			);
+			if let Some(stream) = socket.accept().unwrap() {
+				display
+					.handle()
+					.insert_client(stream, Arc::new(ClientState::default()))
+					.unwrap();
+			}
+			display.dispatch_clients(desktop).unwrap();
+			for (root, _) in desktop.scene() {
+				send_frames_surface_tree(
+					root,
+					&desktop.output,
+					desktop.clock.now(),
+					None,
+					|_, _| Some(desktop.output.clone()),
+				);
+			}
+			display.flush_clients().unwrap();
+			thread::sleep(Duration::from_millis(5));
+		}
+	};
+	let launch = |app: &str, args: &[&str]| {
+		TestClient(
+			Command::new(app)
+				.args(args)
+				.env_remove("WAYLAND_SOCKET")
+				.env("XDG_RUNTIME_DIR", dir.path())
+				.env("WAYLAND_DISPLAY", "display")
+				.env("ICED_BACKEND", "tiny-skia")
+				.spawn()
+				.unwrap(),
+		)
+	};
+	let typed = dir.path().join("typed");
+	let _terminal = launch(
+		"foot",
+		&[
+			"-c",
+			"/dev/null",
+			"-m",
+			"-o",
+			"csd.preferred=none",
+			"sh",
+			"-c",
+			"stty raw -echo; cat > \"$XDG_RUNTIME_DIR/typed\"",
+		],
+	);
+	wait(&mut desktop, &|d| d.windows.len() == 1 && typed.exists());
+	let id = desktop.windows[0].id;
+	let shell = concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../target/debug/amelie-desktop"
+	);
+	let panel = launch(shell, &["panel"]);
+	wait(&mut desktop, &|d| {
+		d.visible_layers.len() == 1
+			&& d.windows[0].surface.current_state().size == Some((960, 558).into())
+	});
+	assert_active(&desktop, id);
+	assert_eq!(desktop.origin(&desktop.windows[0]).y, 42);
+	assert!(desktop.hit((100., 20.).into()).is_none());
+	let tap = |desktop: &mut Desktop, code| {
+		desktop.key(Keycode::new(code), Pressed, 1);
+		desktop.key(Keycode::new(code), Released, 2);
+	};
+	tap(&mut desktop, 38); // A
+	wait(&mut desktop, &|_| std::fs::read(&typed).unwrap() == b"a");
+	let mut focus = launch(shell, &["launcher"]);
+	wait(&mut desktop, &|d| d.exclusive.is_some());
+	let keyboard = desktop.seat.get_keyboard().unwrap();
+	assert_eq!(keyboard.current_focus(), desktop.exclusive);
+	assert_eq!(
+		desktop.scene().next().unwrap().0,
+		desktop.exclusive.as_ref().unwrap()
+	);
+	assert!(desktop.hit((480., 300.).into()).is_none());
+	assert_eq!(desktop.area.size, (960, 558).into());
+	desktop.host_focus(false);
+	assert!(keyboard.current_focus().is_none());
+	desktop.host_focus(true);
+	assert_eq!(keyboard.current_focus(), desktop.exclusive);
+	desktop.configure_output(desktop.output.clone(), (900, 540).into());
+	wait(&mut desktop, &|d| {
+		let map = smithay::desktop::layer_map_for_output(&d.output);
+		map.layers().all(|l| {
+			let height = if Some(l.wl_surface()) == d.exclusive.as_ref() {
+				540
+			} else {
+				42
+			};
+			l.layer_surface().current_state().size == Some((900, height).into())
+		})
+	});
+	assert_eq!(desktop.area.size, (900, 498).into());
+	assert_eq!(keyboard.current_focus(), desktop.exclusive);
+	tap(&mut desktop, 53); // X belongs to Focus
+	tap(&mut desktop, 9); // Escape
+	wait(&mut desktop, &|d| d.exclusive.is_none());
+	assert!(focus.0.wait().unwrap().success());
+	assert_eq!(desktop.visible_layers.len(), 1);
+	assert_active(&desktop, id);
+	tap(&mut desktop, 56); // B
+	wait(&mut desktop, &|_| std::fs::read(&typed).unwrap().len() >= 2);
+	assert_eq!(std::fs::read(&typed).unwrap(), b"ab");
+	drop(panel);
+	wait(&mut desktop, &|d| {
+		d.visible_layers.is_empty() && d.windows[0].surface.current_state().size == Some(d.size)
+	});
+	assert_active(&desktop, id);
 }
