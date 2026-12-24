@@ -1,6 +1,6 @@
 # Focus · Browsing apps
 
-Two static alternatives for the empty query in [D](../search/README.md), pending review in [#2](https://github.com/ziacik/amelie-desktop/issues/2). Both use the same [Montmartre scene](../focus/README.md) at 1920 × 1080, 1×, Adwaita Sans, seven pins and 52 px [Papirus icons](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) (20260801, GPL-3.0). The 32 apps and frequency order are synthetic.
+Two static alternatives for the empty query in [D](../search/README.md), with D2 selected in [#2](https://github.com/ziacik/amelie-desktop/issues/2). Both use the same [Montmartre scene](../focus/README.md) at 1920 × 1080, 1×, Adwaita Sans, seven pins and 52 px [Papirus icons](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) (20260801, GPL-3.0). The 32 apps and frequency order are synthetic.
 
 | D1 · Full catalog | D2 · Frequent apps |
 | --- | --- |
