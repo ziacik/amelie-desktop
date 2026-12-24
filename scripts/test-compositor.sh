@@ -9,6 +9,8 @@ if [[ $host != /* ]]; then host="$XDG_RUNTIME_DIR/$host"; fi
 identity=$(stat -Lc '%d:%i' "$host")
 timeout 10 wayland-info >/dev/null
 
+cargo test --locked -p amelie-compositor -- --ignored tests::overlapping_clients
+
 tmp=$(mktemp -d)
 pid=
 cleanup() {
@@ -39,45 +41,50 @@ for interface in wl_compositor wl_shm wl_seat wl_output xdg_wm_base; do
 	grep -F "'$interface'" "$tmp/globals"
 done
 
-# Read actual PTY sizes. A disconnected peer must give the surviving terminal
-# its space back, even when the peer never sends a destroy request.
-WAYLAND_DISPLAY="$nested" foot -c /dev/null sh -c '
-	while test ! -f "$1.close"; do
-		stty size >> "$1"
-		sleep .1
-	done
-' sh "$tmp/first" &
-first=$!
+# A maximized client keeps its geometry while the floating client overlaps it.
+sample_size() {
+	local name=$1
+	shift
+	WAYLAND_DISPLAY="$nested" exec foot -c /dev/null "$@" sh -c '
+		while test ! -f "$1.close"; do
+			stty size >> "$1"
+			sleep .1
+		done
+	' sh "$tmp/$name"
+}
 
-# Foot starts with an 80x24 PTY. Wait for three matching samples after layout.
 wait_for_columns() {
-	local min=$1 max=$2 rows columns previous=0 count=0
+	local file=$1 pid=$2 rows columns previous=0 count=0
 	for i in {1..100}; do
-		kill -0 "$first"
-		if [[ -s $tmp/first ]]; then
-			read -r rows columns < <(tail -1 "$tmp/first")
+		kill -0 "$pid"
+		if [[ -s $file ]]; then
+			read -r rows columns < <(tail -1 "$file")
 			if ((columns != previous)); then count=0; fi
 			previous=$columns
 			((++count))
-			if ((count >= 3 && columns >= min && columns <= max)); then
+			if ((count >= 3 && columns > 0)); then
 				echo "$columns"
 				return
 			fi
 		fi
 		sleep .1
 	done
-	echo "Expected $min..$max columns, got ${columns:-none}" >&2
+	echo "Unstable terminal size" >&2
 	return 1
 }
-full=$(wait_for_columns 1 65535)
-WAYLAND_DISPLAY="$nested" foot -c /dev/null sleep 60 &
+sample_size first -m &
+first=$!
+full=$(wait_for_columns "$tmp/first" "$first")
+sample_size second &
 second=$!
-split=$(wait_for_columns 1 "$((full - 1))")
+floating=$(wait_for_columns "$tmp/second" "$second")
+((floating < full))
+[[ $(wait_for_columns "$tmp/first" "$first") == "$full" ]]
 kill -KILL "$second"
 wait "$second" 2>/dev/null || :
 second=
-restored=$(wait_for_columns "$full" "$full")
-echo "Terminal columns: $full -> $split -> $restored"
+[[ $(wait_for_columns "$tmp/first" "$first") == "$full" ]]
+echo "Maximized columns: $full, floating: $floating"
 touch "$tmp/first.close"
 timeout 10 tail --pid="$first" -s .1 -f /dev/null
 wait "$first"

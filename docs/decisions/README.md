@@ -13,3 +13,4 @@
 - [ADR 0011 — Use MITNC-1.0 for Amélie](0011-license.md)
 - [ADR 0012 — Keep one pending approval per agent session](0012-approvals.md)
 - [ADR 0013 — Run the nested compositor as a separate Wayland client](0013-nested.md)
+- [ADR 0014 — Derive keyboard focus from the window stack](0014-stacking.md)
