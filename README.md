@@ -156,3 +156,7 @@ Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on 
 ## Scope of 0.1
 
 The windowed preview and session fallback use `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications and settings are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
+
+## License
+
+Amélie uses the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). It permits commercial use and redistribution subject to its terms and excludes Anthropic, PBC and related parties as defined in the license.

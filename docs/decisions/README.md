@@ -10,3 +10,4 @@
 - [ADR 0008 — Keep providers optional and replaceable](0008-providers.md)
 - [ADR 0009 — Use one Focus field with explicit selection](0009-focus.md)
 - [ADR 0010 — Issue separate window and output handles per session](0010-action-handles.md)
+- [ADR 0011 — Use MITNC-1.0 for Amélie](0011-license.md)
