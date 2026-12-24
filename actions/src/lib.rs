@@ -1,5 +1,7 @@
 //! Shared desktop requests and observed results. Authorization belongs to the dispatcher.
 
+mod dispatcher;
+pub use dispatcher::{Approval, Dispatcher, Grants};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WindowId(u128, u64);
 
@@ -97,4 +99,13 @@ pub enum ActionError {
 	Denied,
 	Cancelled,
 	TimedOut,
+}
+
+impl std::fmt::Debug for Window {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("Window")
+			.field("id", &self.id)
+			.field("output", &self.output)
+			.finish_non_exhaustive()
+	}
 }
