@@ -35,16 +35,27 @@ cargo run --locked -p amelie-compositor
 
 A dark, empty window titled **Amélie – vnorená plocha** should open. Resize it, then close it or press Ctrl+C in the terminal. The original desktop and its applications should remain usable. This starts no login session and changes no session settings.
 
-The terminal prints `WAYLAND_DISPLAY=amelie-<pid>`. While the window is open, prefix a single command in another terminal with that value, for example `WAYLAND_DISPLAY=amelie-12345 wayland-info`. Expect `wl_compositor` and `wl_subcompositor`. Mapping application windows and routing input come in [#9](https://github.com/ziacik/amelie-desktop/issues/9).
+The terminal prints `WAYLAND_DISPLAY=amelie-<pid>`. In another terminal, replace `amelie-12345` with that value in both commands. Keep the display override local to each command.
 
-For an automated check, install `wayland-utils` and run:
+```sh
+WAYLAND_DISPLAY=amelie-12345 foot &
+WAYLAND_DISPLAY=amelie-12345 foot &
+```
+
+1. The terminals should appear side by side. Type `echo right` in the newest window. Click the other window, type `echo left` and drag across the text to select it.
+2. Run `stty size` before and after resizing the outer window. Both terminals should follow the new size.
+3. Type `exit` in one terminal. The other should fill the window and accept typing. Close that terminal and check that the dark background returns.
+
+This test layout is temporary. [Overlapping windows](https://github.com/ziacik/amelie-desktop/issues/10) and [floating geometry](https://github.com/ziacik/amelie-desktop/issues/11) come next. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+
+For an automated check, install `wayland-utils` and `foot` and run
 
 ```sh
 cargo build --locked -p amelie-compositor
 ./scripts/test-compositor.sh
 ```
 
-The test queries the host, connects to the separate nested display, sends SIGTERM to Amélie and checks that its socket and lock disappear. It then verifies that the same host socket still answers Wayland requests. CI runs this check on a virtual labwc output.
+The test checks the nested globals, starts two terminals, kills one and verifies that the surviving terminal gains columns. It closes the survivor, sends SIGTERM to Amélie and checks that its socket and lock disappear. The same host socket must still answer Wayland requests. CI runs this check on a virtual labwc output.
 
 ## Install alongside GNOME on Manjaro
 

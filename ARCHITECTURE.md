@@ -4,7 +4,7 @@
 
 Rust and Iced render the launcher and panel. The windowed preview is separate from the installed Hyprland session. Layer-shell hosts overlays. Session-specific bindings and helpers currently manage window activation, outputs and shortcuts. The README documents current commands.
 
-The [nested compositor](compositor/src/main.rs) runs in its own Wayland window. It serves the core compositor and subsurface protocols on a [separate socket](docs/decisions/0013-nested.md). See the [startup and shutdown test](README.md#run-the-nested-compositor).
+The [nested compositor](compositor/src/main.rs) runs in its own Wayland window. It serves native clients on a [separate socket](docs/decisions/0013-nested.md). The [shell](compositor/src/shell.rs) maps xdg toplevels on their first buffer, resizes them with the host and removes them on unmap or disconnect. Rendering and [pointer hit testing](compositor/src/input.rs) share the same surface origins, including offsets for client decorations. Clicks focus the owning toplevel. See the [two-terminal test](README.md#run-the-nested-compositor).
 
 ## Target boundaries
 
