@@ -16,3 +16,8 @@ freedesktop-icons = "0.4"
 
 [profile.dev]
 debug = 0
+
+[workspace]
+members = ["actions"]
+default-members = [".", "actions"]
+exclude = ["session/video"]

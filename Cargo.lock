@@ -48,6 +48,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "amelie-actions"
+version = "0.1.0"
+
+[[package]]
 name = "amelie-desktop"
 version = "0.1.0"
 dependencies = [
