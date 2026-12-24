@@ -92,7 +92,7 @@ impl Desktop {
 			if matches!(button, LEFT | RIGHT)
 				&& self.focused
 				&& !pointer.is_grabbed()
-				&& self.seat.get_keyboard().unwrap().modifier_state().alt
+				&& self.seat.get_keyboard().unwrap().modifier_state().logo
 				&& let Some((_, _, id)) = self.hit(location)
 				&& let Some(w) = self.windows.last().filter(|w| w.id == id)
 			{
