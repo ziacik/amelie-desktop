@@ -2,7 +2,7 @@
 
 ## Selected direction · 2026-12-24
 
-The owner selected [D2](grid/frequent.jpg) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). Keep seven pinned apps, two rows of frequent apps and access to the full catalog. Add an AI prompt, preferably integrated with search. Review the [single-field proposal](context/README.md) before fixing its interactions.
+The owner approved [one Focus field with explicit selection](context/README.md) on the [D2 grid](grid/frequent.jpg) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). Use the four images there for Focus and the [compact panel](focus/c-panel.jpg) for idle. See [ADR 0009](../decisions/0009-focus.md) and the [visual system](../../DESIGN.md).
 
 ## Earlier explorations
 

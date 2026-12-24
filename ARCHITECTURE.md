@@ -26,7 +26,7 @@ These are responsibilities. Crate layout, IPC transport and provider SDKs remain
 
 Handles expire with their objects. A title can help a person choose a window. It cannot authorize or uniquely identify a target.
 
-1. Focus resolves “Aktivuj Firefox” locally against permitted candidates. Zero matches leaves search open. Multiple matches require a choice.
+1. Focus filters “fire” locally against permitted candidates. Enter activates the selected match. Tab can capture a group of live handles for a subsequent instruction. Never reselect by title. The contract below covers one target per operation. Group execution remains open.
 2. A fixture planner first, then an optional provider, proposes a typed action. Only explicitly shared fields may cross the provider boundary. Prefer resolving opaque references locally.
 3. The shell displays the exact target and permits cancellation. The dispatcher derives caller identity from the trusted entry point, checks the grant, session state and target lifetime, then consumes a one-use approval for the agent mutation.
 4. The compositor performs the same operation as a manual activation. Report success only after focus and stacking agree. On stale target, denial or timeout show the actual state and allow a fresh selection. Never retry a mutation blindly.

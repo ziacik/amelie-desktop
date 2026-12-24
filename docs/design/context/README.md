@@ -1,6 +1,6 @@
 # Focus · One field
 
-Static proposal for [#2](https://github.com/ziacik/amelie-desktop/issues/2). The owner selected the [D2 grid](../grid/README.md). The single field, shortcuts and selection behavior below are under review. Same synthetic apps, Papirus icons, Montmartre wallpaper, Adwaita Sans and DejaVu Serif as D2, 1920 × 1080 at 1×.
+Approved direction · 2026-12-24 · [#2](https://github.com/ziacik/amelie-desktop/issues/2). Static design references using the [D2 grid and icon set](../grid/README.md), Montmartre wallpaper, Adwaita Sans and DejaVu Serif in sample documents, 1920 × 1080 at 1×. Shortcuts below describe the intended keyboard flow.
 
 | Super | Type `fire` |
 | --- | --- |
