@@ -4,7 +4,7 @@ A Slovak desktop for people who switch between projects, applications and displa
 
 ## First experience
 
-Press Super. Typing “Firefox” immediately filters local apps. Asking “Aktivuj Firefox” offers the matching open window. If two windows match, choose one. Escape returns to the previous task. Losing connectivity never breaks ordinary search.
+Press Super. Browse pinned and frequent apps or type “fire” to see open Firefox windows. Enter switches to the selected window. Tab attaches the matching windows to the field so “Presuň na druhý monitor” can preview a move. Escape cancels. Ask Amélie explicitly from the same field. Ordinary search works offline.
 
 ## Principles
 

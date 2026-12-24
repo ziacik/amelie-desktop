@@ -4,7 +4,7 @@
 
 ## Resume here
 
-M0 is complete. D2 is the selected base. Review the [unified prompt](docs/design/context/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2) before finalizing [#4](https://github.com/ziacik/amelie-desktop/issues/4). [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
+M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. Next, design the remaining surfaces and confirmation states in [#5](https://github.com/ziacik/amelie-desktop/issues/5). [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
 
 ## Milestones
 
