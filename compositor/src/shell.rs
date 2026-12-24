@@ -49,6 +49,7 @@ impl Desktop {
 			for w in &self.windows {
 				self.output.leave(w.surface.wl_surface());
 			}
+			self.move_layers(&output);
 			self.output = output;
 		}
 		if let Some(old) = self.output.current_mode() {
@@ -68,7 +69,7 @@ impl Desktop {
 				self.output.enter(w.surface.wl_surface());
 			}
 		}
-		self.layout();
+		self.arrange_layers();
 	}
 
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
@@ -90,7 +91,7 @@ impl Desktop {
 			.position(|w| w.id == window && w.surface.alive())
 			.ok_or(ActionError::StaleWindow)?;
 		let keyboard = self.seat.get_keyboard().unwrap();
-		if !self.focused || keyboard.is_grabbed() {
+		if !self.focused || self.exclusive.is_some() || keyboard.is_grabbed() {
 			return Err(ActionError::Denied);
 		}
 		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
@@ -107,9 +108,9 @@ impl Desktop {
 	fn configure_initial(&self, surface: &ToplevelSurface) {
 		surface.with_pending_state(|state| {
 			state.size = Some(if state.states.contains(State::Maximized) {
-				self.size
+				self.area.size
 			} else {
-				geometry::initial(self.size, 0).size
+				geometry::initial(self.area.size, 0).size
 			});
 		});
 	}
@@ -120,7 +121,7 @@ impl Desktop {
 			.geometry
 			.map(|g| g.loc)
 			.unwrap_or_default();
-		window.bounds(self.size).loc - offset
+		window.bounds(self.area.size).loc + self.area.loc - offset
 	}
 
 	pub fn maximize(&mut self, surface: ToplevelSurface, enabled: bool) {
@@ -169,7 +170,7 @@ impl Desktop {
 				self.remove(&window);
 			} else {
 				// A client may change its size limits on any commit.
-				let size = w.bounds(self.size).size;
+				let size = w.bounds(self.area.size).size;
 				window.with_pending_state(|state| state.size = Some(size));
 				window.send_pending_configure();
 			}
@@ -185,7 +186,7 @@ impl Desktop {
 			};
 			self.windows.push(Mapped {
 				placement,
-				floating: geometry::initial(self.size, slot),
+				floating: geometry::initial(self.area.size, slot),
 				minimized: false,
 				id: self.ids.window(),
 				surface: window,
@@ -219,17 +220,21 @@ impl Desktop {
 			self.drag = None;
 		}
 		let focus = self
-			.front_to_back()
-			.next()
-			.filter(|_| self.focused)
-			.map(|w| w.surface.wl_surface().clone());
+			.exclusive
+			.clone()
+			.or_else(|| {
+				self.front_to_back()
+					.next()
+					.map(|w| w.surface.wl_surface().clone())
+			})
+			.filter(|_| self.focused);
 		let keyboard = self.seat.get_keyboard().unwrap();
 		if keyboard.current_focus() != focus {
 			keyboard.set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
 		}
 		for mapped in &self.windows {
 			let window = &mapped.surface;
-			let bounds = mapped.bounds(self.size);
+			let bounds = mapped.bounds(self.area.size);
 			window.with_pending_state(|state| {
 				state.size = Some(bounds.size);
 				// Without a tiled edge, terminals may round the preview to a cell grid.
