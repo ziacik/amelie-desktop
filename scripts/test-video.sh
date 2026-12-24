@@ -42,6 +42,7 @@ for i in {1..250}; do
 	sleep .1
 done
 : "${WAYLAND_DISPLAY:?No headless output}"
+./scripts/test-compositor.sh
 target/amelie-video --palette assets/montmartre.png > "$tmp/still"
 [[ $(stat -c %s "$tmp/still") == 1024 ]]
 # Capture the actual background. A wide source must lose both outer bands.

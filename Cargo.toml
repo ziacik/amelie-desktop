@@ -1,5 +1,6 @@
 [package]
 name = "amelie-desktop"
+default-run = "amelie-desktop"
 version = "0.1.0"
 edition = "2024"
 license-file = "LICENSE"
@@ -19,6 +20,6 @@ freedesktop-icons = "0.4"
 debug = 0
 
 [workspace]
-members = ["actions"]
-default-members = [".", "actions"]
+members = ["actions", "compositor"]
+default-members = [".", "actions", "compositor"]
 exclude = ["session/video"]
