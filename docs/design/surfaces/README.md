@@ -1,6 +1,6 @@
-# Desktop and Focus review
+# Desktop and Focus references
 
-Design proposals for [#5](https://github.com/ziacik/amelie-desktop/issues/5) using the [visual system](../../../DESIGN.md). These are static references for review. The [approved Focus direction](../context/README.md) remains unchanged.
+Approved visual direction for [#5](https://github.com/ziacik/amelie-desktop/issues/5) using the [visual system](../../../DESIGN.md). These stills extend the [Focus direction](../context/README.md). Approval covers settings, notifications, volume, the switcher and the presentation of AI responses. The example task and provider are illustrative.
 
 ## Desktop
 
