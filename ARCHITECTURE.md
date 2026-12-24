@@ -31,6 +31,8 @@ The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract.
 3. The shell displays the exact target and permits cancellation. The dispatcher derives caller identity from the trusted entry point, checks the grant, session state and target lifetime, then consumes a one-use approval for the agent mutation.
 4. The compositor performs the same operation as a manual activation. Report success only after focus and stacking agree. On stale target, denial or timeout show the actual state and allow a fresh selection. Never retry a mutation blindly.
 
+The [dispatcher](actions/src/dispatcher.rs) has separate manual and agent entry points. The shell controls discovery, title access and mutation independently. Apply the [approval lifecycle](docs/decisions/0012-approvals.md) at the point of execution.
+
 The [fake desktop](actions/tests/desktop.rs) exercises the contract offline with `cargo test --locked -p amelie-actions`. It checks proposal names and targets, explicit selection among duplicate titles, focus and stacking, and stale handles after replacement or restart. The installed session still uses its existing window controls.
 
 ## Isolation and failure

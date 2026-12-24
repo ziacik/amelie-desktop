@@ -1,6 +1,8 @@
 use amelie_actions::{
-	Action, ActionError, Outcome, OutputId, SessionIds, Window, WindowId, unique_window,
+	Action, ActionError, Dispatcher, Grants, Outcome, OutputId, SessionIds, Window, WindowId,
+	unique_window,
 };
+use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq)]
 struct Desktop {
@@ -148,4 +150,163 @@ fn replacement_and_previous_session_ids_never_retarget_an_action() {
 		assert_eq!(desktop.run(action).err(), Some(ActionError::StaleOutput));
 	}
 	assert!(desktop == before);
+}
+
+fn expiry() -> Instant {
+	Instant::now() + Duration::from_secs(60)
+}
+
+#[test]
+fn discovery_and_titles_require_separate_grants() {
+	let mut desktop = Desktop::new(&mut SessionIds::new(1));
+	let mut dispatcher = Dispatcher::default();
+	for (discover, titles) in [(false, false), (false, true), (true, false), (true, true)] {
+		dispatcher.set_grants(Grants {
+			discover,
+			titles,
+			mutate: false,
+		});
+		let mut calls = 0;
+		let result = dispatcher.agent(Action::ListWindows, None, |action| {
+			calls += 1;
+			desktop.run(action)
+		});
+		assert_eq!(calls, usize::from(discover));
+		if !discover {
+			assert_eq!(result.err(), Some(ActionError::Denied));
+			continue;
+		}
+		let Outcome::Windows(windows) = result.unwrap() else {
+			panic!()
+		};
+		assert_eq!(windows.len(), desktop.windows.len());
+		assert_eq!(windows[0].title.as_deref(), titles.then_some("Editor"));
+		assert!(windows.iter().all(|w| w.title.is_some() == titles));
+		assert!(!format!("{windows:?}").contains("Editor"));
+	}
+}
+
+#[test]
+fn approval_is_bound_to_the_caller_operation_and_both_targets() {
+	let mut desktop = Desktop::new(&mut SessionIds::new(1));
+	let window = desktop.windows[0].id;
+	let output = desktop.outputs[1];
+	let action = Action::MoveWindowToOutput { window, output };
+	let mut dispatcher = Dispatcher::default();
+	assert_eq!(
+		dispatcher.approve(action, expiry()).err(),
+		Some(ActionError::Denied)
+	);
+	let grants = Grants {
+		mutate: true,
+		..Grants::default()
+	};
+	dispatcher.set_grants(grants);
+	let approval = dispatcher.approve(action, expiry()).unwrap();
+	let mut other = Dispatcher::default();
+	other.set_grants(grants);
+	let _other_approval = other.approve(action, expiry()).unwrap();
+	assert_eq!(
+		other
+			.agent(action, Some(&approval), |_| unreachable!())
+			.err(),
+		Some(ActionError::Denied)
+	);
+	assert_eq!(
+		dispatcher.agent(action, None, |_| unreachable!()).err(),
+		Some(ActionError::Denied)
+	);
+	for changed in [
+		Action::ActivateWindow { window },
+		Action::MoveWindowToOutput {
+			window: desktop.windows[1].id,
+			output,
+		},
+		Action::MoveWindowToOutput {
+			window,
+			output: desktop.outputs[0],
+		},
+	] {
+		assert_eq!(
+			dispatcher
+				.agent(changed, Some(&approval), |_| unreachable!())
+				.err(),
+			Some(ActionError::Denied)
+		);
+	}
+	assert!(matches!(
+		dispatcher.agent(action, Some(&approval), |a| desktop.run(a)),
+		Ok(Outcome::Moved { .. })
+	));
+	assert_eq!(desktop.windows[0].output, output);
+	assert_eq!(
+		dispatcher
+			.agent(action, Some(&approval), |_| unreachable!())
+			.err(),
+		Some(ActionError::Denied)
+	);
+}
+
+#[test]
+fn expired_revoked_cancelled_and_locked_approvals_cannot_run() {
+	let mut desktop = Desktop::new(&mut SessionIds::new(1));
+	let action = Action::ActivateWindow {
+		window: desktop.windows[0].id,
+	};
+	let mut dispatcher = Dispatcher::default();
+	let grants = Grants {
+		mutate: true,
+		..Grants::default()
+	};
+	dispatcher.set_grants(grants);
+	let expired = dispatcher.approve(action, Instant::now()).unwrap();
+	assert_eq!(
+		dispatcher
+			.agent(action, Some(&expired), |_| unreachable!())
+			.err(),
+		Some(ActionError::TimedOut)
+	);
+	let assert_denied = |dispatcher: &mut Dispatcher, old: &amelie_actions::Approval| {
+		assert_eq!(
+			dispatcher
+				.agent(action, Some(old), |_| unreachable!())
+				.err(),
+			Some(ActionError::Denied)
+		);
+	};
+	let revoked = dispatcher.approve(action, expiry()).unwrap();
+	dispatcher.set_grants(Grants::default());
+	dispatcher.set_grants(grants);
+	assert_denied(&mut dispatcher, &revoked);
+	let cancelled = dispatcher.approve(action, expiry()).unwrap();
+	dispatcher.cancel();
+	assert_denied(&mut dispatcher, &cancelled);
+	let locked = dispatcher.approve(action, expiry()).unwrap();
+	dispatcher.set_locked(true);
+	assert_eq!(
+		dispatcher.manual(action, |_| unreachable!()).err(),
+		Some(ActionError::Denied)
+	);
+	dispatcher.set_locked(false);
+	assert_denied(&mut dispatcher, &locked);
+	let fresh = dispatcher.approve(action, expiry()).unwrap();
+	desktop.windows.remove(0);
+	assert_eq!(
+		dispatcher
+			.agent(action, Some(&fresh), |a| desktop.run(a))
+			.err(),
+		Some(ActionError::StaleWindow)
+	);
+	assert_eq!(
+		dispatcher
+			.agent(action, Some(&fresh), |_| unreachable!())
+			.err(),
+		Some(ActionError::Denied)
+	);
+	dispatcher.set_grants(Grants::default());
+	assert!(
+		dispatcher
+			.manual(Action::ListWindows, |a| desktop.run(a))
+			.is_ok()
+	);
 }
