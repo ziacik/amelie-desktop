@@ -7,3 +7,5 @@ When the owner chooses a direction, link the selected images here with the issue
 ## Candidates
 
 [D · Search first](search/README.md) follows feedback on [A–C](focus/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). C was closest. Try its compact panel and previews without the carousel. Selection remains open.
+
+[Compare D1 and D2](grid/README.md) for browsing applications before typing.
