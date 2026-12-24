@@ -51,13 +51,13 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 
 | Control | Expected result |
 | --- | --- |
-| Alt + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
-| Alt + right drag | Resize from the bottom right, respecting client limits. |
+| Super + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
+| Super + right drag | Resize from the bottom right, respecting client limits. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
 | Alt+F8 | Restore the topmost minimized window with its previous placement. |
 
-The host may reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+GNOME may intercept Super drags to manage the host window. The host can also reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
 
 For an automated check, install `wayland-utils` and `foot` and run
 

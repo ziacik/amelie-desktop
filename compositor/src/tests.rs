@@ -226,18 +226,33 @@ fn floating_client() {
 	}
 	let id = desktop.windows[0].id;
 	let alt = Keycode::new(64);
+	let super_key = Keycode::new(133); // XKB Super_L
 	desktop.key(alt, Pressed, 1);
+	desktop.motion((300., 200.).into(), 2);
+	for button in [0x110, 0x111] {
+		desktop.button(button, ButtonState::Pressed, 3);
+		assert!(
+			desktop.drag.is_none(),
+			"Alt must leave the drag to the client"
+		);
+		desktop.button(button, ButtonState::Released, 4);
+	}
+	desktop.key(alt, Released, 5);
 	let drag = |desktop: &mut Desktop, button, end: (f64, f64), preview| {
+		desktop.key(super_key, Pressed, 1);
 		desktop.motion((300., 200.).into(), 2);
 		desktop.button(button, ButtonState::Pressed, 3);
 		desktop.motion(end.into(), 4);
 		assert_eq!(desktop.preview(), preview);
 		desktop.button(button, ButtonState::Released, 5);
+		desktop.key(super_key, Released, 6);
 		assert!(desktop.preview().is_none());
 	};
 	let shortcut = |desktop: &mut Desktop, code| {
+		desktop.key(alt, Pressed, 5);
 		desktop.key(Keycode::new(code), Pressed, 6);
 		desktop.key(Keycode::new(code), Released, 7);
+		desktop.key(alt, Released, 8);
 	};
 	drag(&mut desktop, 0x110, (400., 270.), None);
 	drag(&mut desktop, 0x111, (180., 150.), None);
