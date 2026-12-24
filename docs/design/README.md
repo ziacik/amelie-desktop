@@ -4,6 +4,10 @@
 
 The owner approved [one Focus field with explicit selection](context/README.md) on the [D2 grid](grid/frequent.jpg) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). Use the four images there for Focus and the [compact panel](focus/c-panel.jpg) for idle. See [ADR 0009](../decisions/0009-focus.md) and the [visual system](../../DESIGN.md).
 
+## Proposed surfaces
+
+[Desktop, switcher and Focus confirmations](surfaces/README.md) · [#5](https://github.com/ziacik/amelie-desktop/issues/5) · Pending owner review.
+
 ## Earlier explorations
 
 [Initial concepts A–C](focus/README.md) · [Direct search D](search/README.md) · [Grid comparison](grid/README.md)

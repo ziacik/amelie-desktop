@@ -4,7 +4,7 @@
 
 ## Resume here
 
-M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. Next, design the remaining surfaces and confirmation states in [#5](https://github.com/ziacik/amelie-desktop/issues/5). [#6](https://github.com/ziacik/amelie-desktop/issues/6) and [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
+M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. [Desktop and confirmation proposals](docs/design/surfaces/README.md) are ready for owner review in [#5](https://github.com/ziacik/amelie-desktop/issues/5). Next, define typed desktop actions in [#6](https://github.com/ziacik/amelie-desktop/issues/6). [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
 
 ## Milestones
 
