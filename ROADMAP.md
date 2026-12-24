@@ -4,7 +4,7 @@
 
 ## Resume here
 
-M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. [Desktop and confirmation proposals](docs/design/surfaces/README.md) are ready for owner review in [#5](https://github.com/ziacik/amelie-desktop/issues/5). Next, define typed desktop actions in [#6](https://github.com/ziacik/amelie-desktop/issues/6). [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
+M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. [Desktop and offer comparison proposals](docs/design/surfaces/README.md) are ready for owner review in [#5](https://github.com/ziacik/amelie-desktop/issues/5). Next, define typed desktop actions in [#6](https://github.com/ziacik/amelie-desktop/issues/6). [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
 
 ## Milestones
 
@@ -12,7 +12,7 @@ M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual
 | --- | --- |
 | M0 · Foundations | Decisions and contribution rules are versioned. CI and wallpaper fallback run without excluded dependencies. |
 | M1 · Identity | Owner selects a concept and the team records tokens and surface states. |
-| M2 · Native desktop and actions | A nested session runs real clients. Focus can activate the right window through a cancellable offline proposal. One optional model follows the same contract. |
+| M2 · Native desktop and actions | A nested session runs real clients. Direct window switching and arrangement work offline. Test the proposal and permission contract separately with a fixture and one optional provider. |
 | M3 · Amélie UI | A deterministic gallery and shared controls reproduce the chosen direction in panel and Focus. Can overlap M2 after design selection. |
 | M4 · Standalone session | GDM, input, displays, clipboard, drag and drop, lock, suspend, wallpapers, screenshots and screen sharing work on hardware. Retire Hyprland only after parity and rollback checks. |
 | M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Measure latency, memory and battery. |
