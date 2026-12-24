@@ -15,3 +15,4 @@
 - [ADR 0013 — Run the nested compositor as a separate Wayland client](0013-nested.md)
 - [ADR 0014 — Derive keyboard focus from the window stack](0014-stacking.md)
 - [ADR 0015 — Remember floating geometry independently of placement](0015-geometry.md)
+- [ADR 0016 — Preview snapping when the window reaches the edge](0016-snap.md)

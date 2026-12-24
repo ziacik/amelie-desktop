@@ -245,15 +245,23 @@ fn floating_client() {
 	assert_eq!(desktop.windows[0].floating, saved);
 	settle(&mut display, &mut desktop);
 	for (point, loc, size) in [
-		((1., 200.), (0, 0), (480, 600)),
-		((959., 200.), (480, 0), (480, 600)),
-		((300., 0.), (0, 0), (960, 300)),
-		((300., 599.), (0, 300), (960, 300)),
+		((200., 200.), (0, 0), (480, 600)),
+		((560., 200.), (480, 0), (480, 600)),
+		((300., 130.), (0, 0), (960, 300)),
+		((300., 330.), (0, 300), (960, 300)),
 	] {
 		let target = Rect::new(loc.into(), size.into());
 		drag(&mut desktop, 0x110, point, Some(target));
 		settle(&mut display, &mut desktop);
 		assert_eq!(desktop.windows[0].bounds(desktop.size), target);
+		// A client can acknowledge the configure but still round to whole cells.
+		let root = desktop.windows[0].surface.wl_surface();
+		let actual =
+			smithay::backend::renderer::utils::with_renderer_surface_state(root, |state| {
+				state.surface_size()
+			})
+			.flatten();
+		assert_eq!(actual, Some(target.size));
 		assert_eq!(
 			desktop
 				.hit((loc.0 as f64 + 80., loc.1 as f64 + 80.).into())

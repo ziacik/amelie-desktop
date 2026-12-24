@@ -18,15 +18,20 @@ pub enum Placement {
 }
 
 impl Placement {
-	pub fn edge(p: Position, area: Extent) -> Option<Self> {
+	// Use the proposed rectangle before clamping. Ignore edges parallel to
+	// the drag, so a window already touching the top can slide sideways.
+	pub fn edge(rect: Rect, delta: Position, area: Extent) -> Option<Self> {
 		let distances = [
-			(p.x, Self::Left),
-			(area.w - 1 - p.x, Self::Right),
-			(p.y, Self::Top),
-			(area.h - 1 - p.y, Self::Bottom),
+			(rect.loc.x, delta.x < 0, Self::Left),
+			(area.w - rect.loc.x - rect.size.w, delta.x > 0, Self::Right),
+			(rect.loc.y, delta.y < 0, Self::Top),
+			(area.h - rect.loc.y - rect.size.h, delta.y > 0, Self::Bottom),
 		];
-		let (distance, edge) = distances.into_iter().min_by_key(|pair| pair.0)?;
-		(distance < 12).then_some(edge)
+		distances
+			.into_iter()
+			.filter(|&(gap, toward, _)| toward && gap <= 0)
+			.min_by_key(|&(gap, _, _)| gap)
+			.map(|(_, _, edge)| edge)
 	}
 
 	pub fn bounds(self, floating: Rect, area: Extent, hints: SurfaceCachedState) -> Rect {
@@ -100,6 +105,21 @@ mod tests {
 			Placement::Bottom.bounds(floating, area, Default::default()),
 			Rect::new((0, 300).into(), (801, 301).into())
 		);
-		assert_eq!(Placement::edge((12, 12).into(), area), None);
+	}
+
+	#[test]
+	fn snap_only_on_contact_in_the_drag_direction() {
+		let area = (960, 600).into();
+		let rect = |x, y| Rect::new((x, y).into(), (600, 400).into());
+		assert_eq!(Placement::edge(rect(1, 0), (-99, 0).into(), area), None);
+		assert_eq!(
+			Placement::edge(rect(0, 0), (-100, 0).into(), area),
+			Some(Placement::Left)
+		);
+		assert_eq!(
+			Placement::edge(rect(370, -2), (270, -72).into(), area),
+			Some(Placement::Right)
+		);
+		assert_eq!(Placement::edge(rect(20, 20), (-80, -50).into(), area), None);
 	}
 }
