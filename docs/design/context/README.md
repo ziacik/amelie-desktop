@@ -6,7 +6,7 @@ Approved direction · 2026-12-24 · [#2](https://github.com/ziacik/amelie-deskto
 | --- | --- |
 | [![Home](home.jpg)](home.jpg) | [![Local results](windows.jpg)](windows.jpg) |
 
-[Local question and answer](ask.jpg) · [Proposed comparison of two offers](../surfaces/README.md#compare-two-offers)
+[Local question and answer](ask.jpg) · [Example comparison of two offers](../surfaces/README.md#compare-two-offers)
 
 - **Find** · Super opens local search. Type `fire`, use arrows to choose a window and Enter to switch. Ctrl+N opens another Firefox window.
 - **Select** · Tab on a group or “Vybrať obe okná” attaches the matching windows to the field. A new window never joins the selection automatically.

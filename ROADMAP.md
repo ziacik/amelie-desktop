@@ -4,7 +4,7 @@
 
 ## Resume here
 
-M0 is complete. The [Focus direction](docs/design/context/README.md) and [visual system](DESIGN.md) are recorded. [Desktop and offer comparison proposals](docs/design/surfaces/README.md) are ready for owner review in [#5](https://github.com/ziacik/amelie-desktop/issues/5). The [typed actions](actions/src/lib.rs) from [#6](https://github.com/ziacik/amelie-desktop/issues/6) have offline tests. Next, enforce scoped permissions in [#7](https://github.com/ziacik/amelie-desktop/issues/7). [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
+M0 and M1 are complete. The owner approved the [Focus direction](docs/design/context/README.md), [visual system](DESIGN.md) and [desktop surfaces](docs/design/surfaces/README.md) in [#5](https://github.com/ziacik/amelie-desktop/issues/5). The [typed actions](actions/src/lib.rs) from [#6](https://github.com/ziacik/amelie-desktop/issues/6) have offline tests. Next, enforce scoped permissions in [#7](https://github.com/ziacik/amelie-desktop/issues/7). [#8](https://github.com/ziacik/amelie-desktop/issues/8) can proceed independently.
 
 ## Milestones
 
