@@ -1,3 +1,4 @@
+mod geometry;
 mod input;
 mod shell;
 #[cfg(test)]
@@ -48,6 +49,9 @@ struct Mapped {
 	id: WindowId,
 	surface: ToplevelSurface,
 	slot: usize,
+	floating: geometry::Rect,
+	placement: geometry::Placement,
+	minimized: bool,
 }
 
 struct Desktop {
@@ -64,7 +68,8 @@ struct Desktop {
 	ids: SessionIds,
 	dispatcher: Arc<Dispatcher>,
 	cycle: Vec<WindowId>,
-	switch_key: Option<Keycode>,
+	consumed: Vec<Keycode>,
+	drag: Option<input::Drag>,
 	focused: bool,
 	clock: Clock<Monotonic>,
 	redraw: bool,
@@ -124,11 +129,16 @@ fn draw(
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &elements, &[Rectangle::from_size(size)])?;
+	if let Some(bounds) = desktop.preview() {
+		let target = bounds.to_physical(1);
+		let accent = Color32F::new(0.459, 0.937, 0.816, 1.0);
+		frame.draw_solid(target, &[Rectangle::from_size(target.size)], accent * 0.28)?;
+	}
 	let _ = frame.finish()?;
 	drop(buffer);
 	host.submit(None)?;
 	let time = desktop.clock.now();
-	for window in &desktop.windows {
+	for window in desktop.front_to_back() {
 		send_frames_surface_tree(
 			window.surface.wl_surface(),
 			&desktop.output,
@@ -155,13 +165,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let mut display = Display::<Desktop>::new()?;
 	let mut clients = display.handle();
 	let mut desktop = new_desktop(clients.clone())?;
-	desktop.resize(host.window_size());
+	let output = desktop.output.clone();
+	output.create_global::<Desktop>(&clients);
+	desktop.configure_output(output.clone(), host.window_size());
 	let mut event_loop = EventLoop::<Desktop>::try_new()?;
 	let handle = event_loop.handle();
 	handle.insert_source(signals, |_, _, desktop| desktop.quit = true)?;
-	handle.insert_source(events, |event, _, desktop| match event {
+	handle.insert_source(events, move |event, _, desktop| match event {
 		WinitEvent::CloseRequested => desktop.quit = true,
-		WinitEvent::Resized { size, .. } => desktop.resize(size),
+		WinitEvent::Resized { size, .. } => desktop.configure_output(output.clone(), size),
 		WinitEvent::Redraw => desktop.redraw = true,
 		WinitEvent::Focus(focused) => desktop.host_focus(focused),
 		WinitEvent::Input(event) => desktop.input(event),
@@ -214,7 +226,6 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop, Box<dyn Error>> {
 			model: "Wayland".into(),
 		},
 	);
-	output.create_global::<Desktop>(&clients);
 	let mut session = [0; 16];
 	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
 	Ok(Desktop {
@@ -229,7 +240,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop, Box<dyn Error>> {
 		ids: SessionIds::new(u128::from_ne_bytes(session)),
 		dispatcher: Arc::default(),
 		cycle: Vec::new(),
-		switch_key: None,
+		consumed: Vec::new(),
+		drag: None,
 		focused: true,
 		clock: Clock::new(),
 		compositor: CompositorState::new::<Desktop>(&clients),

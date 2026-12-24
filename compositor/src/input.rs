@@ -1,4 +1,7 @@
-use super::Desktop;
+use super::{
+	Desktop,
+	geometry::{Placement, Position, Rect},
+};
 use amelie_actions::{Action, WindowId};
 use smithay::{
 	backend::{
@@ -25,7 +28,106 @@ use smithay::{
 	},
 };
 
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
+
+pub struct Drag {
+	pub id: WindowId,
+	button: u32,
+	start: Position,
+	initial: Rect,
+	saved: Rect,
+	snap: Option<Placement>,
+}
+
+enum Shortcut {
+	Cycle(bool),
+	Minimize,
+	Restore,
+	Maximize,
+}
+
 impl Desktop {
+	pub fn preview(&self) -> Option<Rect> {
+		let edge = self.drag.as_ref()?.snap?;
+		let window = self.front_to_back().next()?;
+		Some(window.bounds_for(edge, self.size))
+	}
+
+	fn drag_motion(&mut self, point: Position) {
+		let drag = self.drag.as_mut().unwrap();
+		let window = self.windows.iter_mut().find(|w| w.id == drag.id).unwrap();
+		let delta = point - drag.start;
+		let mut rect = drag.initial;
+		if drag.button == LEFT {
+			rect.loc += delta;
+			drag.snap = Placement::edge(point, self.size);
+		} else {
+			rect.size.w = (rect.size.w + delta.x).min(self.size.w - rect.loc.x);
+			rect.size.h = (rect.size.h + delta.y).min(self.size.h - rect.loc.y);
+		}
+		window.placement = Placement::Floating;
+		window.floating = rect;
+		window.floating = window.bounds(self.size);
+		self.layout();
+	}
+
+	pub(super) fn button(&mut self, button: u32, state: ButtonState, time: u32) {
+		let pointer = self.seat.get_pointer().unwrap();
+		if let Some(drag) = &self.drag {
+			if button == drag.button && state == ButtonState::Released {
+				if let Some(edge) = drag.snap {
+					let window = self.windows.iter_mut().find(|w| w.id == drag.id).unwrap();
+					window.placement = edge;
+					window.floating = drag.saved;
+				}
+				self.drag = None;
+				self.layout();
+			}
+			return;
+		}
+		if state == ButtonState::Pressed {
+			self.click();
+			let location = pointer.current_location();
+			if matches!(button, LEFT | RIGHT)
+				&& self.focused
+				&& !pointer.is_grabbed()
+				&& self.seat.get_keyboard().unwrap().modifier_state().alt
+				&& let Some((_, _, id)) = self.hit(location)
+				&& let Some(w) = self.windows.last().filter(|w| w.id == id)
+			{
+				let start = location.to_i32_round();
+				let mut initial = w.bounds(self.size);
+				if button == LEFT && w.placement != Placement::Floating {
+					let size = w.bounds_for(Placement::Floating, self.size).size;
+					initial.loc.x = start.x - (start.x - initial.loc.x) * size.w / initial.size.w;
+					initial.loc.y = start.y - (start.y - initial.loc.y) * size.h / initial.size.h;
+					initial.size = size;
+				}
+				let drag = Drag {
+					id,
+					button,
+					start,
+					initial,
+					saved: w.floating,
+					snap: None,
+				};
+				self.drag = Some(drag);
+				return;
+			}
+		}
+		pointer.button(
+			self,
+			&ButtonEvent {
+				button,
+				state,
+				serial: SERIAL_COUNTER.next_serial(),
+				time,
+			},
+		);
+		pointer.frame(self);
+	}
+
 	pub fn host_focus(&mut self, focused: bool) {
 		self.focused = focused;
 		if !focused {
@@ -53,15 +155,22 @@ impl Desktop {
 	}
 
 	pub fn refresh_pointer(&mut self) {
+		if self.drag.is_some() {
+			return;
+		}
 		let pointer = self.seat.get_pointer().unwrap();
 		self.motion(pointer.current_location(), self.clock.now().as_millis());
 	}
 
 	pub(super) fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
 		let pointer = self.seat.get_pointer().unwrap();
-		let focus = self
-			.hit(location)
-			.map(|(surface, origin, _)| (surface, origin));
+		let focus = if self.drag.is_some() {
+			self.drag_motion(location.to_i32_round());
+			None
+		} else {
+			self.hit(location)
+				.map(|(surface, origin, _)| (surface, origin))
+		};
 		pointer.motion(
 			self,
 			focus,
@@ -86,7 +195,7 @@ impl Desktop {
 
 	pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
 		let keyboard = self.seat.get_keyboard().unwrap();
-		let switch = keyboard.input(
+		let shortcut = keyboard.input(
 			self,
 			code,
 			state,
@@ -97,31 +206,63 @@ impl Desktop {
 					desktop.cycle.clear();
 				}
 				// Consume the matching release even if Alt was released first.
-				if desktop.switch_key == Some(code) {
+				if desktop.consumed.contains(&code) {
 					if state == KeyState::Released {
-						desktop.switch_key = None;
+						desktop.consumed.retain(|key| *key != code);
 					}
 					return FilterResult::Intercept(None);
 				}
-				if state == KeyState::Pressed
-					&& mods.alt
-					&& !mods.ctrl
-					&& !mods.logo
-					&& matches!(key.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab)
-				{
-					desktop.switch_key = Some(code);
-					return FilterResult::Intercept(Some(mods.shift));
+				if state == KeyState::Pressed && mods.alt && !mods.ctrl && !mods.logo {
+					let action = match key.modified_sym() {
+						Keysym::Tab | Keysym::ISO_Left_Tab => Shortcut::Cycle(mods.shift),
+						Keysym::F8 => Shortcut::Restore,
+						Keysym::F9 => Shortcut::Minimize,
+						Keysym::F10 => Shortcut::Maximize,
+						_ => return FilterResult::Forward,
+					};
+					desktop.consumed.push(code);
+					return FilterResult::Intercept(Some(action));
 				}
 				FilterResult::Forward
 			},
 		);
-		if let Some(Some(reverse)) = switch {
-			self.switch(reverse);
+		let Some(Some(action)) = shortcut else { return };
+		if self.drag.is_some() || !self.focused {
+			return;
+		}
+		let active = self
+			.front_to_back()
+			.next()
+			.map(|w| (w.surface.clone(), w.placement));
+		match action {
+			Shortcut::Cycle(reverse) => self.switch(reverse),
+			Shortcut::Restore => {
+				if let Some(window) = self
+					.windows
+					.iter()
+					.rev()
+					.find(|w| w.minimized)
+					.map(|w| w.id)
+				{
+					self.cycle.clear();
+					let _ = self.manual(Action::ActivateWindow { window });
+				}
+			}
+			Shortcut::Minimize => {
+				if let Some((surface, _)) = active {
+					self.minimize(surface);
+				}
+			}
+			Shortcut::Maximize => {
+				if let Some((surface, placement)) = active {
+					self.maximize(surface, placement == Placement::Floating);
+				}
+			}
 		}
 	}
 
 	fn switch(&mut self, reverse: bool) {
-		if self.windows.len() < 2 {
+		if self.front_to_back().count() < 2 {
 			return;
 		}
 		// Freeze most-recent order while Alt is held so raising cannot skip a window.
@@ -148,19 +289,7 @@ impl Desktop {
 				self.motion(event.position_transformed(self.size), event.time_msec())
 			}
 			InputEvent::PointerButton { event } => {
-				if event.state() == ButtonState::Pressed {
-					self.click();
-				}
-				pointer.button(
-					self,
-					&ButtonEvent {
-						button: event.button_code(),
-						state: event.state(),
-						serial: SERIAL_COUNTER.next_serial(),
-						time: event.time_msec(),
-					},
-				);
-				pointer.frame(self);
+				self.button(event.button_code(), event.state(), event.time_msec());
 			}
 			InputEvent::PointerAxis { event } => {
 				let mut frame = AxisFrame::new(event.time_msec()).source(event.source());

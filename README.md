@@ -47,7 +47,17 @@ WAYLAND_DISPLAY=amelie-12345 foot &
 3. Open a third terminal. Hold Alt and press Tab twice to visit both older windows. While holding Alt, press Shift+Tab to go back one step. Release Alt and type `exit`. The window immediately underneath should receive the next keystrokes.
 4. Resize the host and check `stty size` in each survivor. Close both and check that the dark background returns.
 
-The host may reserve Alt+Tab. Use a host that passes the shortcut through or run the automated test below. Floating windows use a temporary cascade until [interactive placement](https://github.com/ziacik/amelie-desktop/issues/11). The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+Try these controls anywhere inside a window. For a borderless terminal, add `-o csd.preferred=none` to the second command above.
+
+| Control | Expected result |
+| --- | --- |
+| Alt + left drag | Move the window. Within 12 logical pixels of any edge, preview the corresponding half. Move away to cancel or release to snap. |
+| Alt + right drag | Resize from the bottom right, respecting client limits. |
+| Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
+| Alt+F9 | Minimize and focus the next visible window. |
+| Alt+F8 | Restore the topmost minimized window with its previous placement. |
+
+The host may reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
 
 For an automated check, install `wayland-utils` and `foot` and run
 
@@ -56,7 +66,7 @@ cargo build --locked -p amelie-compositor
 ./scripts/test-compositor.sh
 ```
 
-The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
+The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
 ## Install alongside GNOME on Manjaro
 
