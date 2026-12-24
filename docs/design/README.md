@@ -1,11 +1,11 @@
 # Visual references
 
-No approved concept yet. Start with [the brief](../../DESIGN.md). Keep candidate sets in separate directories. For each set record viewport, scale, wallpaper, fonts, sample data and keyboard sequence. Use synthetic window titles and filenames.
+## Selected direction · 2026-12-24
 
-When the owner chooses a direction, link the selected images here with the issue and date. List requested changes and mark older references as superseded. Store implementation screenshots separately from design references.
+The owner selected [D2](grid/frequent.jpg) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). Keep seven pinned apps, two rows of frequent apps and access to the full catalog. Add an AI prompt, preferably integrated with search. Review the [single-field proposal](context/README.md) before fixing its interactions.
 
-## Candidates
+## Earlier explorations
 
-[D · Search first](search/README.md) follows feedback on [A–C](focus/README.md) for [#2](https://github.com/ziacik/amelie-desktop/issues/2). C was closest. Try its compact panel and previews without the carousel. Selection remains open.
+[Initial concepts A–C](focus/README.md) · [Direct search D](search/README.md) · [Grid comparison](grid/README.md)
 
-[Compare D1 and D2](grid/README.md) for browsing applications before typing.
+Keep candidates separate from implementation screenshots. Record viewport, scale, wallpaper, fonts, synthetic data and keyboard sequence for each set. See the [brief](../../DESIGN.md).

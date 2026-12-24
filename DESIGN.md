@@ -1,6 +1,6 @@
 # Amélie design brief
 
-**Status** — Direction pending owner review. The current preview is a baseline. No final typography, measurements or colors have been selected.
+**Status** — [D2](docs/design/grid/frequent.jpg) selected as the base. The [unified prompt](docs/design/context/README.md) and final tokens are pending review.
 
 ## First comparison (A–C)
 
