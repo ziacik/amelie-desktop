@@ -4,7 +4,7 @@
 
 ## Resume here
 
-M0 and M1 are complete. The owner approved the [Focus direction](docs/design/context/README.md), [visual system](DESIGN.md) and [desktop surfaces](docs/design/surfaces/README.md) in [#5](https://github.com/ziacik/amelie-desktop/issues/5). The [typed actions](actions/src/lib.rs) from [#6](https://github.com/ziacik/amelie-desktop/issues/6) have offline tests. The [dispatcher](actions/src/dispatcher.rs) enforces scoped grants and one-use approvals in [#7](https://github.com/ziacik/amelie-desktop/issues/7). Next, start the nested Smithay compositor in [#8](https://github.com/ziacik/amelie-desktop/issues/8).
+M0 and M1 are complete. The owner approved the [Focus direction](docs/design/context/README.md), [visual system](DESIGN.md) and [desktop surfaces](docs/design/surfaces/README.md) in [#5](https://github.com/ziacik/amelie-desktop/issues/5). The [typed actions](actions/src/lib.rs) from [#6](https://github.com/ziacik/amelie-desktop/issues/6) have offline tests. The [dispatcher](actions/src/dispatcher.rs) enforces scoped grants and one-use approvals in [#7](https://github.com/ziacik/amelie-desktop/issues/7). The [nested Smithay compositor](README.md#run-the-nested-compositor) starts and stops in a host Wayland window in [#8](https://github.com/ziacik/amelie-desktop/issues/8). Next, map a native Wayland client and route input in [#9](https://github.com/ziacik/amelie-desktop/issues/9).
 
 ## Milestones
 

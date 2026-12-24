@@ -6,7 +6,7 @@ A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven 
 
 [Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
 
-The instructions below describe the current prototype. The native Smithay session and AI actions are planned.
+The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. The installed session still uses Hyprland.
 
 ## Try it in a window
 
@@ -24,6 +24,27 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland or X11 d
 - Scroll or use Up and Down to move apps along the arc. Left and Right move the selection until you start typing, then move the text cursor. Press Enter or click a result to open it.
 - F1 through F7 open visible apps from left to right. Page Up and Page Down jump seven places.
 - Press Escape or click outside the launcher to dismiss it. Click **Amélie** to reopen it.
+
+## Run the nested compositor
+
+In a Wayland session with EGL and OpenGL ES 3, run:
+
+```sh
+cargo run --locked -p amelie-compositor
+```
+
+A dark, empty window titled **Amélie – vnorená plocha** should open. Resize it, then close it or press Ctrl+C in the terminal. The original desktop and its applications should remain usable. This starts no login session and changes no session settings.
+
+The terminal prints `WAYLAND_DISPLAY=amelie-<pid>`. While the window is open, prefix a single command in another terminal with that value, for example `WAYLAND_DISPLAY=amelie-12345 wayland-info`. Expect `wl_compositor` and `wl_subcompositor`. Mapping application windows and routing input come in [#9](https://github.com/ziacik/amelie-desktop/issues/9).
+
+For an automated check, install `wayland-utils` and run:
+
+```sh
+cargo build --locked -p amelie-compositor
+./scripts/test-compositor.sh
+```
+
+The test queries the host, connects to the separate nested display, sends SIGTERM to Amélie and checks that its socket and lock disappear. It then verifies that the same host socket still answers Wayland requests. CI runs this check on a virtual labwc output.
 
 ## Install alongside GNOME on Manjaro
 
