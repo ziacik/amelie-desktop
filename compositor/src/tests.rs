@@ -470,6 +470,13 @@ fn panel_and_focus() {
 			],
 		)
 	};
+	// F7 belongs to clients unless the session explicitly enables Focus.
+	tap(&mut desktop, 73);
+	assert!(!desktop.launch_focus);
+	desktop.focus_mode = Some("codex");
+	tap(&mut desktop, 73);
+	assert!(std::mem::take(&mut desktop.launch_focus));
+	assert!(!desktop.consumed.contains(&Keycode::new(73)));
 	// Only the test double is on the launcher's PATH. Never use a real account in CI.
 	use std::os::unix::fs::PermissionsExt;
 	let fake = dir.path().join("codex");
@@ -511,6 +518,8 @@ esac
 				.unwrap(),
 		);
 		wait(&mut desktop, &|d| d.exclusive.is_some());
+		tap(&mut desktop, 73);
+		assert!(!desktop.launch_focus);
 		let mut preview = focus::Preview::new(overlay.0.id());
 		let rows = preview.request(&mut desktop, 0).unwrap();
 		assert_eq!(rows.lines().count(), 2);
@@ -775,4 +784,74 @@ fn three_outputs_move_disconnect_restore_and_reconnect() {
 		desktop.windows[0].surface.current_state().size,
 		Some((1024, 768).into())
 	);
+}
+
+#[test]
+#[ignore = "requires built shell and a Wayland runtime directory"]
+fn smithay_session_panel_opens_focus_and_confirms_logout() {
+	use calloop::timer::{TimeoutAction, Timer};
+	use smithay::backend::input::ButtonState;
+	let mut server = Server::new((), Signals::new(&[]).unwrap()).unwrap();
+	let desktop = &mut server.state.desktop;
+	desktop.configure_nested((960, 600).into(), 1);
+	desktop.focus_mode = Some("smithay-focus");
+	server
+		.events
+		.handle()
+		.insert_source(
+			Timer::from_duration(Duration::from_millis(10)),
+			|_, _, _| TimeoutAction::ToDuration(Duration::from_millis(10)),
+		)
+		.unwrap();
+	server.launch_panel().unwrap();
+	let wait = |server: &mut Server<()>, ready: &dyn Fn(&Desktop) -> bool| {
+		let start = Instant::now();
+		loop {
+			server.dispatch().unwrap();
+			let d = &mut server.state.desktop;
+			send_frames(d, &d.screens[0]);
+			assert!(
+				start.elapsed() < Duration::from_secs(10),
+				"layers {}, panel {:?}, focus {:?}",
+				d.visible_layers.len(),
+				d.panel_pid,
+				d.focus_pid
+			);
+			if ready(d) {
+				break;
+			}
+		}
+	};
+	wait(&mut server, &|d| d.visible_layers.len() == 1);
+	let click = |server: &mut Server<()>, x: f64| {
+		let d = &mut server.state.desktop;
+		d.pointer_motion((x, 20.).into(), 1);
+		d.button(0x110, ButtonState::Pressed, 2);
+		d.button(0x110, ButtonState::Released, 3);
+	};
+	let tap = |server: &mut Server<()>, code| {
+		let d = &mut server.state.desktop;
+		d.key(Keycode::new(code), Pressed, 4);
+		d.key(Keycode::new(code), Released, 5);
+	};
+	click(&mut server, 50.);
+	wait(&mut server, &|d| d.exclusive.is_some());
+	tap(&mut server, 9);
+	wait(&mut server, &|d| {
+		d.focus_pid.is_none() && d.exclusive.is_none()
+	});
+	tap(&mut server, 73);
+	wait(&mut server, &|d| d.exclusive.is_some());
+	tap(&mut server, 9);
+	wait(&mut server, &|d| {
+		d.focus_pid.is_none() && d.exclusive.is_none()
+	});
+	click(&mut server, 140.);
+	let start = Instant::now();
+	wait(&mut server, &|_| {
+		start.elapsed() > Duration::from_millis(300)
+	});
+	assert!(!server.state.desktop.quit);
+	click(&mut server, 215.);
+	wait(&mut server, &|d| d.quit);
 }

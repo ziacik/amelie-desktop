@@ -3,6 +3,7 @@ use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_layer_shell,
 	desktop::{LayerSurface, layer_map_for_output},
+	reexports::wayland_server::Resource,
 	reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 	wayland::shell::wlr_layer::{
 		KeyboardInteractivity, Layer, LayerSurface as Surface, WlrLayerShellHandler,
@@ -22,6 +23,22 @@ impl WlrLayerShellHandler for Desktop {
 		layer: Layer,
 		_: String,
 	) {
+		if self.focus_mode == Some("smithay-focus") {
+			let owner = match layer {
+				Layer::Top => self.panel_pid,
+				Layer::Overlay => self.focus_pid,
+				_ => None,
+			};
+			let pid = surface
+				.wl_surface()
+				.client()
+				.and_then(|client| client.get_credentials(&self.clients).ok())
+				.map(|credentials| credentials.pid as u32);
+			if owner.is_none() || pid != owner {
+				surface.send_close();
+				return;
+			}
+		}
 		let screen = match output {
 			Some(resource) => self.screens.iter().find(|s| s.output.owns(&resource)),
 			None => self.pointer_screen(),

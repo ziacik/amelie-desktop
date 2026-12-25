@@ -192,10 +192,31 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.font(SEMI)
 			.color(WHITE),
 	);
-	let windows = button(text("Okná").size(14))
-		.padding([5, 10])
-		.style(action)
-		.on_press_maybe((d.mode == Mode::Panel).then_some(Msg::ShowWindows));
+	let windows: Ui = if d.smithay {
+		let control = |label: &'static str, msg| {
+			button(text(label).size(14))
+				.padding([5, 10])
+				.style(action)
+				.on_press(msg)
+		};
+		let logout = Msg::Session(crate::Action::Logout);
+		if d.confirm.is_some() {
+			row![
+				control("Zrušiť", Msg::CancelSession),
+				control("Odhlásiť sa?", logout)
+			]
+			.spacing(8)
+			.into()
+		} else {
+			control("Odhlásiť sa", logout).into()
+		}
+	} else {
+		button(text("Okná").size(14))
+			.padding([5, 10])
+			.style(action)
+			.on_press_maybe((d.mode == Mode::Panel).then_some(Msg::ShowWindows))
+			.into()
+	};
 	container(row![apps, windows, indicator(d), status].align_y(Center))
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
@@ -415,9 +436,11 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if let Some(error) = &d.error {
 		body = body.push(text(error).color(ACCENT).size(15));
 	}
-	body = body
-		.push(space().height(14))
-		.push(opaque(session_actions(d)));
+	if !d.smithay {
+		body = body
+			.push(space().height(14))
+			.push(opaque(session_actions(d)));
+	}
 	let content = container(body).width(Fill).align_bottom(Fill).padding(
 		iced::Padding::default()
 			.bottom(18. * d.progress)

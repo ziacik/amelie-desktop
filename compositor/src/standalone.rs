@@ -87,7 +87,12 @@ impl Scanout {
 			cursor,
 		)?;
 		drop(target);
-		let frame = if desktop.front_to_back().any(|w| w.output == Some(screen.id)) {
+		let frame = if desktop.front_to_back().any(|w| w.output == Some(screen.id))
+			|| desktop
+				.visible_layers
+				.iter()
+				.any(|(output, _, _)| *output == screen.id)
+		{
 			Frame::Client
 		} else {
 			Frame::Background
@@ -379,7 +384,7 @@ impl Drop for Terminal {
 	}
 }
 
-pub fn run(args: &[OsString]) -> Result<()> {
+pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let hz = match args {
 		[] => None,
 		[flag, hz] if flag == "--refresh" => Some(
@@ -424,6 +429,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
 	let devices = LibinputInputBackend::new(hardware.input.clone());
 	let mut server = Server::new(hardware, signals)?;
 	let State { desktop, backend } = &mut server.state;
+	if smithay_shell {
+		desktop.focus_mode = Some("smithay-focus");
+	}
 	backend.configure(desktop, monitors);
 	let first = desktop
 		.screens
@@ -463,26 +471,41 @@ pub fn run(args: &[OsString]) -> Result<()> {
 		Timer::from_duration(Duration::from_secs(15)),
 		|_, _, state| {
 			if state.backend.presented != Some(Frame::Client) {
-				state.backend.error = Some("Monitor alebo terminál neodpovedá.".into());
+				state.backend.error = Some("Monitor alebo klient neodpovedá.".into());
 			}
 			TimeoutAction::Drop
 		},
 	)?;
 
-	// Return to the greeter if a seat with no working keyboard would trap the user.
-	handle.insert_source(
-		Timer::from_duration(Duration::from_secs(60)),
-		|_, _, state| {
-			if !state.backend.keyboard_used {
-				state.backend.error = Some("Do minúty neprišiel žiadny vstup z klávesnice.".into());
-			}
-			TimeoutAction::Drop
-		},
-	)?;
-	run_session(server)
+	if smithay_shell {
+		server.launch_panel()?;
+		// A panel crash must not end the desktop or start an unbounded restart loop.
+		handle.insert_source(
+			Timer::from_duration(Duration::from_secs(3)),
+			|_, _, state| {
+				if state.desktop.panel_pid.is_none() {
+					state.desktop.restart_panel = true;
+				}
+				TimeoutAction::ToDuration(Duration::from_secs(3))
+			},
+		)?;
+	} else {
+		// Return to the greeter if a seat with no working keyboard would trap the user.
+		handle.insert_source(
+			Timer::from_duration(Duration::from_secs(60)),
+			|_, _, state| {
+				if !state.backend.keyboard_used {
+					state.backend.error =
+						Some("Do minúty neprišiel žiadny vstup z klávesnice.".into());
+				}
+				TimeoutAction::Drop
+			},
+		)?;
+	}
+	run_session(server, smithay_shell)
 }
 
-fn run_session(mut server: Server<Hardware>) -> Result<()> {
+fn run_session(mut server: Server<Hardware>, smithay_shell: bool) -> Result<()> {
 	let mut terminal: Option<Terminal> = None;
 	loop {
 		let State { desktop, backend } = &mut server.state;
@@ -499,11 +522,17 @@ fn run_session(mut server: Server<Hardware>) -> Result<()> {
 				}
 				return Ok(());
 			}
-		} else if backend.presented.is_some() && backend.drm.is_active() {
+		} else if !smithay_shell && backend.presented.is_some() && backend.drm.is_active() {
 			terminal = Some(Terminal::start(&server.name)?);
 		}
 		backend.draw(desktop)?;
 		server.dispatch()?;
+		if std::mem::take(&mut server.state.desktop.restart_panel)
+			&& !server.state.desktop.quit
+			&& let Err(error) = server.launch_panel()
+		{
+			eprintln!("Panel sa nepodarilo obnoviť: {error}");
+		}
 	}
 }
 

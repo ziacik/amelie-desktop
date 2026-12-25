@@ -66,6 +66,7 @@ enum Msg {
 }
 
 struct Desktop {
+	smithay: bool,
 	planner: Option<Planner>,
 	generation: u64,
 	waiting: bool,
@@ -89,6 +90,16 @@ struct Desktop {
 	error: Option<String>,
 	confirm: Option<Action>,
 	busy: bool,
+}
+
+fn panel_request(byte: u8) {
+	use std::{
+		io::{self, Write},
+		os::{fd::AsFd, unix::net::UnixStream},
+	};
+	if let Ok(fd) = io::stdin().as_fd().try_clone_to_owned() {
+		let _ = UnixStream::from(fd).write_all(&[byte]);
+	}
 }
 
 fn read_volume() -> Option<String> {
@@ -148,6 +159,7 @@ impl Desktop {
 		};
 		Self {
 			mode,
+			smithay: false,
 			planner: None,
 			generation: 0,
 			waiting: false,
@@ -295,6 +307,15 @@ impl Desktop {
 			Msg::Run | Msg::Select(_) | Msg::Shortcut(_) | Msg::Session(_)
 				if !matches!(self.proposal, Proposal::Idle) => {}
 			Msg::CancelSession => self.confirm = None,
+			Msg::Session(Action::Logout) if self.smithay && self.mode == Mode::Panel => {
+				if self.confirm == Some(Action::Logout) {
+					self.confirm = None;
+					panel_request(b'Q');
+				} else {
+					self.confirm = Some(Action::Logout);
+				}
+			}
+			Msg::Session(_) if self.smithay => {}
 			Msg::Session(action) if self.open => {
 				self.error = None;
 				if self.mode != Mode::Launcher {
@@ -336,6 +357,11 @@ impl Desktop {
 				self.feedback = notice;
 			}
 			Msg::Mute => return sound_task(true),
+			Msg::Toggle if self.smithay && self.mode == Mode::Panel => {
+				self.confirm = None;
+				panel_request(b'F');
+			}
+			Msg::ShowWindows if self.smithay => {}
 			Msg::Toggle | Msg::ShowWindows if self.mode == Mode::Panel => {
 				let command = match msg {
 					Msg::ShowWindows => "windows",
@@ -514,14 +540,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let command = args.next().unwrap_or_else(|| "preview".into());
 	let mode = match command.as_str() {
 		"preview" => Mode::Preview,
-		"panel" => Mode::Panel,
+		"panel" | "smithay-panel" => Mode::Panel,
 		"feedback" => {
 			let label = args.next().ok_or("Missing feedback label")?;
 			feedback::send(&label, &args.next().unwrap_or_default())?;
 			return Ok(());
 		}
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
-		"launcher" | "fixture" | "codex" => Mode::Launcher,
+		"launcher" | "fixture" | "codex" | "smithay-focus" => Mode::Launcher,
 		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
@@ -573,14 +599,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 	} else {
 		None
 	};
+	let smithay = matches!(command.as_str(), "smithay-focus" | "smithay-panel");
 	let planner = match command.as_str() {
 		"fixture" => Some(Planner::Fixture),
-		"codex" => Some(Planner::Codex),
+		"codex" | "smithay-focus" => Some(Planner::Codex),
 		_ => None,
 	};
 	iced_layershell::application(
 		move || {
 			let (mut d, t) = Desktop::boot(mode);
+			d.smithay = smithay;
 			d.planner = planner;
 			(d, t)
 		},

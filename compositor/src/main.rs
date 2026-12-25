@@ -92,6 +92,11 @@ struct Desktop {
 	clock: Clock<Monotonic>,
 	redraw: bool,
 	quit: bool,
+	focus_mode: Option<&'static str>,
+	#[cfg(feature = "standalone")]
+	restart_panel: bool,
+	panel_pid: Option<u32>,
+	focus_pid: Option<u32>,
 	launch_focus: bool,
 }
 
@@ -260,6 +265,17 @@ impl<B: 'static> Server<B> {
 	fn dispatch(&mut self) -> Result<()> {
 		self.clients.flush_clients()?;
 		self.events.dispatch(None, &mut self.state)?;
+		if std::mem::take(&mut self.state.desktop.launch_focus)
+			&& let Some(mode) = self.state.desktop.focus_mode
+			&& self.state.desktop.focus_pid.is_none()
+			&& self.state.desktop.focused
+			&& !self.state.desktop.quit
+			&& self.state.desktop.exclusive.is_none()
+			&& let Err(e) = self.launch_focus(mode)
+		{
+			eprintln!("Focus sa nepodarilo spustiť: {e}");
+		}
+
 		Ok(())
 	}
 }
@@ -269,16 +285,18 @@ fn main() -> Result<()> {
 	match args.as_slice() {
 		[arg, ..] if arg == "--standalone" => {
 			#[cfg(feature = "standalone")]
-			return standalone::run(&args[1..]);
+			return standalone::run(&args[1..], false);
 			#[cfg(not(feature = "standalone"))]
 			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
 		}
+		#[cfg(feature = "standalone")]
+		[arg] if arg == "--smithay" => standalone::run(&[], true),
 		[] => nested(false, None),
 		[arg] if arg == "--virtual-outputs" => nested(true, None),
 		[arg] if arg == "--focus-fixture" => nested(false, Some("fixture")),
 		[arg] if arg == "--focus-codex" => nested(false, Some("codex")),
 		_ => Err(
-			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture | --focus-codex]"
+			"Použitie: amelie-compositor [--smithay | --standalone [--refresh Hz] | --virtual-outputs | --focus-fixture | --focus-codex]"
 				.into(),
 		),
 	}
@@ -321,6 +339,7 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 	let mut server = Server::new(host, signals)?;
 	let State { desktop, backend } = &mut server.state;
 	let count = if virtual_outputs { 3 } else { 1 };
+	desktop.focus_mode = focus;
 	desktop.configure_nested(backend.window_size(), count);
 	if let Some(toggle) = toggle {
 		server
@@ -349,13 +368,6 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 						state.toggle_virtual_output(); // F6
 					}
 				}
-				WinitEvent::Input(InputEvent::Keyboard { event })
-					if focus.is_some() && event.key_code() == Keycode::new(73) =>
-				{
-					if event.state() == KeyState::Pressed && desktop.exclusive.is_none() {
-						desktop.launch_focus = true;
-					}
-				}
 				WinitEvent::Input(event) => desktop.input(event),
 			}
 		})?;
@@ -364,12 +376,6 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 	println!("WAYLAND_DISPLAY={}", server.name);
 	loop {
 		server.dispatch()?;
-		if std::mem::take(&mut server.state.desktop.launch_focus)
-			&& let Some(mode) = focus
-			&& let Err(e) = server.launch_focus(mode)
-		{
-			eprintln!("Focus sa nepodarilo spustiť: {e}");
-		}
 		let State { desktop, backend } = &mut server.state;
 		if desktop.quit {
 			return Ok(());
@@ -435,6 +441,11 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		compositor: CompositorState::new::<Desktop>(&clients),
 		redraw: false,
 		quit: false,
+		focus_mode: None,
+		#[cfg(feature = "standalone")]
+		restart_panel: false,
+		panel_pid: None,
+		focus_pid: None,
 		launch_focus: false,
 	})
 }

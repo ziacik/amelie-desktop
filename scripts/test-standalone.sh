@@ -13,6 +13,8 @@ cp session/amelie-standalone.desktop "$tmp/session/"
 cp session/amelie.desktop "$fallback"
 cp session/amelie.desktop "$tmp/session/"
 ln -s "$PWD/target/debug/amelie-compositor" "$tmp/target/release/amelie-compositor"
+cp session/amelie-smithay.desktop "$tmp/session/"
+ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
 cd "$tmp"
 run() { ./scripts/standalone-session.sh "$@"; }
 echo existing > "$entry"
@@ -30,6 +32,15 @@ test -x "$bin"
 grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone' "$entry"
 run install 60
 grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone --refresh 60' "$entry"
+native="${entry%/*}/amelie-smithay.desktop"
+dir="$DESTDIR/usr/local/lib/amelie-smithay"
+if run install-smithay 60; then exit 1; fi
+run install-smithay
+cmp session/amelie-smithay.desktop "$native"
+test -x "$dir/amelie-desktop"
+test -x "$dir/amelie-compositor"
+run install-smithay
+grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone --refresh 60' "$entry"
 sed '/^DesktopNames=/d' "$entry" > check.desktop
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate check.desktop; fi
 # Refuse to take the seat inside a desktop. Never connect to the host seat in a test.
@@ -39,6 +50,10 @@ for key in WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY; do
 	if env "$key=test" "$bin" --standalone --refresh 60 2> error; then exit 1; fi
 	grep -Fq 'GDM' error
 done
+if WAYLAND_DISPLAY=test "$dir/amelie-compositor" --smithay 2> error; then exit 1; fi
+grep -Fq 'GDM' error
+run uninstall-smithay
+[[ ! -e $dir && ! -e $native && -x $bin ]]
 if "$bin" --standalone --refresh 0 2> error; then exit 1; fi
 grep -Fq 'Hz' error
 run uninstall
