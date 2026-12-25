@@ -103,11 +103,11 @@ impl Preview {
 }
 
 impl<B: 'static> Server<B> {
-	pub fn launch_fixture(&self) -> super::Result<()> {
+	pub fn launch_focus(&self, mode: &str) -> super::Result<()> {
 		let (channel, child) = UnixStream::pair()?;
 		channel.set_nonblocking(true)?;
 		let mut launcher = Command::new(std::env::current_exe()?.with_file_name("amelie-desktop"))
-			.arg("fixture")
+			.arg(mode)
 			.env_remove("WAYLAND_SOCKET")
 			.env("WAYLAND_DISPLAY", &self.name)
 			.stdin(OwnedFd::from(child))

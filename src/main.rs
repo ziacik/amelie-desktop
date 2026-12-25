@@ -1,3 +1,5 @@
+mod provider;
+use provider::{Intent, Plan, Planner};
 mod proposal;
 use proposal::{Proposal, Reply};
 mod catalog;
@@ -37,6 +39,7 @@ enum Mode {
 #[derive(Clone, Debug)]
 enum Msg {
 	Ask,
+	Proposed(u64, Plan),
 	Planned(Option<Reply>),
 	Tick,
 	Sample,
@@ -63,7 +66,8 @@ enum Msg {
 }
 
 struct Desktop {
-	fixture: bool,
+	planner: Option<Planner>,
+	generation: u64,
 	waiting: bool,
 	proposal: Proposal,
 	palette: palette::Palette,
@@ -144,7 +148,8 @@ impl Desktop {
 		};
 		Self {
 			mode,
-			fixture: false,
+			planner: None,
+			generation: 0,
 			waiting: false,
 			proposal: Proposal::Idle,
 			palette: palette::Palette::new(mode == Mode::Preview),
@@ -225,12 +230,21 @@ impl Desktop {
 			return Task::none();
 		}
 		match msg {
+			Msg::Proposed(id, plan) => {
+				if id == self.generation && matches!(self.proposal, Proposal::Planning { .. }) {
+					self.proposal = Proposal::Idle;
+					match plan {
+						Ok(Intent::ActivateFirefox) => return self.request(0),
+						Err(message) => self.error = Some(message.into()),
+					}
+				}
+			}
 			Msg::Planned(reply) => {
 				self.waiting = false;
 				let current = std::mem::take(&mut self.proposal);
 				match reply {
 					None => {
-						self.fixture = false;
+						self.planner = None;
 						if matches!(current, Proposal::Loading | Proposal::Sending) {
 							self.error = Some(
 								"Odpoveď neprišla. Vyhľadávanie aplikácií funguje ďalej.".into(),
@@ -504,7 +518,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 			return Ok(());
 		}
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
-		"launcher" | "fixture" => Mode::Launcher,
+		"launcher" | "fixture" | "llama" => Mode::Launcher,
 		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
@@ -556,11 +570,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 	} else {
 		None
 	};
-	let fixture = command == "fixture";
+	let planner = match command.as_str() {
+		"fixture" => Some(Planner::Fixture),
+		"llama" => Some(Planner::Llama),
+		_ => None,
+	};
 	iced_layershell::application(
 		move || {
 			let (mut d, t) = Desktop::boot(mode);
-			d.fixture = fixture;
+			d.planner = planner;
 			(d, t)
 		},
 		move || format!("amelie-{command}"),

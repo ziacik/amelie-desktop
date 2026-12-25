@@ -288,9 +288,12 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if !matches!(d.proposal, Proposal::Idle) {
 		let mut card = column![
 			field,
-			text("Skúšobný návrh · Len na tomto zariadení")
-				.size(16)
-				.color(color!(0xb2ccce))
+			text(match d.planner {
+				Some(crate::Planner::Llama) => "Lokálny model · llama-server",
+				_ => "Skúšobný návrh · Len na tomto zariadení",
+			})
+			.size(16)
+			.color(color!(0xb2ccce))
 		]
 		.spacing(16)
 		.align_x(Center);
@@ -321,6 +324,7 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			Proposal::Review(label, _) => {
 				("Aktivovať okno?".into(), label.as_str(), Some("Aktivovať"))
 			}
+			Proposal::Planning { .. } => ("Pripravujem návrh…".into(), "", None),
 			Proposal::Loading => ("Hľadám okná…".into(), "", None),
 			Proposal::Sending => ("Aktivujem okno…".into(), "", None),
 			Proposal::Idle => unreachable!(),
@@ -393,11 +397,14 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			.padding(iced::Padding::default().top(141))
 	];
 	let mut body = column![stage, space().height(40), opaque(field)].align_x(Center);
-	if d.fixture {
+	if let Some(planner) = d.planner {
 		body = body.push(opaque(
-			button("Skúšobný návrh · Ctrl+Enter")
-				.on_press(Msg::Ask)
-				.style(action),
+			button(match planner {
+				crate::Planner::Llama => "Poslať text lokálnemu modelu · Ctrl+Enter",
+				crate::Planner::Fixture => "Skúšobný návrh · Ctrl+Enter",
+			})
+			.on_press(Msg::Ask)
+			.style(action),
 		));
 	}
 	if let Some(error) = &d.error {

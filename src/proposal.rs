@@ -1,3 +1,4 @@
+use crate::provider::Provider;
 use crate::{Desktop, Msg};
 use iced::Task;
 use std::{
@@ -10,6 +11,9 @@ use std::{
 pub enum Proposal {
 	#[default]
 	Idle,
+	Planning {
+		_handle: iced::task::Handle,
+	},
 	Loading,
 	Choose(Vec<String>, usize),
 	Review(String, u8),
@@ -77,19 +81,25 @@ impl Desktop {
 	}
 
 	pub fn ask(&mut self) -> Task<Msg> {
-		if !self.fixture {
+		let Some(provider) = self.planner else {
 			self.error = Some("AI je vypnutá.".into());
-		} else if self.query.trim().eq_ignore_ascii_case(
-			include_str!("../fixtures/activate.tsv")
-				.split('\t')
-				.next()
-				.unwrap(),
-		) {
-			return self.request(0);
-		} else {
-			self.error = Some("Pre tento text nie je pripravený skúšobný návrh.".into());
+			return Task::none();
+		};
+		if self.query.trim().is_empty() || self.query.len() > 2048 {
+			self.error = Some("Zadaj krátku požiadavku.".into());
+			return Task::none();
 		}
-		Task::none()
+		self.error = None;
+		self.generation += 1;
+		let id = self.generation;
+		let (task, handle) = Task::perform(provider.propose(self.query.clone()), move |plan| {
+			Msg::Proposed(id, plan)
+		})
+		.abortable();
+		self.proposal = Proposal::Planning {
+			_handle: handle.abort_on_drop(),
+		};
+		task
 	}
 }
 
@@ -97,6 +107,29 @@ impl Desktop {
 mod tests {
 	use super::*;
 	use crate::{Mode, catalog::App};
+
+	#[test]
+	fn cancelled_model_cannot_replace_new_plan() {
+		let mut d = Desktop::new(Mode::Panel);
+		d.mode = Mode::Launcher;
+		d.open = true;
+		d.planner = Some(crate::Planner::Llama);
+		d.search("Firefox".into());
+		let _first = d.update(Msg::Ask);
+		let old = d.generation;
+		let _ = d.update(Msg::Close);
+		let _second = d.update(Msg::Ask);
+		let _ = d.update(Msg::Proposed(old, Ok(crate::Intent::ActivateFirefox)));
+		assert!(matches!(d.proposal, Proposal::Planning { .. }));
+		assert!(!d.waiting);
+		d.search("editor".into());
+		let _ = d.update(Msg::Proposed(
+			d.generation,
+			Ok(crate::Intent::ActivateFirefox),
+		));
+		assert!(matches!(d.proposal, Proposal::Idle));
+		assert!(!d.waiting);
+	}
 
 	#[test]
 	fn search_survives_disabled_cancelled_and_timed_out_plans() {
@@ -108,7 +141,7 @@ mod tests {
 		assert!(d.error.is_some());
 		d.search("fire".into());
 		assert_eq!(d.results, [1]);
-		d.fixture = true;
+		d.planner = Some(crate::Planner::Fixture);
 		d.proposal = Proposal::Loading;
 		d.waiting = true;
 		let _ = d.update(Msg::Close);
@@ -125,7 +158,7 @@ mod tests {
 			io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
 		));
 		let _ = d.update(Msg::Planned(reply.ok()));
-		assert!(!d.fixture);
+		assert!(d.planner.is_none());
 		assert!(d.error.is_some());
 		d.search("edi".into());
 		assert_eq!(d.results, [0]);

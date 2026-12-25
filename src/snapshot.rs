@@ -57,6 +57,8 @@ mod tests {
 		state.query = "Aktivuj Firefox".into();
 		state.proposal = crate::Proposal::Review("Firefox · okno 2 · Doručená pošta".into(), 2);
 		render("target/fixture.png".into(), &state).unwrap();
+		state.planner = Some(crate::Planner::Llama);
+		render("target/llama.png".into(), &state).unwrap();
 	}
 
 	#[test]
