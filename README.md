@@ -6,7 +6,7 @@ A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven 
 
 [Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
 
-The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. The installed session still uses Hyprland.
+The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. The existing login session still uses Hyprland. The [single-monitor Smithay test](#test-smithay-on-one-monitor) has its own optional GDM entry.
 
 ## Try it in a window
 
@@ -82,6 +82,25 @@ cargo build --locked
 ```
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
+
+## Test Smithay on one monitor
+
+This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME or the existing Amélie Desktop available in GDM. Start with **one connected monitor** and keep it connected throughout the test.
+
+On Manjaro, use a current Rust toolchain, `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `mesa`, `libglvnd`, `libdrm`, `libinput`, `systemd-libs`, `seatd` (for libseat), `foot` and `wayland-utils`. Use the existing logind session. Run as your regular user.
+
+1. Optionally run the checks below from the existing desktop. They read cached connector modes on seat0 and draw into a private GPU buffer. They do not switch display modes.
+
+   ```sh
+   cargo test --locked -p amelie-compositor --features standalone standalone::tests -- --include-ignored --nocapture
+   ```
+
+2. Run `./scripts/standalone-session.sh install`. It builds the release binary, then uses sudo to install it in `/usr/local/lib/amelie-standalone/` and register `/usr/share/wayland-sessions/amelie-standalone.desktop`. Save your work, log out and choose **Amélie – test na jednom monitore** from the GDM gear menu.
+3. Expect a dark desktop, a crosshair and a foot terminal. **Press a key within one minute**. The test exits if no client frame reaches the display within 15 seconds or no keyboard event arrives within 60 seconds. Use **Ctrl+Alt+Backspace** for emergency exit.
+4. Type `echo amelie` and run `wayland-info`. Record the current output name, pixel size and refresh. Run `foot &`, move the pointer across both windows and click each in turn. Check typing, Alt+Tab and Super + left drag. Close the second terminal and type `exit` in the first. Expect to return to GDM. Select the previous session and verify input and display recovery.
+5. For a monitor advertising a lower rate at the same resolution, repeat with `./scripts/standalone-session.sh install 60` (replace 60 with the supported whole Hz value). Check the actual rate, including fractional rates such as 59.94 Hz. An unavailable rate aborts startup. Reinstall without a rate to restore the preferred mode.
+
+From the fallback desktop, run `./scripts/standalone-session.sh uninstall` to remove only the test entry and binary. Do not use this build for three displays or unplug/reconnect testing yet.
 
 ## Install alongside GNOME on Manjaro
 
@@ -207,7 +226,7 @@ The standalone `install.sh` builds with the release profile and copies only the 
 ./scripts/check.sh
 ```
 
-Checks formatting, runs Clippy with warnings as errors, runs the test suite, builds the binary and renders `target/preview.png` with Iced's software renderer. The snapshot uses the local app catalogue, icons and clock. No display server is needed. Tests use the standard Linux utilities `gio` and `/usr/bin/touch`.
+Checks formatting, runs Clippy with warnings as errors, runs the test suite, builds the binary and renders `target/preview.png` with Iced's software renderer. The snapshot uses the local app catalogue, icons and clock. No display server is needed. The standalone build checks also need the development libraries listed under [hardware testing](#test-smithay-on-one-monitor). Installation tests use temporary directories. Tests use the standard Linux utilities `gio` and `/usr/bin/touch`.
 
 Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on the keyboard API of `winit-core 0.31.0-beta.2`.
 

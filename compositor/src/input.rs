@@ -4,12 +4,9 @@ use super::{
 };
 use amelie_actions::{Action, WindowId};
 use smithay::{
-	backend::{
-		input::{
-			AbsolutePositionEvent, Axis, ButtonState, Event, InputEvent, KeyState,
-			KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-		},
-		winit::WinitInput,
+	backend::input::{
+		AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, KeyState,
+		KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 	},
 	delegate_data_device, delegate_seat,
 	desktop::{WindowSurfaceType, utils::under_from_surface_tree},
@@ -293,14 +290,29 @@ impl Desktop {
 		});
 	}
 
-	pub fn input(&mut self, event: InputEvent<WinitInput>) {
+	pub fn pointer_motion(&mut self, mut location: Point<f64, Logical>, time: u32) {
+		if self.size.is_empty() {
+			return;
+		}
+		location.x = location.x.clamp(0., f64::from(self.size.w - 1));
+		location.y = location.y.clamp(0., f64::from(self.size.h - 1));
+		self.motion(location, time);
+	}
+
+	pub fn input<B: InputBackend>(&mut self, event: InputEvent<B>) {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
 			InputEvent::Keyboard { event } => {
 				self.key(event.key_code(), event.state(), event.time_msec());
 			}
+			InputEvent::PointerMotion { event } => {
+				self.pointer_motion(
+					pointer.current_location() + event.delta(),
+					event.time_msec(),
+				);
+			}
 			InputEvent::PointerMotionAbsolute { event } => {
-				self.motion(event.position_transformed(self.size), event.time_msec())
+				self.pointer_motion(event.position_transformed(self.size), event.time_msec());
 			}
 			InputEvent::PointerButton { event } => {
 				self.button(event.button_code(), event.state(), event.time_msec());

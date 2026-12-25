@@ -18,3 +18,4 @@
 - [ADR 0016 — Preview snapping when the window reaches the edge](0016-snap.md)
 - [ADR 0017 — Use Super for window drags](0017-super-drag.md)
 - [ADR 0018 — Give Focus temporary keyboard priority](0018-layers.md)
+- [ADR 0019 — Test Smithay in a separate single-monitor session](0019-standalone.md)

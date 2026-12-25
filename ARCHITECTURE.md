@@ -6,6 +6,8 @@ Rust and Iced render the launcher and panel. The windowed preview is separate fr
 
 The [nested compositor](compositor/src/main.rs) runs in its own Wayland window. It serves native clients on a [separate socket](docs/decisions/0013-nested.md). The [shell](compositor/src/shell.rs) maps xdg toplevels on their first buffer, fits their [saved geometry](docs/decisions/0015-geometry.md) to the host and removes them on unmap or disconnect. Rendering and [pointer hit testing](compositor/src/input.rs) share the same surface origins, including offsets for client decorations. Clicks and Alt+Tab dispatch `ActivateWindow` through the manual entry point. The [stack](docs/decisions/0014-stacking.md) orders applications. [Layer-shell](docs/decisions/0018-layers.md) places the panel and Focus above them. The panel reserves space and Focus temporarily takes keyboard input. See the [overlap test](README.md#run-the-nested-compositor).
 
+The [standalone trial](docs/decisions/0019-standalone.md) replaces the Winit host with a libseat session, libinput events and one DRM output. Both backends use the same calloop server, scene and input paths. The [hardware backend](compositor/src/standalone.rs) queues a GBM buffer with its render fence, coalesces redraws until page flip and pauses input and scanout when the seat becomes inactive. The [test entry](session/amelie-standalone.desktop) starts a terminal on the private socket. The existing session and its helpers are separate.
+
 ## Target boundaries
 
 | Owner | Responsibility |
