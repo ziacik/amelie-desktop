@@ -8,6 +8,6 @@ The [first experience](../../VISION.md) starts with Super. Waiting until release
 
 ## Consequences
 
-- The Smithay desktop forwards both key events. A lone press and matching release of either Super key request the same launcher as the panel.
+- The Smithay desktop forwards both key events. A lone press and matching release of either Super key toggle the same launcher as the panel. See [ADR 0026](0026-toggle-focus.md).
 - Another key event, repeat, pointer button, scroll, device removal or seat loss cancels the tap. Synthetic releases during seat loss cannot launch Focus.
 - Nested Focus trials retain F7 because the host may reserve Super.

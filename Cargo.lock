@@ -74,6 +74,7 @@ dependencies = [
  "iced_layershell",
  "iced_runtime",
  "image",
+ "rustix 1.1.6",
  "tempfile",
  "tokio",
  "unicode-normalization",

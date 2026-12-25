@@ -11,6 +11,7 @@ iced_layershell = "0.19.1"
 iced_runtime = "0.14"
 futures = "0.3"
 tempfile = "3"
+rustix = { version = "1", features = ["event"] }
 tokio = { version = "1", features = ["process", "io-util", "time"] }
 chrono = "0.4"
 unicode-normalization = "0.1"

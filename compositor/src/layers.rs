@@ -26,7 +26,7 @@ impl WlrLayerShellHandler for Desktop {
 		if self.focus_mode == Some("smithay-focus") {
 			let owner = match layer {
 				Layer::Top => self.panel_pid,
-				Layer::Overlay => self.focus_pid,
+				Layer::Overlay => self.launcher.as_ref().map(|l| l.pid),
 				_ => None,
 			};
 			let pid = surface
@@ -180,6 +180,10 @@ impl Desktop {
 		}
 		self.drag = None;
 		self.cycle.clear();
+		// A tap spanning a layer change must not undo the change on release.
+		if self.exclusive != focus && self.exclusive.is_some() {
+			self.super_tap = None;
+		}
 		self.exclusive = focus;
 		self.visible_layers = layers;
 		self.layout();
