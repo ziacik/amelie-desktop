@@ -230,6 +230,7 @@ fn floating_client() {
 	let _terminal = map_terminal(&socket, &path, &mut display, &mut desktop);
 	let id = desktop.windows[0].id;
 	let alt = Keycode::new(64);
+	desktop.focus_mode = Some("smithay-focus");
 	let super_key = Keycode::new(133); // XKB Super_L
 	desktop.key(alt, Pressed, 1);
 	desktop.motion((300., 200.).into(), 2);
@@ -250,6 +251,7 @@ fn floating_client() {
 		assert_eq!(desktop.preview(), preview);
 		desktop.button(button, ButtonState::Released, 5);
 		desktop.key(super_key, Released, 6);
+		assert!(!desktop.launch_focus);
 		assert!(desktop.preview().is_none());
 	};
 	let shortcut = |desktop: &mut Desktop, code| {
@@ -447,6 +449,12 @@ fn panel_and_focus() {
 	tap(&mut desktop, 56); // B
 	wait(&mut desktop, &|_| std::fs::read(&typed).unwrap().len() >= 2);
 	assert_eq!(std::fs::read(&typed).unwrap(), b"ab");
+	desktop.focus_mode = Some("smithay-focus");
+	tap(&mut desktop, 73); // F7 reaches foot.
+	wait(&mut desktop, &|_| {
+		std::fs::read(&typed).unwrap().ends_with(b"\x1b[18~")
+	});
+	desktop.focus_mode = None;
 	drop(panel);
 	wait(&mut desktop, &|d| {
 		d.visible_layers.is_empty() && d.windows[0].surface.current_state().size == Some(d.size)
@@ -840,7 +848,7 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 	wait(&mut server, &|d| {
 		d.focus_pid.is_none() && d.exclusive.is_none()
 	});
-	tap(&mut server, 73);
+	tap(&mut server, 133);
 	wait(&mut server, &|d| d.exclusive.is_some());
 	tap(&mut server, 9);
 	wait(&mut server, &|d| {
@@ -854,4 +862,69 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 	assert!(!server.state.desktop.quit);
 	click(&mut server, 215.);
 	wait(&mut server, &|d| d.quit);
+}
+
+#[test]
+fn smithay_focus_requires_an_uninterrupted_super_tap() {
+	use smithay::backend::input::ButtonState;
+	let display = Display::<Desktop>::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	let left = Keycode::new(133);
+	let right = Keycode::new(134);
+	let f7 = Keycode::new(73);
+	let tap = |d: &mut Desktop, key| {
+		d.key(key, Pressed, 2);
+		d.key(key, Released, 3);
+	};
+	d.focus_mode = Some("codex");
+	tap(&mut d, left);
+	assert!(!d.launch_focus);
+	tap(&mut d, f7);
+	assert!(std::mem::take(&mut d.launch_focus));
+
+	d.focus_mode = Some("smithay-focus");
+	for key in [left, right] {
+		d.key(key, Pressed, 1);
+		assert!(!d.launch_focus);
+		d.key(key, Released, 2);
+		assert!(std::mem::take(&mut d.launch_focus));
+		d.key(key, Released, 3);
+		assert!(!d.launch_focus);
+	}
+	d.key(f7, Pressed, 1);
+	assert!(!d.consumed.contains(&f7));
+	tap(&mut d, left);
+	d.key(f7, Released, 4);
+	assert!(!d.launch_focus);
+
+	for other in [right, Keycode::new(38), Keycode::new(9)] {
+		d.key(left, Pressed, 1);
+		tap(&mut d, other);
+		d.key(left, Released, 4);
+		assert!(!d.launch_focus);
+	}
+	d.key(left, Pressed, 1);
+	tap(&mut d, left);
+	assert!(!d.launch_focus);
+	d.key(left, Pressed, 1);
+	d.button(0x112, ButtonState::Pressed, 2);
+	d.key(left, Released, 3);
+	tap(&mut d, right);
+	d.button(0x112, ButtonState::Released, 4);
+	assert!(!d.launch_focus);
+	d.key(left, Pressed, 1);
+	d.axis(
+		smithay::input::pointer::AxisFrame::new(2)
+			.value(smithay::backend::input::Axis::Vertical, 10.),
+	);
+	d.key(left, Released, 3);
+	assert!(!d.launch_focus);
+	d.key(left, Pressed, 1);
+	d.host_focus(false);
+	d.host_focus(true);
+	d.key(left, Released, 4);
+	assert!(!d.launch_focus);
+	tap(&mut d, right);
+	assert!(d.launch_focus);
 }
