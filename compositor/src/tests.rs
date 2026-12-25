@@ -44,8 +44,7 @@ fn overlapping_clients() {
 	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
 	let mut display = Display::<Desktop>::new().unwrap();
 	let mut desktop = new_desktop(display.handle()).unwrap();
-	desktop.output.create_global::<Desktop>(&display.handle());
-	desktop.configure_output(desktop.output.clone(), (960, 600).into());
+	desktop.configure_nested((960, 600).into(), 1);
 	let mut wait = |desktop: &mut Desktop, count| {
 		let start = Instant::now();
 		while desktop.windows.len() != count {
@@ -167,14 +166,9 @@ fn settle(display: &mut Display<Desktop>, desktop: &mut Desktop) {
 		display.dispatch_clients(desktop).unwrap();
 		let w = desktop.windows.last().unwrap();
 		let state = w.surface.current_state();
-		send_frames_surface_tree(
-			w.surface.wl_surface(),
-			&desktop.output,
-			desktop.clock.now(),
-			None,
-			|_, _| Some(desktop.output.clone()),
-		);
-		if state.size == Some(w.bounds(desktop.size).size)
+		let screen = desktop.screen(w.output.unwrap()).unwrap();
+		send_frames(desktop, screen);
+		if state.size == Some(w.bounds(screen.area.size).size)
 			&& state.states.contains(State::Maximized)
 				== (w.placement == geometry::Placement::Maximized)
 		{
@@ -183,27 +177,20 @@ fn settle(display: &mut Display<Desktop>, desktop: &mut Desktop) {
 		assert!(
 			start.elapsed() < Duration::from_secs(5),
 			"client did not commit {:?}",
-			w.bounds(desktop.size)
+			w.bounds(screen.area.size)
 		);
 		thread::sleep(Duration::from_millis(5));
 	}
 }
 
-#[test]
-#[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
-fn floating_client() {
-	use geometry::Rect;
-	use smithay::backend::input::ButtonState;
-
-	let dir = tempfile::tempdir().unwrap();
-	let path = dir.path().join("display");
-	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
-	let mut display = Display::<Desktop>::new().unwrap();
+fn map_terminal(
+	socket: &ListeningSocket,
+	path: &std::path::Path,
+	display: &mut Display<Desktop>,
+	desktop: &mut Desktop,
+) -> TestClient {
 	let handle = display.handle();
-	let mut desktop = new_desktop(handle.clone()).unwrap();
-	let original = desktop.output.create_global::<Desktop>(&handle);
-	desktop.configure_output(desktop.output.clone(), (960, 600).into());
-	let _terminal = TestClient(
+	let terminal = TestClient(
 		Command::new("foot")
 			.env_remove("WAYLAND_SOCKET")
 			.env("WAYLAND_DISPLAY", path)
@@ -220,10 +207,27 @@ fn floating_client() {
 				.insert_client(stream, Arc::new(ClientState::default()))
 				.unwrap();
 		}
-		display.dispatch_clients(&mut desktop).unwrap();
+		display.dispatch_clients(desktop).unwrap();
 		display.flush_clients().unwrap();
 		thread::sleep(Duration::from_millis(5));
 	}
+	terminal
+}
+
+#[test]
+#[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
+fn floating_client() {
+	use geometry::Rect;
+	use smithay::backend::input::ButtonState;
+
+	let dir = tempfile::tempdir().unwrap();
+	let path = dir.path().join("display");
+	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
+	let mut display = Display::<Desktop>::new().unwrap();
+	let handle = display.handle();
+	let mut desktop = new_desktop(handle.clone()).unwrap();
+	desktop.configure_nested((960, 600).into(), 1);
+	let _terminal = map_terminal(&socket, &path, &mut display, &mut desktop);
 	let id = desktop.windows[0].id;
 	let alt = Keycode::new(64);
 	let super_key = Keycode::new(133); // XKB Super_L
@@ -312,10 +316,13 @@ fn floating_client() {
 
 	// Replace the nested wl_output with a smaller one while minimized.
 	shortcut(&mut desktop, 75);
-	let replacement = Output::new("Small".into(), desktop.output.physical_properties());
-	replacement.create_global::<Desktop>(&handle);
-	desktop.configure_output(replacement, (480, 320).into());
-	handle.remove_global::<Desktop>(original);
+	desktop.set_outputs(vec![(
+		outputs::virtual_output("Small"),
+		smithay::output::Mode {
+			size: (480, 320).into(),
+			refresh: 60_000,
+		},
+	)]);
 	shortcut(&mut desktop, 74);
 	settle(&mut display, &mut desktop);
 	assert_eq!(
@@ -333,8 +340,7 @@ fn panel_and_focus() {
 	let socket = ListeningSocket::bind_absolute(dir.path().join("display")).unwrap();
 	let mut display = Display::<Desktop>::new().unwrap();
 	let mut desktop = new_desktop(display.handle()).unwrap();
-	desktop.output.create_global::<Desktop>(&display.handle());
-	desktop.configure_output(desktop.output.clone(), (960, 600).into());
+	desktop.configure_nested((960, 600).into(), 1);
 	let mut wait = |desktop: &mut Desktop, ready: &dyn Fn(&Desktop) -> bool| {
 		let start = Instant::now();
 		while !ready(desktop) {
@@ -351,14 +357,8 @@ fn panel_and_focus() {
 					.unwrap();
 			}
 			display.dispatch_clients(desktop).unwrap();
-			for (root, _) in desktop.scene() {
-				send_frames_surface_tree(
-					root,
-					&desktop.output,
-					desktop.clock.now(),
-					None,
-					|_, _| Some(desktop.output.clone()),
-				);
+			for screen in &desktop.screens {
+				send_frames(desktop, screen);
 			}
 			display.flush_clients().unwrap();
 			thread::sleep(Duration::from_millis(5));
@@ -415,18 +415,18 @@ fn panel_and_focus() {
 	let keyboard = desktop.seat.get_keyboard().unwrap();
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
 	assert_eq!(
-		desktop.scene().next().unwrap().0,
+		desktop.scene(&desktop.screens[0]).next().unwrap().0,
 		desktop.exclusive.as_ref().unwrap()
 	);
 	assert!(desktop.hit((480., 300.).into()).is_none());
-	assert_eq!(desktop.area.size, (960, 558).into());
+	assert_eq!(desktop.screens[0].area.size, (960, 558).into());
 	desktop.host_focus(false);
 	assert!(keyboard.current_focus().is_none());
 	desktop.host_focus(true);
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
-	desktop.configure_output(desktop.output.clone(), (900, 540).into());
+	desktop.configure_nested((900, 540).into(), 1);
 	wait(&mut desktop, &|d| {
-		let map = smithay::desktop::layer_map_for_output(&d.output);
+		let map = smithay::desktop::layer_map_for_output(&d.screens[0].output);
 		map.layers().all(|l| {
 			let height = if Some(l.wl_surface()) == d.exclusive.as_ref() {
 				540
@@ -436,7 +436,7 @@ fn panel_and_focus() {
 			l.layer_surface().current_state().size == Some((900, height).into())
 		})
 	});
-	assert_eq!(desktop.area.size, (900, 498).into());
+	assert_eq!(desktop.screens[0].area.size, (900, 498).into());
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
 	tap(&mut desktop, 53); // X belongs to Focus
 	tap(&mut desktop, 9); // Escape
@@ -452,6 +452,22 @@ fn panel_and_focus() {
 		d.visible_layers.is_empty() && d.windows[0].surface.current_state().size == Some(d.size)
 	});
 	assert_active(&desktop, id);
+
+	// A panel reserves space only on its own output. Removing that output
+	// transfers the reservation and leaves the terminal focused.
+	desktop.configure_nested((2700, 540).into(), 3);
+	let _panel = launch(shell, &["panel", "Virtual-3"]);
+	wait(&mut desktop, &|d| d.visible_layers.len() == 1);
+	assert_eq!(desktop.screens[0].area.size, (900, 540).into());
+	assert_eq!(desktop.screens[2].area.loc, (1800, 42).into());
+	assert_eq!(desktop.screens[2].area.size, (900, 498).into());
+	desktop.configure_nested((1800, 540).into(), 2);
+	wait(&mut desktop, &|d| {
+		d.windows[0].surface.current_state().size == Some((900, 498).into())
+	});
+	assert_eq!(desktop.screens[0].area.loc, (0, 42).into());
+	assert_eq!(desktop.screens[1].area.size, (900, 540).into());
+	assert_active(&desktop, id);
 }
 
 #[test]
@@ -465,12 +481,154 @@ fn actual_output_refresh_and_pointer_bounds() {
 		size: (1920, 1080).into(),
 		refresh: 59_940,
 	};
-	desktop.set_output_mode(desktop.output.clone(), mode);
-	assert_eq!(desktop.output.current_mode(), Some(mode));
+	desktop.set_outputs(vec![(outputs::virtual_output("Test"), mode)]);
+	assert_eq!(desktop.screens[0].output.current_mode(), Some(mode));
 	desktop.pointer_motion((0.25, 100.75).into(), 2);
 	assert_eq!(pointer.current_location(), (0.25, 100.75).into());
 	desktop.pointer_motion((-2., 2000.).into(), 3);
 	assert_eq!(pointer.current_location(), (0., 1079.).into());
 	desktop.pointer_motion((2000., -30.).into(), 4);
 	assert_eq!(pointer.current_location(), (1919., 0.).into());
+}
+
+#[test]
+#[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
+fn three_outputs_move_disconnect_restore_and_reconnect() {
+	use smithay::backend::input::ButtonState;
+	let dir = tempfile::tempdir().unwrap();
+	let path = dir.path().join("display");
+	let socket = ListeningSocket::bind_absolute(path.clone()).unwrap();
+	let mut display = Display::<Desktop>::new().unwrap();
+	let mut desktop = new_desktop(display.handle()).unwrap();
+	let output = |name, w, h, refresh| {
+		(
+			outputs::virtual_output(name),
+			smithay::output::Mode {
+				size: (w, h).into(),
+				refresh,
+			},
+		)
+	};
+	let left = output("Left", 800, 600, 60_000);
+	let middle = output("Middle", 1024, 768, 59_940);
+	let right = output("Right", 1280, 720, 120_000);
+	desktop.set_outputs(vec![left.clone(), middle.clone(), right.clone()]);
+	let _terminal = map_terminal(&socket, &path, &mut display, &mut desktop);
+	settle(&mut display, &mut desktop);
+	let window = desktop.windows[0].id;
+	let first = desktop.screens[0].id;
+	let second = desktop.screens[1].id;
+	let third = desktop.screens[2].id;
+	assert_eq!(desktop.windows[0].output, Some(first));
+	assert_eq!(
+		desktop.screens[2].output.current_location(),
+		(1824, 0).into()
+	);
+	assert_eq!(
+		desktop.screens[1].output.current_mode().unwrap().refresh,
+		59_940
+	);
+	let chord = |desktop: &mut Desktop, keys: &[u32]| {
+		for &key in keys {
+			desktop.key(Keycode::new(key), Pressed, 1);
+		}
+		for &key in keys.iter().rev() {
+			desktop.key(Keycode::new(key), Released, 2);
+		}
+	};
+	chord(&mut desktop, &[64, 50, 114]); // Alt+Shift+Right
+	assert_eq!(desktop.windows[0].output, Some(second));
+	assert!(desktop.hit((100., 100.).into()).is_none());
+	assert_eq!(desktop.hit((900., 100.).into()).unwrap().2, window);
+	assert!(desktop.scene(&desktop.screens[0]).next().is_none());
+	// Super drag across the second seam, keeping the offset inside the window.
+	desktop.key(Keycode::new(133), Pressed, 3);
+	desktop.pointer_motion((900., 100.).into(), 4);
+	desktop.button(0x110, ButtonState::Pressed, 5);
+	assert!(desktop.drag.is_some());
+	desktop.pointer_motion((2050., 180.).into(), 6);
+	desktop.button(0x110, ButtonState::Released, 7);
+	desktop.key(Keycode::new(133), Released, 8);
+	assert_eq!(desktop.windows[0].output, Some(third));
+	assert_eq!(desktop.windows[0].floating.loc, (126, 80).into());
+	let saved = desktop.windows[0].floating;
+	chord(&mut desktop, &[64, 76]); // maximize on the third display
+	settle(&mut display, &mut desktop);
+	assert_eq!(
+		desktop.windows[0].surface.current_state().size,
+		Some((1280, 720).into())
+	);
+	desktop.pointer_motion((3100., 760.).into(), 9);
+	assert_eq!(
+		desktop.seat.get_pointer().unwrap().current_location(),
+		(3100., 719.).into()
+	);
+	chord(&mut desktop, &[64, 75]);
+	desktop.set_outputs(vec![left.clone(), middle.clone()]);
+	assert_eq!(desktop.screens[1].id, second);
+	assert_eq!(desktop.windows[0].output, Some(first));
+	assert!(desktop.windows[0].minimized);
+	assert!(
+		desktop
+			.seat
+			.get_keyboard()
+			.unwrap()
+			.current_focus()
+			.is_none()
+	);
+	chord(&mut desktop, &[64, 74]);
+	settle(&mut display, &mut desktop);
+	assert_active(&desktop, window);
+	assert_eq!(
+		desktop.windows[0].surface.current_state().size,
+		Some((800, 600).into())
+	);
+	assert_eq!(desktop.windows[0].floating, saved);
+	desktop.set_outputs(vec![
+		left,
+		middle.clone(),
+		output("Right", 1280, 720, 120_000),
+	]);
+	let reconnected = desktop.screens[2].id;
+	assert_ne!(reconnected, third);
+	assert!(matches!(
+		desktop.manual(Action::MoveWindowToOutput {
+			window,
+			output: third
+		}),
+		Err(ActionError::StaleOutput)
+	));
+	let moved = desktop.manual(Action::MoveWindowToOutput {
+		window,
+		output: reconnected,
+	});
+	assert!(matches!(
+		moved,
+		Ok(Outcome::Moved { window: w, output: o }) if w == window && o == reconnected
+	));
+	settle(&mut display, &mut desktop);
+	assert_eq!(desktop.hit((3000., 400.).into()).unwrap().2, window);
+	// Removing a different output shifts the remaining origins without replacing them.
+	let right = desktop.screens[2].output.clone();
+	desktop.set_outputs(vec![middle, (right.clone(), right.current_mode().unwrap())]);
+	assert_eq!(desktop.windows[0].output, Some(reconnected));
+	assert_eq!(desktop.hit((1100., 400.).into()).unwrap().2, window);
+	desktop.set_outputs(vec![]);
+	assert_eq!(desktop.windows[0].output, None);
+	assert!(
+		desktop
+			.seat
+			.get_keyboard()
+			.unwrap()
+			.current_focus()
+			.is_none()
+	);
+	desktop.set_outputs(vec![output("Middle", 1024, 768, 59_940)]);
+	settle(&mut display, &mut desktop);
+	assert_ne!(desktop.screens[0].id, second);
+	assert_active(&desktop, window);
+	assert_eq!(
+		desktop.windows[0].surface.current_state().size,
+		Some((1024, 768).into())
+	);
 }

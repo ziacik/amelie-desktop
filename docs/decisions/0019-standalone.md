@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-25 · [#18](https://github.com/ziacik/amelie-desktop/issues/18) · Extends [ADR 0013](0013-nested.md)
 
+The single-output limitation is superseded by [ADR 0020](0020-outputs.md).
+
 ## Rationale
 
 The nested compositor can test window placement and focus. Only a separate login can exercise seat ownership, physical input and scanout. Testing that boundary before provider and visual work lets us keep the first session small and retain the existing fallback.

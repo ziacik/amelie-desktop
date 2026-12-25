@@ -6,7 +6,7 @@ A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven 
 
 [Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
 
-The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. The existing login session still uses Hyprland. The [single-monitor Smithay test](#test-smithay-on-one-monitor) has its own optional GDM entry.
+The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. The existing login session still uses Hyprland. Try [three virtual outputs](#try-three-virtual-outputs) in one window or install the separate [Smithay test entry](#test-smithay-on-one-monitor) in GDM.
 
 ## Try it in a window
 
@@ -52,12 +52,26 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 | Control | Expected result |
 | --- | --- |
 | Super + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
+| Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
 | Alt+F8 | Restore the topmost minimized window with its previous placement. |
 
 GNOME may intercept Super drags to manage the host window. The host can also reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+
+### Try three virtual outputs
+
+Run [the preview script](scripts/try-outputs.sh) from a Wayland session with `foot` installed. It builds the nested compositor and opens one terminal. No installation or logout is needed.
+
+```sh
+./scripts/try-outputs.sh
+```
+
+- Two thin lines separate the three outputs. Move the terminal to the rightmost output with Alt+Shift+Right or drag it across a line with Super and the left mouse button.
+- Press **F6** to disconnect the third output. The terminal should move to the leftmost output and accept typing. Press F6 again and move the window back to the right.
+- If the host passes through Alt+F9 and Alt+F8, minimize the terminal on the right, disconnect that output with F6 and restore the terminal on the left. Otherwise use the automated checks below.
+- Type `exit` **in the preview terminal** to close the test. The usual nested compositor still starts with one output. F6 is reserved only in `--virtual-outputs` mode.
 
 ### Try the panel and Focus
 
@@ -81,11 +95,11 @@ cargo build --locked
 ./scripts/test-compositor.sh
 ```
 
-The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The script also checks nested globals and terminal sizes. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
+The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
 ## Test Smithay on one monitor
 
-This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME or the existing Amélie Desktop available in GDM. Start with **one connected monitor** and keep it connected throughout the test.
+This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME or the existing Amélie Desktop available in GDM. Start with **one connected monitor**. For additional displays see [the hardware procedure](#test-three-physical-monitors).
 
 On Manjaro, use a current Rust toolchain, `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `mesa`, `libglvnd`, `libdrm`, `libinput`, `systemd-libs`, `seatd` (for libseat), `foot` and `wayland-utils`. Use the existing logind session. Run as your regular user.
 
@@ -95,12 +109,21 @@ On Manjaro, use a current Rust toolchain, `base-devel`, `pkgconf`, `wayland`, `l
    cargo test --locked -p amelie-compositor --features standalone standalone::tests -- --include-ignored --nocapture
    ```
 
-2. Run `./scripts/standalone-session.sh install`. It builds the release binary, then uses sudo to install it in `/usr/local/lib/amelie-standalone/` and register `/usr/share/wayland-sessions/amelie-standalone.desktop`. Save your work, log out and choose **Amélie – test na jednom monitore** from the GDM gear menu.
+2. Run `./scripts/standalone-session.sh install`. It builds the release binary, then uses sudo to install it in `/usr/local/lib/amelie-standalone/` and register `/usr/share/wayland-sessions/amelie-standalone.desktop`. Save your work, log out and choose **Amélie – test Smithay** from the GDM gear menu.
 3. Expect a dark desktop, a crosshair and a foot terminal. **Press a key within one minute**. The test exits if no client frame reaches the display within 15 seconds or no keyboard event arrives within 60 seconds. Use **Ctrl+Alt+Backspace** for emergency exit.
 4. Type `echo amelie` and run `wayland-info`. Record the current output name, pixel size and refresh. Run `foot &`, move the pointer across both windows and click each in turn. Check typing, Alt+Tab and Super + left drag. Close the second terminal and type `exit` in the first. Expect to return to GDM. Select the previous session and verify input and display recovery.
-5. For a monitor advertising a lower rate at the same resolution, repeat with `./scripts/standalone-session.sh install 60` (replace 60 with the supported whole Hz value). Check the actual rate, including fractional rates such as 59.94 Hz. An unavailable rate aborts startup. Reinstall without a rate to restore the preferred mode.
+5. For a monitor advertising a lower rate at the same resolution, repeat with `./scripts/standalone-session.sh install 60` (replace 60 with the supported whole Hz value). Check the actual rate, including fractional rates such as 59.94 Hz. Startup stops if no connected output can match the requested rate within 0.5 Hz at its preferred resolution. Reinstall without a rate to restore the preferred mode.
 
-From the fallback desktop, run `./scripts/standalone-session.sh uninstall` to remove only the test entry and binary. Do not use this build for three displays or unplug/reconnect testing yet.
+From the fallback desktop, run `./scripts/standalone-session.sh uninstall` to remove only the test entry and binary.
+
+## Test three physical monitors
+
+Use the [same test entry and fallback](#test-smithay-on-one-monitor). This trial supports outputs on the primary GPU, in connector order from left to right, top aligned at scale 1. It does not import GNOME profiles. The following checks still need real displays.
+
+1. Connect three monitors before login. Install without a refresh override, log in and press a key within the first minute. Check `wayland-info` for three outputs with distinct positions. Record their names, modes and refresh rates. Move the pointer across both boundaries.
+2. Run `foot &`. Use Alt+Shift+Right to move the new terminal to the last output. Check clicking, typing and maximizing with Alt+F10. Minimize it with Alt+F9 and unplug that monitor.
+3. Check that the other two displays still work. Press Alt+F8 and expect the window on the first display. Click and type in it. Reconnect the monitor, verify three outputs again and move the window back. Repeat the unplug with a visible window and expect it to move immediately.
+4. Close the extra terminal and type `exit` in the original one. Verify GDM and the fallback session. Repeat with a supported lower refresh as above. Each matching monitor should use that rate. Others should keep their preferred modes. Record any mismatch and reinstall without the override.
 
 ## Install alongside GNOME on Manjaro
 

@@ -39,6 +39,7 @@ pub struct Drag {
 
 enum Shortcut {
 	Cycle(bool),
+	Move(bool),
 	Minimize,
 	Restore,
 	Maximize,
@@ -48,26 +49,48 @@ impl Desktop {
 	pub fn preview(&self) -> Option<Rect> {
 		let edge = self.drag.as_ref()?.snap?;
 		let window = self.front_to_back().next()?;
-		let mut target = window.bounds_for(edge, self.area.size);
-		target.loc += self.area.loc;
+		let area = self.area(window);
+		let mut target = window.bounds_for(edge, area.size);
+		target.loc += area.loc;
 		Some(target)
 	}
 
-	fn drag_motion(&mut self, point: Position) {
-		let drag = self.drag.as_mut().unwrap();
-		let window = self.windows.iter_mut().find(|w| w.id == drag.id).unwrap();
-		let delta = point - drag.start;
+	fn drag_motion(&mut self, location: Point<f64, Logical>) {
+		let drag = self.drag.as_ref().unwrap();
+		let id = drag.id;
+		if drag.button == LEFT
+			&& let Some(screen) = self.screen_at(location)
+			&& self
+				.windows
+				.last()
+				.is_some_and(|w| w.output != Some(screen.id))
+		{
+			let _ = self.manual(Action::MoveWindowToOutput {
+				window: id,
+				output: screen.id,
+			});
+		}
+		let Some(window) = self.windows.last().filter(|w| w.id == id) else {
+			return;
+		};
+		let area = self.area(window);
+		let Some(drag) = self.drag.as_mut() else {
+			return;
+		};
+		let delta = location.to_i32_round() - drag.start;
 		let mut rect = drag.initial;
+		rect.loc -= area.loc;
 		if drag.button == LEFT {
 			rect.loc += delta;
-			drag.snap = Placement::edge(rect, delta, self.area.size);
+			drag.snap = Placement::edge(rect, delta, area.size);
 		} else {
-			rect.size.w = (rect.size.w + delta.x).min(self.area.size.w - rect.loc.x);
-			rect.size.h = (rect.size.h + delta.y).min(self.area.size.h - rect.loc.y);
+			rect.size.w = (rect.size.w + delta.x).min(area.size.w - rect.loc.x);
+			rect.size.h = (rect.size.h + delta.y).min(area.size.h - rect.loc.y);
 		}
+		let window = self.windows.last_mut().unwrap();
 		window.placement = Placement::Floating;
 		window.floating = rect;
-		window.floating = window.bounds(self.area.size);
+		window.floating = window.bounds(area.size);
 		self.layout();
 	}
 
@@ -95,10 +118,12 @@ impl Desktop {
 				&& let Some((_, _, id)) = self.hit(location)
 				&& let Some(w) = self.windows.last().filter(|w| w.id == id)
 			{
-				let start = location.to_i32_round() - self.area.loc;
-				let mut initial = w.bounds(self.area.size);
+				let start = location.to_i32_round();
+				let area = self.area(w);
+				let mut initial = w.bounds(area.size);
+				initial.loc += area.loc;
 				if button == LEFT && w.placement != Placement::Floating {
-					let size = w.bounds_for(Placement::Floating, self.area.size).size;
+					let size = w.bounds_for(Placement::Floating, area.size).size;
 					initial.loc.x = start.x - (start.x - initial.loc.x) * size.w / initial.size.w;
 					initial.loc.y = start.y - (start.y - initial.loc.y) * size.h / initial.size.h;
 					initial.size = size;
@@ -142,12 +167,14 @@ impl Desktop {
 		&self,
 		point: Point<f64, Logical>,
 	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
-		if self.visible_layers.iter().any(|(root, loc)| {
-			under_from_surface_tree(root, point, *loc, WindowSurfaceType::ALL).is_some()
+		let screen = self.screen_at(point)?;
+		if self.visible_layers.iter().any(|(id, root, loc)| {
+			*id == screen.id
+				&& under_from_surface_tree(root, point, *loc, WindowSurfaceType::ALL).is_some()
 		}) {
 			return None;
 		}
-		for window in self.front_to_back() {
+		for window in self.front_to_back().filter(|w| w.output == Some(screen.id)) {
 			let root = window.surface.wl_surface();
 			if let Some((surface, origin)) =
 				under_from_surface_tree(root, point, self.origin(window), WindowSurfaceType::ALL)
@@ -163,18 +190,26 @@ impl Desktop {
 			return;
 		}
 		let pointer = self.seat.get_pointer().unwrap();
-		self.motion(pointer.current_location(), self.clock.now().as_millis());
+		let location = pointer.current_location();
+		let time = self.clock.now().as_millis();
+		if self.screens.is_empty() {
+			self.motion(location, time);
+		} else {
+			self.pointer_motion(location, time);
+		}
 	}
 
 	pub(super) fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
 		let pointer = self.seat.get_pointer().unwrap();
 		let focus = if self.drag.is_some() {
-			self.drag_motion(location.to_i32_round() - self.area.loc);
+			self.drag_motion(location);
 			None
 		} else {
-			self.scene().find_map(|(root, loc)| {
-				under_from_surface_tree(root, location, loc, WindowSurfaceType::ALL)
-					.map(|(surface, origin)| (surface, origin.to_f64()))
+			self.screen_at(location).and_then(|screen| {
+				self.scene(screen).find_map(|(root, loc)| {
+					under_from_surface_tree(root, location, loc, WindowSurfaceType::ALL)
+						.map(|(surface, origin)| (surface, origin.to_f64()))
+				})
 			})
 		};
 		pointer.motion(
@@ -226,6 +261,8 @@ impl Desktop {
 				{
 					let action = match key.modified_sym() {
 						Keysym::Tab | Keysym::ISO_Left_Tab => Shortcut::Cycle(mods.shift),
+						Keysym::Left if mods.shift => Shortcut::Move(false),
+						Keysym::Right if mods.shift => Shortcut::Move(true),
 						Keysym::F8 => Shortcut::Restore,
 						Keysym::F9 => Shortcut::Minimize,
 						Keysym::F10 => Shortcut::Maximize,
@@ -247,6 +284,27 @@ impl Desktop {
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
 			Shortcut::Cycle(reverse) => self.switch(reverse),
+			Shortcut::Move(right) => {
+				let Some(window) = self.front_to_back().next() else {
+					return;
+				};
+				let Some(index) = self
+					.screens
+					.iter()
+					.position(|s| Some(s.id) == window.output)
+				else {
+					return;
+				};
+				if let Some(next) = index
+					.checked_add_signed(if right { 1 } else { -1 })
+					.and_then(|i| self.screens.get(i))
+				{
+					let _ = self.manual(Action::MoveWindowToOutput {
+						window: window.id,
+						output: next.id,
+					});
+				}
+			}
 			Shortcut::Restore => {
 				if let Some(window) = self
 					.windows
@@ -295,7 +353,10 @@ impl Desktop {
 			return;
 		}
 		location.x = location.x.clamp(0., f64::from(self.size.w - 1));
-		location.y = location.y.clamp(0., f64::from(self.size.h - 1));
+		let Some(screen) = self.screen_at((location.x, 0.).into()) else {
+			return;
+		};
+		location.y = location.y.clamp(0., f64::from(screen.rect.size.h - 1));
 		self.motion(location, time);
 	}
 
