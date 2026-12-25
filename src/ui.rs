@@ -284,6 +284,82 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			color: d.palette.accent.scale_alpha(0.36),
 		})
 	});
+	use crate::Proposal;
+	if !matches!(d.proposal, Proposal::Idle) {
+		let mut card = column![
+			field,
+			text("Skúšobný návrh · Len na tomto zariadení")
+				.size(16)
+				.color(color!(0xb2ccce))
+		]
+		.spacing(16)
+		.align_x(Center);
+		let mut controls = row![].spacing(8);
+		if !matches!(d.proposal, Proposal::Sending) {
+			controls = controls.push(
+				button("Zrušiť  Esc")
+					.on_press(Msg::Close)
+					.padding(12)
+					.style(action),
+			);
+		}
+		let (heading, label, confirm) = match &d.proposal {
+			Proposal::Choose(rows, i) => {
+				let step = |label: &'static str, n| {
+					button(label)
+						.padding(12)
+						.style(action)
+						.on_press(Msg::Step(n))
+				};
+				controls = controls.push(step("↑", -1)).push(step("↓", 1));
+				(
+					format!("Vyber okno ({} z {})", i + 1, rows.len()),
+					rows[*i].as_str(),
+					Some("Vybrať"),
+				)
+			}
+			Proposal::Review(label, _) => {
+				("Aktivovať okno?".into(), label.as_str(), Some("Aktivovať"))
+			}
+			Proposal::Loading => ("Hľadám okná…".into(), "", None),
+			Proposal::Sending => ("Aktivujem okno…".into(), "", None),
+			Proposal::Idle => unreachable!(),
+		};
+		if let Some(caption) = confirm {
+			controls = controls.push(
+				button(text(caption).font(SEMI))
+					.on_press(Msg::Run)
+					.padding(12)
+					.style(|theme, status| button::Style {
+						background: Some(
+							if status == button::Status::Hovered {
+								color!(0xb2ffed)
+							} else {
+								color!(0x75efd0)
+							}
+							.into(),
+						),
+						text_color: color!(0x10232a),
+						border: Border::default().rounded(13),
+						..action(theme, status)
+					}),
+			);
+		}
+		card = card
+			.push(text(heading).font(SEMI).size(19).color(color!(0xf5ffff)))
+			.push(text(label).size(18).color(color!(0xf5ffff)).center())
+			.push(controls);
+		return container(opaque(
+			container(card)
+				.padding(24)
+				.width(Fill)
+				.max_width(560)
+				.style(|_| fill(color!(0x10232a)).border(Border::default().rounded(24))),
+		))
+		.padding(16)
+		.center(Fill)
+		.into();
+	}
 	let name = d
 		.results
 		.get(d.selected)
@@ -317,6 +393,13 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			.padding(iced::Padding::default().top(141))
 	];
 	let mut body = column![stage, space().height(40), opaque(field)].align_x(Center);
+	if d.fixture {
+		body = body.push(opaque(
+			button("Skúšobný návrh · Ctrl+Enter")
+				.on_press(Msg::Ask)
+				.style(action),
+		));
+	}
 	if let Some(error) = &d.error {
 		body = body.push(text(error).color(ACCENT).size(15));
 	}

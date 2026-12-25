@@ -12,6 +12,8 @@ impl App {
 	pub fn sample(name: &str) -> Self {
 		Self {
 			name: name.into(),
+			key: fold(name),
+			terms: fold(name),
 			..Self::default()
 		}
 	}

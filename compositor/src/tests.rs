@@ -453,6 +453,110 @@ fn panel_and_focus() {
 	});
 	assert_active(&desktop, id);
 
+	// Two identical titles, plus a non-browser window. Keep the snapshot
+	// bound to the original surfaces across close and replacement.
+	let browser = || {
+		launch(
+			"foot",
+			&[
+				"-c",
+				"/dev/null",
+				"-a",
+				"firefox",
+				"-T",
+				"Inbox",
+				"sleep",
+				"60",
+			],
+		)
+	};
+	let first = browser();
+	wait(&mut desktop, &|d| d.windows.len() == 2);
+	let second = browser();
+	wait(&mut desktop, &|d| d.windows.len() == 3);
+	let selected = desktop.windows.last().unwrap().id;
+	use std::{
+		io::{Read, Write},
+		os::{fd::OwnedFd, unix::net::UnixStream},
+	};
+	let (mut channel, child) = UnixStream::pair().unwrap();
+	channel.set_nonblocking(true).unwrap();
+	let mut overlay = TestClient(
+		Command::new(shell)
+			.arg("fixture")
+			.env_remove("WAYLAND_SOCKET")
+			.env("XDG_RUNTIME_DIR", dir.path())
+			.env("WAYLAND_DISPLAY", "display")
+			.env("ICED_BACKEND", "tiny-skia")
+			.stdin(OwnedFd::from(child))
+			.spawn()
+			.unwrap(),
+	);
+	wait(&mut desktop, &|d| d.exclusive.is_some());
+	let mut preview = focus::Preview::new(overlay.0.id());
+	let rows = preview.request(&mut desktop, 0).unwrap();
+	assert_eq!(rows.lines().count(), 2);
+	assert_ne!(rows.lines().next(), rows.lines().nth(1));
+	drop(first);
+	wait(&mut desktop, &|d| d.windows.len() == 2);
+	let replacement = browser();
+	wait(&mut desktop, &|d| d.windows.len() == 3);
+	let before = desktop.windows.last().unwrap().id;
+	assert_eq!(
+		preview.request(&mut desktop, 2),
+		Err(ActionError::StaleWindow)
+	);
+	assert_eq!(desktop.windows.last().unwrap().id, before);
+	assert!(desktop.exclusive.is_some());
+	assert_eq!(preview.request(&mut desktop, 1), Err(ActionError::Denied));
+	// Type "aktivuj firefox", then request, select and confirm through Iced.
+	for code in [38, 45, 28, 31, 55, 30, 44, 65, 41, 31, 27, 26, 41, 32, 53] {
+		tap(&mut desktop, code);
+	}
+	desktop.key(Keycode::new(37), Pressed, 3);
+	tap(&mut desktop, 36);
+	desktop.key(Keycode::new(37), Released, 4);
+	let reader = &channel;
+	let received = |expected| {
+		move |_: &Desktop| {
+			let mut byte = [0];
+			match (&*reader).read(&mut byte) {
+				Ok(1) => {
+					assert_eq!(byte[0], expected);
+					true
+				}
+				Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
+				other => panic!("channel: {other:?}"),
+			}
+		}
+	};
+	wait(&mut desktop, &received(0));
+	let rows = preview.request(&mut desktop, 0).unwrap();
+	(&channel)
+		.write_all(format!("{rows}\n").as_bytes())
+		.unwrap();
+	let start = Instant::now();
+	wait(&mut desktop, &|_| {
+		start.elapsed() > Duration::from_millis(350)
+	});
+	tap(&mut desktop, 116);
+	tap(&mut desktop, 36);
+	tap(&mut desktop, 36);
+	wait(&mut desktop, &received(2));
+	let result = preview.request(&mut desktop, 2).unwrap();
+	channel.write_all(format!("{result}\n").as_bytes()).unwrap();
+	wait(&mut desktop, &|d| d.visible_layers.is_empty());
+	assert!(overlay.0.wait().unwrap().success());
+	assert_active(&desktop, selected);
+	assert_eq!(preview.request(&mut desktop, 2), Err(ActionError::Denied));
+	drop(overlay);
+	drop(replacement);
+	drop(second);
+	wait(&mut desktop, &|d| {
+		d.windows.len() == 1 && d.visible_layers.is_empty()
+	});
+	assert_active(&desktop, id);
+
 	// A panel reserves space only on its own output. Removing that output
 	// transfers the reservation and leaves the terminal focused.
 	desktop.configure_nested((2700, 540).into(), 3);

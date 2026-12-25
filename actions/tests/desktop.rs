@@ -20,6 +20,7 @@ impl Desktop {
 			.map(|title| Window {
 				id: ids.window(),
 				output: outputs[0],
+				app_id: None,
 				title: Some(title.into()),
 			})
 			.collect();

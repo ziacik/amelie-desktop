@@ -1,3 +1,4 @@
+mod focus;
 mod geometry;
 mod input;
 mod layers;
@@ -91,6 +92,7 @@ struct Desktop {
 	clock: Clock<Monotonic>,
 	redraw: bool,
 	quit: bool,
+	launch_fixture: bool,
 }
 
 #[derive(Default)]
@@ -271,9 +273,13 @@ fn main() -> Result<()> {
 			#[cfg(not(feature = "standalone"))]
 			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
 		}
-		[] => nested(false),
-		[arg] if arg == "--virtual-outputs" => nested(true),
-		_ => Err("Použitie: amelie-compositor [--standalone | --virtual-outputs]".into()),
+		[] => nested(false, false),
+		[arg] if arg == "--virtual-outputs" => nested(true, false),
+		[arg] if arg == "--focus-fixture" => nested(false, true),
+		_ => Err(
+			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture]"
+				.into(),
+		),
 	}
 }
 
@@ -289,7 +295,7 @@ impl State<WinitGraphicsBackend<GlesRenderer>> {
 	}
 }
 
-fn nested(virtual_outputs: bool) -> Result<()> {
+fn nested(virtual_outputs: bool, fixture: bool) -> Result<()> {
 	// Winit also supports X11. Require a host Wayland display before selecting a backend.
 	if env::var("WAYLAND_DISPLAY").unwrap_or_default().is_empty() {
 		return Err("Chýba WAYLAND_DISPLAY. Spustite Amélie v relácii Wayland.".into());
@@ -342,6 +348,13 @@ fn nested(virtual_outputs: bool) -> Result<()> {
 						state.toggle_virtual_output(); // F6
 					}
 				}
+				WinitEvent::Input(InputEvent::Keyboard { event })
+					if fixture && event.key_code() == Keycode::new(73) =>
+				{
+					if event.state() == KeyState::Pressed && desktop.exclusive.is_none() {
+						desktop.launch_fixture = true;
+					}
+				}
 				WinitEvent::Input(event) => desktop.input(event),
 			}
 		})?;
@@ -350,6 +363,11 @@ fn nested(virtual_outputs: bool) -> Result<()> {
 	println!("WAYLAND_DISPLAY={}", server.name);
 	loop {
 		server.dispatch()?;
+		if std::mem::take(&mut server.state.desktop.launch_fixture)
+			&& let Err(e) = server.launch_fixture()
+		{
+			eprintln!("Focus sa nepodarilo spustiť: {e}");
+		}
 		let State { desktop, backend } = &mut server.state;
 		if desktop.quit {
 			return Ok(());
@@ -415,5 +433,6 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		compositor: CompositorState::new::<Desktop>(&clients),
 		redraw: false,
 		quit: false,
+		launch_fixture: false,
 	})
 }
