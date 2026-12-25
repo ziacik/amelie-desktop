@@ -1,3 +1,5 @@
+mod proposal;
+use proposal::{Proposal, Reply};
 mod catalog;
 mod feedback;
 mod palette;
@@ -34,6 +36,8 @@ enum Mode {
 #[iced_layershell::to_layer_message]
 #[derive(Clone, Debug)]
 enum Msg {
+	Ask,
+	Planned(Option<Reply>),
 	Tick,
 	Sample,
 	Fade,
@@ -59,6 +63,9 @@ enum Msg {
 }
 
 struct Desktop {
+	fixture: bool,
+	waiting: bool,
+	proposal: Proposal,
 	palette: palette::Palette,
 	mode: Mode,
 	open: bool,
@@ -137,6 +144,9 @@ impl Desktop {
 		};
 		Self {
 			mode,
+			fixture: false,
+			waiting: false,
+			proposal: Proposal::Idle,
 			palette: palette::Palette::new(mode == Mode::Preview),
 			open: mode != Mode::Panel,
 			reveal: None,
@@ -183,6 +193,7 @@ impl Desktop {
 	}
 
 	fn search(&mut self, query: String) {
+		self.proposal = Proposal::Idle;
 		self.results = catalog::search(&self.apps, &query);
 		self.confirm = None;
 		self.query = query;
@@ -214,6 +225,58 @@ impl Desktop {
 			return Task::none();
 		}
 		match msg {
+			Msg::Planned(reply) => {
+				self.waiting = false;
+				let current = std::mem::take(&mut self.proposal);
+				match reply {
+					None => {
+						self.fixture = false;
+						if matches!(current, Proposal::Loading | Proposal::Sending) {
+							self.error = Some(
+								"Odpoveď neprišla. Vyhľadávanie aplikácií funguje ďalej.".into(),
+							);
+						}
+					}
+					Some(Reply::Activated) if matches!(current, Proposal::Sending) => {
+						return self.close();
+					}
+					Some(Reply::Error(message)) if !matches!(current, Proposal::Idle) => {
+						self.error = Some(message.into())
+					}
+					Some(Reply::Choices(mut rows)) if matches!(current, Proposal::Loading) => {
+						self.proposal = if rows.len() == 1 {
+							Proposal::Review(rows.remove(0), 1)
+						} else {
+							Proposal::Choose(rows, 0)
+						};
+					}
+					_ => {}
+				}
+			}
+			_ if matches!(self.proposal, Proposal::Sending) => {}
+			Msg::Close if !matches!(self.proposal, Proposal::Idle) => {
+				self.proposal = Proposal::Idle
+			}
+			Msg::Step(n) if let Proposal::Choose(rows, i) = &mut self.proposal => {
+				*i = (*i as isize + n).rem_euclid(rows.len() as isize) as usize
+			}
+			Msg::Run if let Proposal::Choose(rows, i) = &self.proposal => {
+				self.proposal = Proposal::Review(rows[*i].clone(), (*i + 1) as u8)
+			}
+			Msg::Run if let Proposal::Review(_, choice) = self.proposal => {
+				return self.request(choice);
+			}
+			Msg::Ask
+				if self.open
+					&& !self.waiting
+					&& self.mode != Mode::Windows
+					&& self.confirm.is_none()
+					&& matches!(self.proposal, Proposal::Idle) =>
+			{
+				return self.ask();
+			}
+			Msg::Run | Msg::Select(_) | Msg::Shortcut(_) | Msg::Session(_)
+				if !matches!(self.proposal, Proposal::Idle) => {}
 			Msg::CancelSession => self.confirm = None,
 			Msg::Session(action) if self.open => {
 				self.error = None;
@@ -364,6 +427,8 @@ impl Desktop {
 				Event::Window(iced::window::Event::Opened { .. }) => Some(Msg::Focus),
 				Event::Keyboard(keyboard::Event::KeyPressed {
 					key: Key::Named(key),
+					modifiers,
+					repeat,
 					..
 				}) => match key {
 					Named::Escape => Some(Msg::Close),
@@ -371,6 +436,8 @@ impl Desktop {
 					Named::ArrowRight => Some(Msg::Horizontal(1)),
 					Named::ArrowUp => Some(Msg::Step(-1)),
 					Named::ArrowDown => Some(Msg::Step(1)),
+					Named::Enter if repeat => None,
+					Named::Enter if modifiers.control() => Some(Msg::Ask),
 					Named::Enter => Some(Msg::Run),
 					Named::PageDown => Some(Msg::Page(1)),
 					Named::PageUp => Some(Msg::Page(-1)),
@@ -437,7 +504,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 			return Ok(());
 		}
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
-		"launcher" => Mode::Launcher,
+		"launcher" | "fixture" => Mode::Launcher,
 		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
@@ -489,8 +556,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 	} else {
 		None
 	};
+	let fixture = command == "fixture";
 	iced_layershell::application(
-		move || Desktop::boot(mode),
+		move || {
+			let (mut d, t) = Desktop::boot(mode);
+			d.fixture = fixture;
+			(d, t)
+		},
 		move || format!("amelie-{command}"),
 		Desktop::update,
 		ui::view,

@@ -20,3 +20,4 @@
 - [ADR 0018 — Give Focus temporary keyboard priority](0018-layers.md)
 - [ADR 0019 — Test Smithay in a separate single-monitor session](0019-standalone.md)
 - [ADR 0020 — Share output layout and hotplug handling across backends](0020-outputs.md)
+- [ADR 0021 — Exercise Focus through a private nested session](0021-focus-fixture.md)

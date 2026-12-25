@@ -86,6 +86,19 @@ The terminal should shrink by the 42 px panel height and still receive typing. C
 
 This runs the existing shell. Only connect trusted clients. The nested socket isolates display traffic, but session controls can affect the host. Avoid power and session actions during this check. The new visual system is scheduled for [#17](https://github.com/ziacik/amelie-desktop/issues/17).
 
+### Try the offline Focus proposal
+
+Build with `cargo build --locked` and run `target/debug/amelie-compositor --focus-fixture`. In another terminal substitute the printed display name below. These terminals stand in for two Firefox windows.
+
+```sh
+WAYLAND_DISPLAY=amelie-12345 foot -a firefox -T Inbox &
+WAYLAND_DISPLAY=amelie-12345 foot -a firefox -T Calendar &
+```
+
+Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. The [fixture](fixtures/activate.tsv) holds one sample input, a display name and matching Wayland application IDs. There is no model or network call. Ordinary typing still searches installed apps.
+
+Use ↑ or ↓ and Enter to choose a window. Check the target, then press Esc to cancel or Enter to activate. With one match the review appears immediately. To test a stale target, close the chosen terminal from outside the nested window and open another with the same title before confirming. The review should report that the selected window closed. A new Ctrl+Enter takes a fresh snapshot.
+
 ### Automated checks
 
 For an automated check, install `wayland-utils` and `foot` and run

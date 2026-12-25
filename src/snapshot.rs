@@ -5,6 +5,10 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 
 pub fn save(path: String) -> Result<(), Box<dyn std::error::Error>> {
 	let state = Desktop::new(Mode::Preview);
+	render(path, &state)
+}
+
+fn render(path: String, state: &Desktop) -> Result<(), Box<dyn std::error::Error>> {
 	let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
 		Font::DEFAULT,
 		16.into(),
@@ -13,7 +17,7 @@ pub fn save(path: String) -> Result<(), Box<dyn std::error::Error>> {
 	.ok_or("Missing software renderer")?;
 	let size = Size::new(1440u32, 900u32);
 	let mut ui = UserInterface::build(
-		ui::view(&state),
+		ui::view(state),
 		Size::new(1440., 900.),
 		Cache::default(),
 		&mut renderer,
@@ -45,6 +49,15 @@ mod tests {
 		advanced::{clipboard, widget::operation::focusable},
 		keyboard::{self, Key, key},
 	};
+
+	#[test]
+	#[ignore = "manual Focus render"]
+	fn render_proposal() {
+		let mut state = Desktop::new(Mode::Preview);
+		state.query = "Aktivuj Firefox".into();
+		state.proposal = crate::Proposal::Review("Firefox · okno 2 · Doručená pošta".into(), 2);
+		render("target/fixture.png".into(), &state).unwrap();
+	}
 
 	#[test]
 	fn launcher_accepts_text_and_distinguishes_inside_and_outside_clicks() {

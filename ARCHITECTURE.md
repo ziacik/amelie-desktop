@@ -20,13 +20,13 @@ The [standalone trial](docs/decisions/0019-standalone.md) uses libseat, libinput
 | Action dispatcher | Validate typed requests, authorize the caller, route to the owner and return observed results. |
 | Optional agent | Translate explicit intent into proposals through a local or hosted provider. Run outside the compositor. |
 
-The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. IPC transport, provider SDKs and the remaining crate boundaries are open.
+The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) uses a private channel per launcher. General IPC transport and provider SDKs remain open.
 
 ## First action contract
 
 | Operation | Inputs | Successful result |
 | --- | --- | --- |
-| ListWindows | Authorized scope | Session handles and permitted metadata |
+| ListWindows | Authorized scope | Session handles, app IDs and permitted titles |
 | ActivateWindow | Window handle | Confirmed active handle and stacking change where needed |
 | MoveWindowToOutput | Window and output handles | Confirmed destination |
 

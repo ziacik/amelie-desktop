@@ -56,10 +56,34 @@ impl Desktop {
 		dispatcher.manual(action, |action| self.execute(action))
 	}
 
-	fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
+	pub(super) fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
 		let window = match action {
 			Action::ActivateWindow { window } | Action::MoveWindowToOutput { window, .. } => window,
-			Action::ListWindows => return Err(ActionError::UnknownAction),
+			Action::ListWindows => {
+				let windows = self
+					.windows
+					.iter()
+					.rev()
+					.filter(|w| w.surface.alive())
+					.filter_map(|w| {
+						let output = w.output?;
+						with_states(w.surface.wl_surface(), |states| {
+							let attributes = states
+								.data_map
+								.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?
+								.lock()
+								.ok()?;
+							Some(amelie_actions::Window {
+								id: w.id,
+								output,
+								app_id: attributes.app_id.clone(),
+								title: attributes.title.clone(),
+							})
+						})
+					})
+					.collect();
+				return Ok(Outcome::Windows(windows));
+			}
 		};
 		let index = self
 			.windows

@@ -2,6 +2,7 @@
 
 mod dispatcher;
 pub use dispatcher::{Approval, Dispatcher, Grants};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WindowId(u128, u64);
 
@@ -66,6 +67,7 @@ impl Action {
 pub struct Window {
 	pub id: WindowId,
 	pub output: OutputId,
+	pub app_id: Option<String>,
 	/// Absent when unavailable or outside the caller's scope.
 	pub title: Option<String>,
 }
