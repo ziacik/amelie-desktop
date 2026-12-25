@@ -453,3 +453,24 @@ fn panel_and_focus() {
 	});
 	assert_active(&desktop, id);
 }
+
+#[test]
+fn actual_output_refresh_and_pointer_bounds() {
+	let display = Display::<Desktop>::new().unwrap();
+	let mut desktop = new_desktop(display.handle()).unwrap();
+	let pointer = desktop.seat.get_pointer().unwrap();
+	desktop.pointer_motion((40., 50.).into(), 1);
+	assert_eq!(pointer.current_location(), (0., 0.).into());
+	let mode = smithay::output::Mode {
+		size: (1920, 1080).into(),
+		refresh: 59_940,
+	};
+	desktop.set_output_mode(desktop.output.clone(), mode);
+	assert_eq!(desktop.output.current_mode(), Some(mode));
+	desktop.pointer_motion((0.25, 100.75).into(), 2);
+	assert_eq!(pointer.current_location(), (0.25, 100.75).into());
+	desktop.pointer_motion((-2., 2000.).into(), 3);
+	assert_eq!(pointer.current_location(), (0., 1079.).into());
+	desktop.pointer_motion((2000., -30.).into(), 4);
+	assert_eq!(pointer.current_location(), (1919., 0.).into());
+}

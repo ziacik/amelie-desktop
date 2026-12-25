@@ -2,6 +2,8 @@ mod geometry;
 mod input;
 mod layers;
 mod shell;
+#[cfg(feature = "standalone")]
+mod standalone;
 #[cfg(test)]
 mod tests;
 
@@ -21,7 +23,8 @@ use smithay::{
 				Kind,
 				surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
 			},
-			gles::GlesRenderer,
+			gles::{GlesRenderer, GlesTarget},
+			sync::SyncPoint,
 			utils::{draw_render_elements, on_commit_buffer_handler},
 		},
 		winit::{self, WinitEvent, WinitGraphicsBackend},
@@ -36,7 +39,7 @@ use smithay::{
 		},
 		winit::{dpi::LogicalSize, window::Window},
 	},
-	utils::{Clock, Logical, Monotonic, Rectangle, Size, Transform},
+	utils::{Clock, Logical, Monotonic, Physical, Rectangle, Size, Transform},
 	wayland::{
 		compositor::{CompositorClientState, CompositorHandler, CompositorState},
 		output::OutputManagerState,
@@ -47,6 +50,8 @@ use smithay::{
 		socket::ListeningSocketSource,
 	},
 };
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 struct Mapped {
 	id: WindowId,
@@ -116,15 +121,14 @@ impl CompositorHandler for Desktop {
 delegate_compositor!(Desktop);
 smithay::delegate_viewporter!(Desktop);
 
-fn draw(
+fn render(
 	desktop: &Desktop,
-	host: &mut WinitGraphicsBackend<GlesRenderer>,
-) -> Result<(), Box<dyn Error>> {
-	let size = host.window_size();
-	if size.is_empty() {
-		return Ok(());
-	}
-	let (renderer, mut buffer) = host.bind()?;
+	renderer: &mut GlesRenderer,
+	buffer: &mut GlesTarget<'_>,
+	size: Size<i32, Physical>,
+	transform: Transform,
+	cursor: Option<smithay::utils::Point<i32, Physical>>,
+) -> Result<SyncPoint> {
 	let mut elements = Vec::<WaylandSurfaceRenderElement<GlesRenderer>>::new();
 	for (root, position) in desktop.scene() {
 		let location = position.to_physical(1);
@@ -137,7 +141,7 @@ fn draw(
 			Kind::Unspecified,
 		));
 	}
-	let mut frame = renderer.render(&mut buffer, size, Transform::Flipped180)?;
+	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &elements, &[Rectangle::from_size(size)])?;
@@ -146,19 +150,99 @@ fn draw(
 		let accent = Color32F::new(0.459, 0.937, 0.816, 1.0);
 		frame.draw_solid(target, &[Rectangle::from_size(target.size)], accent * 0.28)?;
 	}
-	let _ = frame.finish()?;
-	drop(buffer);
-	host.submit(None)?;
+	if let Some(point) = cursor {
+		// A contrasting crosshair keeps the hotspot visible over light and dark clients.
+		for (radius, color) in [(2, Color32F::BLACK), (1, Color32F::new(1., 1., 1., 1.))] {
+			for (w, h) in [(10, radius), (radius, 10)] {
+				let bar = Rectangle::new(point - Size::from((w, h)), (2 * w + 1, 2 * h + 1).into());
+				frame.draw_solid(bar, &[Rectangle::from_size(bar.size)], color)?;
+			}
+		}
+	}
+	Ok(frame.finish()?)
+}
+
+fn send_frames(desktop: &Desktop) {
 	let time = desktop.clock.now();
 	for (root, _) in desktop.scene() {
 		send_frames_surface_tree(root, &desktop.output, time, None, |_, _| {
 			Some(desktop.output.clone())
 		});
 	}
-	Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+struct State<B> {
+	desktop: Desktop,
+	backend: B,
+}
+
+struct Server<B: 'static> {
+	state: State<B>,
+	events: EventLoop<'static, State<B>>,
+	clients: DisplayHandle,
+	name: String,
+}
+
+impl<B: 'static> Server<B> {
+	fn new(backend: B, signals: Signals) -> Result<Self> {
+		let mut display = Display::<Desktop>::new()?;
+		let mut clients = display.handle();
+		let desktop = new_desktop(clients.clone())?;
+		let events = EventLoop::<State<B>>::try_new()?;
+		let handle = events.handle();
+		handle.insert_source(signals, |signal, _, state| {
+			if signal.signal() != Signal::SIGCHLD {
+				state.desktop.quit = true;
+			}
+		})?;
+		let name = format!("amelie-{}", process::id());
+		let socket = ListeningSocketSource::with_name(&name)?;
+		handle.insert_source(socket, move |stream, _, _| {
+			if let Err(error) = clients.insert_client(stream, Arc::new(ClientState::default())) {
+				eprintln!("Pripojenie klienta zlyhalo: {error}");
+			}
+		})?;
+		let clients = display.handle();
+		let requests = Generic::new(
+			display.as_fd().try_clone_to_owned()?,
+			Interest::READ,
+			Mode::Level,
+		);
+		handle.insert_source(requests, move |_, _, state| {
+			display.dispatch_clients(&mut state.desktop)?;
+			Ok(PostAction::Continue)
+		})?;
+
+		Ok(Self {
+			state: State { desktop, backend },
+			events,
+			clients,
+			name,
+		})
+	}
+
+	fn dispatch(&mut self) -> Result<()> {
+		self.clients.flush_clients()?;
+		self.events.dispatch(None, &mut self.state)?;
+		Ok(())
+	}
+}
+
+fn main() -> Result<()> {
+	let args: Vec<_> = env::args_os().skip(1).collect();
+	match args.as_slice() {
+		[arg, ..] if arg == "--standalone" => {
+			#[cfg(feature = "standalone")]
+			return standalone::run(&args[1..]);
+			#[cfg(not(feature = "standalone"))]
+			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
+		}
+		[] => nested(),
+		_ => Err("Použitie: amelie-compositor [--standalone]".into()),
+	}
+}
+
+fn nested() -> Result<()> {
 	// Winit also supports X11. Require a host Wayland display before selecting a backend.
 	if env::var("WAYLAND_DISPLAY").unwrap_or_default().is_empty() {
 		return Err("Chýba WAYLAND_DISPLAY. Spustite Amélie v relácii Wayland.".into());
@@ -169,58 +253,61 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let attributes = Window::default_attributes()
 		.with_title("Amélie – vnorená plocha")
 		.with_inner_size(LogicalSize::new(960, 600));
-	let (mut host, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
-	let mut display = Display::<Desktop>::new()?;
-	let mut clients = display.handle();
-	let mut desktop = new_desktop(clients.clone())?;
+	let (host, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
+	let mut server = Server::new(host, signals)?;
+	let State { desktop, backend } = &mut server.state;
 	let output = desktop.output.clone();
-	output.create_global::<Desktop>(&clients);
-	desktop.configure_output(output.clone(), host.window_size());
-	let mut event_loop = EventLoop::<Desktop>::try_new()?;
-	let handle = event_loop.handle();
-	handle.insert_source(signals, |_, _, desktop| desktop.quit = true)?;
-	handle.insert_source(events, move |event, _, desktop| match event {
-		WinitEvent::CloseRequested => desktop.quit = true,
-		WinitEvent::Resized { size, .. } => desktop.configure_output(output.clone(), size),
-		WinitEvent::Redraw => desktop.redraw = true,
-		WinitEvent::Focus(focused) => desktop.host_focus(focused),
-		WinitEvent::Input(event) => desktop.input(event),
-	})?;
+	output.create_global::<Desktop>(&server.clients);
+	desktop.configure_output(output.clone(), backend.window_size());
+	server
+		.events
+		.handle()
+		.insert_source(events, move |event, _, state| {
+			let desktop = &mut state.desktop;
+			match event {
+				WinitEvent::CloseRequested => desktop.quit = true,
+				WinitEvent::Resized { size, .. } => desktop.configure_output(output.clone(), size),
+				WinitEvent::Redraw => desktop.redraw = true,
+				WinitEvent::Focus(focused) => desktop.host_focus(focused),
+				WinitEvent::Input(event) => desktop.input(event),
+			}
+		})?;
 
-	let name = format!("amelie-{}", process::id());
-	let socket = ListeningSocketSource::with_name(&name)?;
-	handle.insert_source(socket, move |stream, _, _| {
-		if let Err(error) = clients.insert_client(stream, Arc::new(ClientState::default())) {
-			eprintln!("Pripojenie klienta zlyhalo: {error}");
-		}
-	})?;
-	let mut flush = display.handle();
-	let requests = Generic::new(
-		display.as_fd().try_clone_to_owned()?,
-		Interest::READ,
-		Mode::Level,
-	);
-	handle.insert_source(requests, move |_, _, desktop| {
-		display.dispatch_clients(desktop)?;
-		Ok(PostAction::Continue)
-	})?;
-
-	draw(&desktop, &mut host)?;
-	println!("WAYLAND_DISPLAY={name}");
+	draw_nested(desktop, backend)?;
+	println!("WAYLAND_DISPLAY={}", server.name);
 	loop {
-		event_loop.dispatch(None, &mut desktop)?;
+		server.dispatch()?;
+		let State { desktop, backend } = &mut server.state;
 		if desktop.quit {
 			return Ok(());
 		}
 		if desktop.redraw {
-			draw(&desktop, &mut host)?;
-			desktop.redraw = false;
+			draw_nested(desktop, backend)?;
 		}
-		flush.flush_clients()?;
 	}
 }
 
-fn new_desktop(clients: DisplayHandle) -> Result<Desktop, Box<dyn Error>> {
+fn draw_nested(desktop: &mut Desktop, host: &mut WinitGraphicsBackend<GlesRenderer>) -> Result<()> {
+	let size = host.window_size();
+	if !size.is_empty() {
+		let (renderer, mut buffer) = host.bind()?;
+		let _ = render(
+			desktop,
+			renderer,
+			&mut buffer,
+			size,
+			Transform::Flipped180,
+			None,
+		)?;
+		drop(buffer);
+		host.submit(None)?;
+		send_frames(desktop);
+	}
+	desktop.redraw = false;
+	Ok(())
+}
+
+fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 	let mut seats = SeatState::new();
 	let mut seat = seats.new_wl_seat(&clients, "Amélie");
 	seat.add_keyboard(Default::default(), 400, 25)?;

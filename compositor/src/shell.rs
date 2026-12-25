@@ -41,6 +41,17 @@ impl Mapped {
 
 impl Desktop {
 	pub fn configure_output(&mut self, output: Output, size: Size<i32, Physical>) {
+		self.set_output_mode(
+			output,
+			Mode {
+				size,
+				refresh: 60_000,
+			},
+		);
+	}
+
+	pub fn set_output_mode(&mut self, output: Output, mode: Mode) {
+		let size = mode.size;
 		if size.is_empty() {
 			return;
 		}
@@ -55,10 +66,6 @@ impl Desktop {
 		if let Some(old) = self.output.current_mode() {
 			self.output.delete_mode(old);
 		}
-		let mode = Mode {
-			size,
-			refresh: 60_000,
-		};
 		self.output.set_preferred(mode);
 		self.output
 			.change_current_state(Some(mode), None, None, None);
