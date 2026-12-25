@@ -95,6 +95,11 @@ impl Desktop {
 	}
 
 	pub(super) fn button(&mut self, button: u32, state: ButtonState, time: u32) {
+		self.super_tap = None;
+		match state {
+			ButtonState::Pressed => self.pressed_buttons.push(button),
+			ButtonState::Released => self.pressed_buttons.retain(|b| *b != button),
+		}
 		let pointer = self.seat.get_pointer().unwrap();
 		if let Some(drag) = &self.drag {
 			if button == drag.button && state == ButtonState::Released {
@@ -155,6 +160,11 @@ impl Desktop {
 	pub fn host_focus(&mut self, focused: bool) {
 		self.focused = focused;
 		if !focused {
+			self.super_tap = None;
+			self.launch_focus = false;
+			for button in std::mem::take(&mut self.pressed_buttons) {
+				self.button(button, ButtonState::Released, self.clock.now().as_millis());
+			}
 			let keyboard = self.seat.get_keyboard().unwrap();
 			for key in keyboard.pressed_keys() {
 				self.key(key, KeyState::Released, self.clock.now().as_millis());
@@ -236,6 +246,26 @@ impl Desktop {
 
 	pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
 		let keyboard = self.seat.get_keyboard().unwrap();
+		// Observe the state before Smithay adds this key. Forward both halves
+		// so Super remains a normal modifier for clients and window drags.
+		let standalone = self.focus_mode == Some("smithay-focus");
+		let pending = self.super_tap.take();
+		let is_super = matches!(code.raw(), 133 | 134); // XKB Super_L / Super_R
+		if standalone
+			&& self.focused
+			&& self.exclusive.is_none()
+			&& self.focus_pid.is_none()
+			&& self.drag.is_none()
+			&& self.pressed_buttons.is_empty()
+		{
+			match state {
+				KeyState::Pressed if is_super && keyboard.pressed_keys().is_empty() => {
+					self.super_tap = Some(code);
+				}
+				KeyState::Released if pending == Some(code) => self.launch_focus = true,
+				_ => {}
+			}
+		}
 		let shortcut = keyboard.input(
 			self,
 			code,
@@ -253,7 +283,8 @@ impl Desktop {
 					}
 					return FilterResult::Intercept(None);
 				}
-				if desktop.focus_mode.is_some()
+				if !standalone
+					&& desktop.focus_mode.is_some()
 					&& code == Keycode::new(73)
 					&& state == KeyState::Pressed
 					&& !mods.ctrl
@@ -374,9 +405,17 @@ impl Desktop {
 		self.motion(location, time);
 	}
 
+	pub(super) fn axis(&mut self, frame: AxisFrame) {
+		self.super_tap = None;
+		let pointer = self.seat.get_pointer().unwrap();
+		pointer.axis(self, frame);
+		pointer.frame(self);
+	}
+
 	pub fn input<B: InputBackend>(&mut self, event: InputEvent<B>) {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
+			InputEvent::DeviceRemoved { .. } => self.super_tap = None,
 			InputEvent::Keyboard { event } => {
 				self.key(event.key_code(), event.state(), event.time_msec());
 			}
@@ -403,8 +442,7 @@ impl Desktop {
 						frame = frame.value(axis, amount);
 					}
 				}
-				pointer.axis(self, frame);
-				pointer.frame(self);
+				self.axis(frame);
 			}
 			_ => {}
 		}

@@ -12,7 +12,7 @@ use smithay::{
 		},
 		drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, GbmBufferedSurface},
 		egl::{EGLContext, EGLDisplay},
-		input::{ButtonState, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent},
+		input::{InputEvent, KeyState, KeyboardKeyEvent},
 		libinput::{LibinputInputBackend, LibinputSessionInterface},
 		renderer::{Bind, gles::GlesRenderer},
 		session::{Event, Session, libseat::LibSeatSession},
@@ -111,7 +111,6 @@ struct Hardware {
 	renderer: GlesRenderer,
 	drm: DrmDevice,
 	input: Libinput,
-	pressed: Vec<u32>,
 	hz: Option<u16>,
 	rescan: bool,
 	presented: Option<Frame>,
@@ -141,7 +140,6 @@ impl Hardware {
 			drm,
 			input,
 			hz,
-			pressed: Vec::new(),
 			rescan: false,
 			presented: None,
 			keyboard_used: false,
@@ -292,13 +290,6 @@ impl Hardware {
 			Event::PauseSession => {
 				self.input.suspend();
 				desktop.host_focus(false);
-				for button in self.pressed.drain(..) {
-					desktop.button(
-						button,
-						ButtonState::Released,
-						desktop.clock.now().as_millis(),
-					);
-				}
 				self.drm.pause();
 			}
 			Event::ActivateSession => {
@@ -337,14 +328,6 @@ impl Hardware {
 				{
 					desktop.quit = true;
 					return;
-				}
-			}
-			InputEvent::PointerButton { event } => {
-				let button = event.button_code();
-				if event.state() == ButtonState::Pressed {
-					self.pressed.push(button);
-				} else {
-					self.pressed.retain(|b| *b != button);
 				}
 			}
 			InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } => {
