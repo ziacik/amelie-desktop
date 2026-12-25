@@ -6,7 +6,19 @@
 
 M0 and M1 are complete. The owner approved the [Focus direction](docs/design/context/README.md), [visual system](DESIGN.md) and [desktop surfaces](docs/design/surfaces/README.md) in [#5](https://github.com/ziacik/amelie-desktop/issues/5). The [typed actions](actions/src/lib.rs) from [#6](https://github.com/ziacik/amelie-desktop/issues/6) have offline tests. The [dispatcher](actions/src/dispatcher.rs) enforces scoped grants and one-use approvals in [#7](https://github.com/ziacik/amelie-desktop/issues/7). The [nested Smithay compositor](README.md#run-the-nested-compositor) starts and stops in a host Wayland window in [#8](https://github.com/ziacik/amelie-desktop/issues/8). [Native terminals](README.md#run-the-nested-compositor) share the nested output and receive keyboard and pointer input in [#9](https://github.com/ziacik/amelie-desktop/issues/9). Clicks, Alt+Tab and typed activation share [one window stack](docs/decisions/0014-stacking.md) in [#10](https://github.com/ziacik/amelie-desktop/issues/10). [Floating geometry and edge snapping](docs/decisions/0015-geometry.md) in [#11](https://github.com/ziacik/amelie-desktop/issues/11) are complete for the nested compositor. Check physical output removal during [standalone testing](https://github.com/ziacik/amelie-desktop/issues/18). The [existing panel and Focus](docs/decisions/0018-layers.md) run on the nested output in [#12](https://github.com/ziacik/amelie-desktop/issues/12).
 
-The [standalone Smithay trial](README.md#test-smithay-on-one-monitor) in [#18](https://github.com/ziacik/amelie-desktop/issues/18) is awaiting hardware checks. [Three virtual outputs](README.md#try-three-virtual-outputs) can be tested now. The [offline Focus trial](README.md#try-the-offline-focus-proposal) in [#13](https://github.com/ziacik/amelie-desktop/issues/13) exercises the preview on live windows. The [opt-in Codex provider](README.md#try-codex-with-chatgpt) in [#14](https://github.com/ziacik/amelie-desktop/issues/14) shares this preview. Next is the [M3 gallery](https://github.com/ziacik/amelie-desktop/issues/15).
+The [standalone Smithay trial](README.md#test-smithay-on-one-monitor) in [#18](https://github.com/ziacik/amelie-desktop/issues/18) is awaiting hardware checks. [Three virtual outputs](README.md#try-three-virtual-outputs) can be tested now. The [offline Focus trial](README.md#try-the-offline-focus-proposal) in [#13](https://github.com/ziacik/amelie-desktop/issues/13) exercises the preview on live windows. The [opt-in Codex provider](README.md#try-codex-with-chatgpt) in [#14](https://github.com/ziacik/amelie-desktop/issues/14) shares this preview. Start with [Super in the installed session](https://github.com/ziacik/amelie-desktop/issues/19).
+
+## Proposed implementation order
+
+Prioritize daily use in Amélie – Smithay across milestone boundaries. Check each change in the installed session. Keep [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) open for physical checks and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
+
+1. **Input** · [Super opens Focus #19](https://github.com/ziacik/amelie-desktop/issues/19) → [Touchpad taps and natural scrolling #20](https://github.com/ziacik/amelie-desktop/issues/20) → [Native cursor #21](https://github.com/ziacik/amelie-desktop/issues/21)
+2. **Laptop essentials** · [Screen lock #22](https://github.com/ziacik/amelie-desktop/issues/22) → [Safe suspend and resume #23](https://github.com/ziacik/amelie-desktop/issues/23) → [Battery status #24](https://github.com/ziacik/amelie-desktop/issues/24)
+3. **Panel and Focus** · [Theme and gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) → [Accessible controls #16](https://github.com/ziacik/amelie-desktop/issues/16) → [D2 grid and panel #17](https://github.com/ziacik/amelie-desktop/issues/17) → [Alt+Tab preview #28](https://github.com/ziacik/amelie-desktop/issues/28) → [Local app and window search #29](https://github.com/ziacik/amelie-desktop/issues/29)
+4. **Desktop** · [Print Screen #25](https://github.com/ziacik/amelie-desktop/issues/25) → [Animated wallpapers #27](https://github.com/ziacik/amelie-desktop/issues/27) → [Show desktop with Super+D #26](https://github.com/ziacik/amelie-desktop/issues/26)
+5. **Codex** · [Typed app and window actions #30](https://github.com/ziacik/amelie-desktop/issues/30) → [General desktop proposals #31](https://github.com/ziacik/amelie-desktop/issues/31) → [Conversational answers #32](https://github.com/ziacik/amelie-desktop/issues/32) → [Multi-step requests #33](https://github.com/ziacik/amelie-desktop/issues/33)
+
+Confirm lock before enabling suspend. Preserve the battery indicator when migrating the panel. Chat can proceed independently after #14 and #17. Multi-step requests require #31.
 
 ## Milestones
 
@@ -20,7 +32,7 @@ The [standalone Smithay trial](README.md#test-smithay-on-one-monitor) in [#18](h
 | M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Measure latency, memory and battery. |
 | M6 · Workspace tools | Evaluate an edge shelf, opt-in project restore, contextual actions and editable automation rules. |
 
-## Initial work queue
+## Original milestone issues
 
 ### M0
 
@@ -48,7 +60,7 @@ The [standalone Smithay trial](README.md#test-smithay-on-one-monitor) in [#18](h
 
 - [#15 Build shared Iced theme tokens and a component gallery](https://github.com/ziacik/amelie-desktop/issues/15)
 - [#16 Implement keyboard-accessible controls](https://github.com/ziacik/amelie-desktop/issues/16)
-- [#17 Migrate panel and Focus to the shared controls](https://github.com/ziacik/amelie-desktop/issues/17)
+- [#17 Replace the carousel with the approved D2 Focus grid and migrate the panel](https://github.com/ziacik/amelie-desktop/issues/17)
 
 ### M4
 
