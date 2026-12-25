@@ -1,6 +1,7 @@
 mod geometry;
 mod input;
 mod layers;
+mod outputs;
 mod shell;
 #[cfg(feature = "standalone")]
 mod standalone;
@@ -9,19 +10,22 @@ mod tests;
 
 use std::{env, error::Error, os::fd::AsFd, process, sync::Arc};
 
-use amelie_actions::{Dispatcher, SessionIds, WindowId};
+use amelie_actions::{Dispatcher, OutputId, SessionIds, WindowId};
 use calloop::{
 	EventLoop, Interest, Mode, PostAction,
 	generic::Generic,
 	signals::{Signal, Signals},
 };
+use outputs::Screen;
 use smithay::{
 	backend::{
+		input::{InputEvent, KeyState, KeyboardKeyEvent},
 		renderer::{
 			Color32F, Frame, Renderer,
 			element::{
 				Kind,
 				surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+				utils::CropRenderElement,
 			},
 			gles::{GlesRenderer, GlesTarget},
 			sync::SyncPoint,
@@ -32,7 +36,6 @@ use smithay::{
 	delegate_compositor,
 	desktop::utils::send_frames_surface_tree,
 	input::{Seat, SeatState, keyboard::Keycode},
-	output::{Output, PhysicalProperties, Subpixel},
 	reexports::{
 		wayland_server::{
 			Client, Display, DisplayHandle, backend::ClientData, protocol::wl_surface::WlSurface,
@@ -55,6 +58,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 struct Mapped {
 	id: WindowId,
+	output: Option<OutputId>,
 	surface: ToplevelSurface,
 	slot: usize,
 	floating: geometry::Rect,
@@ -69,12 +73,13 @@ struct Desktop {
 	devices: DataDeviceState,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
-	output: Output,
+	clients: DisplayHandle,
+	screens: Vec<Screen>,
 	size: Size<i32, Logical>,
 	layers: WlrLayerShellState,
-	visible_layers: Vec<(WlSurface, geometry::Position)>,
+	layer_targets: std::collections::HashMap<WlSurface, OutputId>,
+	visible_layers: Vec<(OutputId, WlSurface, geometry::Position)>,
 	exclusive: Option<WlSurface>,
-	area: geometry::Rect,
 	// Back to front, with geometry relative to the work area.
 	windows: Vec<Mapped>,
 	ids: SessionIds,
@@ -109,6 +114,7 @@ impl CompositorHandler for Desktop {
 
 	fn destroyed(&mut self, surface: &WlSurface) {
 		self.remove_layer(surface);
+		self.layer_targets.remove(surface);
 	}
 	fn commit(&mut self, surface: &WlSurface) {
 		on_commit_buffer_handler::<Self>(surface);
@@ -125,30 +131,58 @@ fn render(
 	desktop: &Desktop,
 	renderer: &mut GlesRenderer,
 	buffer: &mut GlesTarget<'_>,
-	size: Size<i32, Physical>,
+	viewport: geometry::Rect,
 	transform: Transform,
 	cursor: Option<smithay::utils::Point<i32, Physical>>,
 ) -> Result<SyncPoint> {
-	let mut elements = Vec::<WaylandSurfaceRenderElement<GlesRenderer>>::new();
-	for (root, position) in desktop.scene() {
-		let location = position.to_physical(1);
-		elements.extend(render_elements_from_surface_tree(
-			renderer,
-			root,
-			location,
-			1.0,
-			1.0,
-			Kind::Unspecified,
-		));
+	let size = viewport.size.to_physical(1);
+	let mut elements = Vec::new();
+	for screen in &desktop.screens {
+		if !screen.rect.overlaps(viewport) {
+			continue;
+		}
+		let crop = Rectangle::new(
+			(screen.rect.loc - viewport.loc).to_physical(1),
+			screen.rect.size.to_physical(1),
+		);
+		for (root, position) in desktop.scene(screen) {
+			let location = (position - viewport.loc).to_physical(1);
+			let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+				render_elements_from_surface_tree(
+					renderer,
+					root,
+					location,
+					1.0,
+					1.0,
+					Kind::Unspecified,
+				);
+			elements.extend(
+				tree.into_iter()
+					.filter_map(|element| CropRenderElement::from_element(element, 1.0, crop)),
+			);
+		}
 	}
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &elements, &[Rectangle::from_size(size)])?;
-	if let Some(bounds) = desktop.preview() {
+	if let Some(mut bounds) = desktop.preview().and_then(|b| b.intersection(viewport)) {
+		bounds.loc -= viewport.loc;
 		let target = bounds.to_physical(1);
 		let accent = Color32F::new(0.459, 0.937, 0.816, 1.0);
 		frame.draw_solid(target, &[Rectangle::from_size(target.size)], accent * 0.28)?;
+	}
+	// Delimit the virtual monitors only when they share one host window.
+	for screen in desktop.screens.iter().skip(1) {
+		let x = screen.rect.loc.x - viewport.loc.x;
+		if x > 0 && x < size.w {
+			let line = Rectangle::new((x, 0).into(), (1, size.h).into());
+			frame.draw_solid(
+				line,
+				&[Rectangle::from_size(line.size)],
+				Color32F::new(53. / 255., 73. / 255., 80. / 255., 1.),
+			)?;
+		}
 	}
 	if let Some(point) = cursor {
 		// A contrasting crosshair keeps the hotspot visible over light and dark clients.
@@ -162,11 +196,11 @@ fn render(
 	Ok(frame.finish()?)
 }
 
-fn send_frames(desktop: &Desktop) {
+fn send_frames(desktop: &Desktop, screen: &Screen) {
 	let time = desktop.clock.now();
-	for (root, _) in desktop.scene() {
-		send_frames_surface_tree(root, &desktop.output, time, None, |_, _| {
-			Some(desktop.output.clone())
+	for (root, _) in desktop.scene(screen) {
+		send_frames_surface_tree(root, &screen.output, time, None, |_, _| {
+			Some(screen.output.clone())
 		});
 	}
 }
@@ -237,12 +271,25 @@ fn main() -> Result<()> {
 			#[cfg(not(feature = "standalone"))]
 			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
 		}
-		[] => nested(),
-		_ => Err("Použitie: amelie-compositor [--standalone]".into()),
+		[] => nested(false),
+		[arg] if arg == "--virtual-outputs" => nested(true),
+		_ => Err("Použitie: amelie-compositor [--standalone | --virtual-outputs]".into()),
 	}
 }
 
-fn nested() -> Result<()> {
+impl State<WinitGraphicsBackend<GlesRenderer>> {
+	fn toggle_virtual_output(&mut self) {
+		let count = if self.desktop.screens.len() == 3 {
+			2
+		} else {
+			3
+		};
+		self.desktop
+			.configure_nested(self.backend.window_size(), count);
+	}
+}
+
+fn nested(virtual_outputs: bool) -> Result<()> {
 	// Winit also supports X11. Require a host Wayland display before selecting a backend.
 	if env::var("WAYLAND_DISPLAY").unwrap_or_default().is_empty() {
 		return Err("Chýba WAYLAND_DISPLAY. Spustite Amélie v relácii Wayland.".into());
@@ -250,15 +297,32 @@ fn nested() -> Result<()> {
 
 	// Block signals before EGL starts worker threads so shutdown drops the listening socket.
 	let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM])?;
+	let toggle = virtual_outputs
+		.then(|| Signals::new(&[Signal::SIGUSR1]))
+		.transpose()?;
 	let attributes = Window::default_attributes()
-		.with_title("Amélie – vnorená plocha")
-		.with_inner_size(LogicalSize::new(960, 600));
+		.with_title(if virtual_outputs {
+			"Amélie – F6 pripojí alebo odpojí tretí monitor"
+		} else {
+			"Amélie – vnorená plocha"
+		})
+		.with_inner_size(LogicalSize::new(
+			if virtual_outputs { 1500 } else { 960 },
+			600,
+		));
 	let (host, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 	let mut server = Server::new(host, signals)?;
 	let State { desktop, backend } = &mut server.state;
-	let output = desktop.output.clone();
-	output.create_global::<Desktop>(&server.clients);
-	desktop.configure_output(output.clone(), backend.window_size());
+	let count = if virtual_outputs { 3 } else { 1 };
+	desktop.configure_nested(backend.window_size(), count);
+	if let Some(toggle) = toggle {
+		server
+			.events
+			.handle()
+			.insert_source(toggle, |_, _, state| {
+				state.toggle_virtual_output();
+			})?;
+	}
 	server
 		.events
 		.handle()
@@ -266,9 +330,18 @@ fn nested() -> Result<()> {
 			let desktop = &mut state.desktop;
 			match event {
 				WinitEvent::CloseRequested => desktop.quit = true,
-				WinitEvent::Resized { size, .. } => desktop.configure_output(output.clone(), size),
+				WinitEvent::Resized { size, .. } => {
+					desktop.configure_nested(size, desktop.screens.len().max(1))
+				}
 				WinitEvent::Redraw => desktop.redraw = true,
 				WinitEvent::Focus(focused) => desktop.host_focus(focused),
+				WinitEvent::Input(InputEvent::Keyboard { event })
+					if virtual_outputs && event.key_code() == Keycode::new(72) =>
+				{
+					if event.state() == KeyState::Pressed {
+						state.toggle_virtual_output(); // F6
+					}
+				}
 				WinitEvent::Input(event) => desktop.input(event),
 			}
 		})?;
@@ -295,13 +368,15 @@ fn draw_nested(desktop: &mut Desktop, host: &mut WinitGraphicsBackend<GlesRender
 			desktop,
 			renderer,
 			&mut buffer,
-			size,
+			Rectangle::from_size(size.to_logical(1)),
 			Transform::Flipped180,
 			None,
 		)?;
 		drop(buffer);
 		host.submit(None)?;
-		send_frames(desktop);
+		for screen in &desktop.screens {
+			send_frames(desktop, screen);
+		}
 	}
 	desktop.redraw = false;
 	Ok(())
@@ -312,15 +387,6 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 	let mut seat = seats.new_wl_seat(&clients, "Amélie");
 	seat.add_keyboard(Default::default(), 400, 25)?;
 	seat.add_pointer();
-	let output = Output::new(
-		"Amélie".into(),
-		PhysicalProperties {
-			size: (0, 0).into(),
-			subpixel: Subpixel::Unknown,
-			make: "Amélie".into(),
-			model: "Wayland".into(),
-		},
-	);
 	let mut session = [0; 16];
 	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
 	smithay::wayland::viewporter::ViewporterState::new::<Desktop>(&clients);
@@ -329,13 +395,14 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		layers: WlrLayerShellState::new::<Desktop>(&clients),
 		visible_layers: vec![],
 		exclusive: None,
-		area: Default::default(),
+		layer_targets: Default::default(),
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),
 		seats,
 		seat,
-		output,
+		clients: clients.clone(),
+		screens: Vec::new(),
 		size: Size::default(),
 		windows: Vec::new(),
 		ids: SessionIds::new(u128::from_ne_bytes(session)),

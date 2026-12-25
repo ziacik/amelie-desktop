@@ -117,3 +117,36 @@ pid=
 [[ $(stat -Lc '%d:%i' "$host") == "$identity" ]]
 timeout 10 wayland-info >/dev/null
 echo "Nested display closed and host display still responding."
+
+# Probe the actual wl_output globals in a second, isolated host window.
+target/debug/amelie-compositor --virtual-outputs >"$tmp/virtual" &
+pid=$!
+nested=amelie-$pid
+wait_for_outputs() {
+	local expected=$1
+	for i in {1..150}; do
+		kill -0 "$pid"
+		if grep -Fxq "WAYLAND_DISPLAY=$nested" "$tmp/virtual"; then
+			WAYLAND_DISPLAY="$nested" timeout 10 wayland-info >"$tmp/globals"
+			if [[ $(grep -c "interface: 'wl_output'" "$tmp/globals") == "$expected" ]]; then
+				echo "Virtual outputs: $expected"
+				return
+			fi
+		fi
+		sleep .1
+	done
+	echo "Expected $expected virtual outputs" >&2
+	return 1
+}
+wait_for_outputs 3
+kill -USR1 "$pid"
+wait_for_outputs 2
+kill -USR1 "$pid"
+wait_for_outputs 3
+kill -TERM "$pid"
+timeout 10 tail --pid="$pid" -s .1 -f /dev/null
+wait "$pid"
+pid=
+[[ ! -e $XDG_RUNTIME_DIR/$nested && ! -e $XDG_RUNTIME_DIR/$nested.lock ]]
+[[ $(stat -Lc '%d:%i' "$host") == "$identity" ]]
+timeout 10 wayland-info >/dev/null

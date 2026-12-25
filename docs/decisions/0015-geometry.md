@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-24 · [#11](https://github.com/ziacik/amelie-desktop/issues/11) · [Window stack](0014-stacking.md)
 
+The single-output limitation is superseded by [ADR 0020](0020-outputs.md).
+
 ## Rationale
 
 Borderless clients need controls that work anywhere inside a window. A snap, a temporary output change or a focus switch should preserve the user's last floating rectangle.

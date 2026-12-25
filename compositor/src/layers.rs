@@ -1,9 +1,8 @@
-use super::{Desktop, geometry::Position};
+use super::{Desktop, Screen, geometry::Position};
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_layer_shell,
 	desktop::{LayerSurface, layer_map_for_output},
-	output::Output,
 	reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 	wayland::shell::wlr_layer::{
 		KeyboardInteractivity, Layer, LayerSurface as Surface, WlrLayerShellHandler,
@@ -19,38 +18,64 @@ impl WlrLayerShellHandler for Desktop {
 	fn new_layer_surface(
 		&mut self,
 		surface: Surface,
-		_: Option<WlOutput>,
+		output: Option<WlOutput>,
 		layer: Layer,
 		_: String,
 	) {
-		// The nested desktop has one active output and hosts the two shell layers.
-		if !matches!(layer, Layer::Top | Layer::Overlay) {
+		let screen = match output {
+			Some(resource) => self.screens.iter().find(|s| s.output.owns(&resource)),
+			None => self.pointer_screen(),
+		};
+		if matches!(layer, Layer::Top | Layer::Overlay)
+			&& let Some(screen) = screen
+		{
+			self.layer_targets
+				.insert(surface.wl_surface().clone(), screen.id);
+		} else {
 			surface.send_close();
 		}
 	}
 
 	fn layer_destroyed(&mut self, surface: Surface) {
 		self.remove_layer(surface.wl_surface());
+		self.layer_targets.remove(surface.wl_surface());
 	}
 }
 delegate_layer_shell!(Desktop);
 
 impl Desktop {
-	pub fn move_layers(&self, output: &Output) {
-		let mut old = layer_map_for_output(&self.output);
+	pub fn detach_layers(&mut self, screen: &Screen) {
+		let mut old = layer_map_for_output(&screen.output);
 		let layers: Vec<_> = old.layers().cloned().collect();
 		for layer in &layers {
 			old.unmap_layer(layer);
 		}
 		drop(old);
-		let mut target = layer_map_for_output(output);
-		for layer in layers {
-			target.map_layer(&layer).expect("detached from old output");
+		if let Some(first) = self.screens.first() {
+			for target in self.layer_targets.values_mut() {
+				if *target == screen.id {
+					*target = first.id;
+				}
+			}
+			let mut map = layer_map_for_output(&first.output);
+			for layer in layers {
+				map.map_layer(&layer).expect("detached from old output");
+			}
+		} else {
+			for surface in self.layers.layer_surfaces() {
+				if self.layer_targets.get(surface.wl_surface()) == Some(&screen.id) {
+					surface.send_close();
+				}
+			}
+			self.layer_targets.retain(|_, id| *id != screen.id);
 		}
 	}
 
 	pub fn remove_layer(&mut self, root: &WlSurface) {
-		let mut map = layer_map_for_output(&self.output);
+		let Some(screen) = self.layer_targets.get(root).and_then(|id| self.screen(*id)) else {
+			return;
+		};
+		let mut map = layer_map_for_output(&screen.output);
 		let layer = map.layers().find(|l| l.wl_surface() == root).cloned();
 		if let Some(layer) = layer {
 			map.unmap_layer(&layer);
@@ -67,7 +92,10 @@ impl Desktop {
 		else {
 			return;
 		};
-		let existing = layer_map_for_output(&self.output)
+		let Some(screen) = self.layer_targets.get(root).and_then(|id| self.screen(*id)) else {
+			return;
+		};
+		let existing = layer_map_for_output(&screen.output)
 			.layers()
 			.find(|l| l.wl_surface() == root)
 			.cloned();
@@ -88,7 +116,7 @@ impl Desktop {
 			}
 			// Only configure on the initial empty commit. Wait for a buffer
 			// before reserving space or giving the shell keyboard focus.
-			let mut size = self.size;
+			let mut size = screen.rect.size;
 			if request.size.h > 0 {
 				size.h = size.h.min(request.size.h);
 			}
@@ -97,7 +125,7 @@ impl Desktop {
 			return;
 		}
 		if existing.is_none() {
-			layer_map_for_output(&self.output)
+			layer_map_for_output(&screen.output)
 				.map_layer(&layer)
 				.expect("fresh layer");
 		}
@@ -105,43 +133,50 @@ impl Desktop {
 	}
 
 	pub fn arrange_layers(&mut self) {
-		let mut map = layer_map_for_output(&self.output);
-		map.arrange();
-		let mut area = map.non_exclusive_zone();
-		area.size.w = area.size.w.max(1);
-		area.size.h = area.size.h.max(1);
+		let mut changed = false;
 		let mut layers = Vec::new();
 		let mut focus = None;
-		for kind in [Layer::Overlay, Layer::Top] {
-			for layer in map.layers_on(kind).rev() {
-				if focus.is_none()
-					&& layer.cached_state().keyboard_interactivity
-						== KeyboardInteractivity::Exclusive
-				{
-					focus = Some(layer.wl_surface().clone());
+		for screen in &mut self.screens {
+			let mut map = layer_map_for_output(&screen.output);
+			map.arrange();
+			let mut area = map.non_exclusive_zone();
+			area.loc += screen.rect.loc;
+			area.size.w = area.size.w.max(1);
+			area.size.h = area.size.h.max(1);
+			changed |= screen.area != area;
+			screen.area = area;
+			for kind in [Layer::Overlay, Layer::Top] {
+				for layer in map.layers_on(kind).rev() {
+					if focus.is_none()
+						&& layer.cached_state().keyboard_interactivity
+							== KeyboardInteractivity::Exclusive
+					{
+						focus = Some(layer.wl_surface().clone());
+					}
+					let loc = map.layer_geometry(layer).unwrap().loc - layer.bbox().loc;
+					layers.push((screen.id, layer.wl_surface().clone(), screen.rect.loc + loc));
 				}
-				let loc = map.layer_geometry(layer).unwrap().loc - layer.bbox().loc;
-				layers.push((layer.wl_surface().clone(), loc));
 			}
 		}
-		drop(map);
-		if area == self.area && focus == self.exclusive && layers == self.visible_layers {
+		if !changed && focus == self.exclusive && layers == self.visible_layers {
 			return;
 		}
 		self.drag = None;
 		self.cycle.clear();
-		self.area = area;
 		self.exclusive = focus;
 		self.visible_layers = layers;
 		self.layout();
 	}
 
-	pub fn scene(&self) -> impl Iterator<Item = (&WlSurface, Position)> {
+	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
+		let id = screen.id;
 		self.visible_layers
 			.iter()
-			.map(|(root, loc)| (root, *loc))
+			.filter(move |(output, _, _)| *output == id)
+			.map(|(_, root, loc)| (root, *loc))
 			.chain(
 				self.front_to_back()
+					.filter(move |w| w.output == Some(id))
 					.map(|w| (w.surface.wl_surface(), self.origin(w))),
 			)
 	}

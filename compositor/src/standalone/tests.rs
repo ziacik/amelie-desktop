@@ -1,3 +1,4 @@
+use super::monitors::{controllers, select_mode};
 use super::*;
 
 #[test]
@@ -22,7 +23,7 @@ fn picks_advertised_timings_at_the_preferred_resolution() {
 }
 
 #[test]
-#[ignore = "requires read access to a single-monitor DRM device on seat0"]
+#[ignore = "requires read access to a DRM device with a connected monitor on seat0"]
 fn cached_monitor_modes() -> Result<()> {
 	use std::{
 		fs::File,
@@ -39,13 +40,21 @@ fn cached_monitor_modes() -> Result<()> {
 
 	// Never request DRM master, change the mode or force a connector probe.
 	let card = Card(File::open(primary_gpu("seat0")?.ok_or("no GPU")?)?);
-	let monitor = Monitor::detect(&card, None, false)?;
-	let preferred = Mode::from(monitor.mode);
-	println!("{} preferred: {preferred:?}", monitor.connector);
-	for mode in monitor.connector.modes().iter().copied().map(Mode::from) {
-		if mode.size == preferred.size && mode.refresh < preferred.refresh {
+	let monitors = Monitor::detect(&card, None, false, &[])?;
+	assert!(!monitors.is_empty(), "no active connector");
+	for monitor in monitors {
+		let preferred = Mode::from(monitor.mode);
+		println!("{} preferred: {preferred:?}", monitor.connector);
+		for mode in monitor.connector.modes().iter().copied().map(Mode::from) {
+			if mode.size != preferred.size || mode.refresh + 500 >= preferred.refresh {
+				continue;
+			}
 			let hz = ((mode.refresh + 500) / 1000) as u16;
-			let selected = Mode::from(Monitor::detect(&card, Some(hz), false)?.mode);
+			let matched = Monitor::detect(&card, Some(hz), false, &[])?
+				.into_iter()
+				.find(|m| m.connector.handle() == monitor.connector.handle())
+				.ok_or("connector disappeared")?;
+			let selected = Mode::from(matched.mode);
 			assert_eq!(selected.size, preferred.size);
 			assert!(selected.refresh.abs_diff(i32::from(hz) * 1000) <= 500);
 			println!("{hz} Hz: {selected:?}");
@@ -80,12 +89,13 @@ fn offscreen_frame() -> Result<()> {
 		.export()?;
 	let mut target = renderer.bind(&mut buffer)?;
 	let display = Display::<Desktop>::new()?;
-	let desktop = crate::new_desktop(display.handle())?;
+	let mut desktop = crate::new_desktop(display.handle())?;
+	desktop.configure_nested((64, 64).into(), 3);
 	render(
 		&desktop,
 		&mut renderer,
 		&mut target,
-		(64, 64).into(),
+		Rectangle::from_size((64, 64).into()),
 		Transform::Normal,
 		Some((18, 20).into()),
 	)?
@@ -98,7 +108,31 @@ fn offscreen_frame() -> Result<()> {
 	let pixels = renderer.map_texture(&image)?;
 	let pixel = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..][..4];
 	assert_eq!(pixel(0, 0), &[16, 35, 42, 255]);
+	for x in [21, 42] {
+		assert_eq!(pixel(x, 0), &[53, 73, 80, 255]);
+		assert_eq!(pixel(x + 1, 0), pixel(0, 0));
+	}
 	assert_eq!(pixel(18, 20), &[255; 4]);
 	assert_eq!(pixel(20, 22), &[0, 0, 0, 255]);
 	Ok(())
+}
+
+#[test]
+fn controllers_preserve_independent_scanout() {
+	assert_eq!(
+		controllers(&[vec![1, 2], vec![2, 3], vec![1]], vec![None; 3]),
+		[Some(2), Some(3), Some(1)]
+	);
+	assert_eq!(
+		controllers(&[vec![1], vec![1], vec![2], vec![]], vec![None; 4]),
+		[Some(1), None, Some(2), None]
+	);
+	assert_eq!(
+		controllers(&[vec![1, 2], vec![1, 2]], vec![None, Some(1)]),
+		[Some(2), Some(1)]
+	);
+	assert_eq!(
+		controllers(&[vec![1], vec![1]], vec![None, Some(1)]),
+		[None, Some(1)]
+	);
 }

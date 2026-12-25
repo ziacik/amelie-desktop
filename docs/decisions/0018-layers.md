@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-25 · [#12](https://github.com/ziacik/amelie-desktop/issues/12) · Supersedes the keyboard rule in [ADR 0014](0014-stacking.md) while an exclusive layer is mapped.
 
+The single-output limitation is superseded by [ADR 0020](0020-outputs.md).
+
 ## Rationale
 
 The panel needs permanent space without taking keyboard input. Focus must cover the output without moving windows. Putting either surface into the application stack would let Alt+Tab raise a window above it.

@@ -6,12 +6,11 @@ use amelie_actions::{Action, ActionError, Outcome};
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_output, delegate_shm, delegate_xdg_shell,
-	output::{Mode, Output},
 	reexports::{
 		wayland_protocols::xdg::shell::server::xdg_toplevel::State,
 		wayland_server::protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
 	},
-	utils::{Logical, Physical, Point, SERIAL_COUNTER, Serial, Size},
+	utils::{Logical, Point, SERIAL_COUNTER, Serial},
 	wayland::{
 		buffer::BufferHandler,
 		compositor::with_states,
@@ -40,43 +39,12 @@ impl Mapped {
 }
 
 impl Desktop {
-	pub fn configure_output(&mut self, output: Output, size: Size<i32, Physical>) {
-		self.set_output_mode(
-			output,
-			Mode {
-				size,
-				refresh: 60_000,
-			},
-		);
-	}
-
-	pub fn set_output_mode(&mut self, output: Output, mode: Mode) {
-		let size = mode.size;
-		if size.is_empty() {
-			return;
-		}
-		let replaced = self.output != output;
-		if replaced {
-			for w in &self.windows {
-				self.output.leave(w.surface.wl_surface());
-			}
-			self.move_layers(&output);
-			self.output = output;
-		}
-		if let Some(old) = self.output.current_mode() {
-			self.output.delete_mode(old);
-		}
-		self.output.set_preferred(mode);
-		self.output
-			.change_current_state(Some(mode), None, None, None);
-		self.drag = None;
-		self.size = size.to_logical(1);
-		if replaced {
-			for w in &self.windows {
-				self.output.enter(w.surface.wl_surface());
-			}
-		}
-		self.arrange_layers();
+	pub fn area(&self, window: &Mapped) -> Rect {
+		window
+			.output
+			.and_then(|id| self.screen(id))
+			.map(|s| s.area)
+			.unwrap_or_default()
 	}
 
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
@@ -89,8 +57,9 @@ impl Desktop {
 	}
 
 	fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
-		let Action::ActivateWindow { window } = action else {
-			return Err(ActionError::UnknownAction);
+		let window = match action {
+			Action::ActivateWindow { window } | Action::MoveWindowToOutput { window, .. } => window,
+			Action::ListWindows => return Err(ActionError::UnknownAction),
 		};
 		let index = self
 			.windows
@@ -99,6 +68,23 @@ impl Desktop {
 			.ok_or(ActionError::StaleWindow)?;
 		let keyboard = self.seat.get_keyboard().unwrap();
 		if !self.focused || self.exclusive.is_some() || keyboard.is_grabbed() {
+			return Err(ActionError::Denied);
+		}
+		if let Action::MoveWindowToOutput { output, .. } = action {
+			let target = self.screen(output).ok_or(ActionError::StaleOutput)?;
+			let mapped = &self.windows[index];
+			if mapped.output != Some(output) {
+				let root = mapped.surface.wl_surface();
+				if let Some(old) = mapped.output.and_then(|id| self.screen(id)) {
+					old.output.leave(root);
+				}
+				target.output.enter(root);
+				self.windows[index].output = Some(output);
+				self.layout();
+			}
+			return Ok(Outcome::Moved { window, output });
+		}
+		if self.screens.is_empty() {
 			return Err(ActionError::Denied);
 		}
 		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
@@ -113,11 +99,14 @@ impl Desktop {
 	}
 
 	fn configure_initial(&self, surface: &ToplevelSurface) {
+		let Some(screen) = self.pointer_screen() else {
+			return;
+		};
 		surface.with_pending_state(|state| {
 			state.size = Some(if state.states.contains(State::Maximized) {
-				self.area.size
+				screen.area.size
 			} else {
-				geometry::initial(self.area.size, 0).size
+				geometry::initial(screen.area.size, 0).size
 			});
 		});
 	}
@@ -128,7 +117,8 @@ impl Desktop {
 			.geometry
 			.map(|g| g.loc)
 			.unwrap_or_default();
-		window.bounds(self.area.size).loc + self.area.loc - offset
+		let area = self.area(window);
+		window.bounds(area.size).loc + area.loc - offset
 	}
 
 	pub fn maximize(&mut self, surface: ToplevelSurface, enabled: bool) {
@@ -177,14 +167,26 @@ impl Desktop {
 				self.remove(&window);
 			} else {
 				// A client may change its size limits on any commit.
-				let size = w.bounds(self.area.size).size;
+				let Some(screen) = w.output.and_then(|id| self.screen(id)) else {
+					return;
+				};
+				let size = w.bounds(screen.area.size).size;
 				window.with_pending_state(|state| state.size = Some(size));
 				window.send_pending_configure();
 			}
 		} else if mapped {
-			self.output.enter(surface);
+			let screen = self.pointer_screen();
+			if let Some(screen) = screen {
+				screen.output.enter(surface);
+			}
+			let output = screen.map(|s| s.id);
+			let size = screen.map(|s| s.area.size).unwrap_or((960, 600).into());
 			let slot = (0..=4)
-				.find(|slot| self.windows.iter().all(|w| w.slot != *slot))
+				.find(|slot| {
+					self.windows
+						.iter()
+						.all(|w| w.output != output || w.slot != *slot)
+				})
 				.unwrap_or(self.windows.len() % 5);
 			let placement = if window.current_state().states.contains(State::Maximized) {
 				Placement::Maximized
@@ -192,8 +194,9 @@ impl Desktop {
 				Placement::Floating
 			};
 			self.windows.push(Mapped {
+				output,
 				placement,
-				floating: geometry::initial(self.area.size, slot),
+				floating: geometry::initial(size, slot),
 				minimized: false,
 				id: self.ids.window(),
 				surface: window,
@@ -211,8 +214,10 @@ impl Desktop {
 		let Some(index) = self.windows.iter().position(|w| &w.surface == window) else {
 			return;
 		};
-		self.windows.remove(index);
-		self.output.leave(window.wl_surface());
+		let removed = self.windows.remove(index);
+		if let Some(screen) = removed.output.and_then(|id| self.screen(id)) {
+			screen.output.leave(window.wl_surface());
+		}
 		self.cycle.clear();
 		self.layout();
 	}
@@ -234,14 +239,17 @@ impl Desktop {
 					.next()
 					.map(|w| w.surface.wl_surface().clone())
 			})
-			.filter(|_| self.focused);
+			.filter(|_| self.focused && !self.screens.is_empty());
 		let keyboard = self.seat.get_keyboard().unwrap();
 		if keyboard.current_focus() != focus {
 			keyboard.set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
 		}
 		for mapped in &self.windows {
 			let window = &mapped.surface;
-			let bounds = mapped.bounds(self.area.size);
+			let Some(screen) = mapped.output.and_then(|id| self.screen(id)) else {
+				continue;
+			};
+			let bounds = mapped.bounds(screen.area.size);
 			window.with_pending_state(|state| {
 				state.size = Some(bounds.size);
 				// Without a tiled edge, terminals may round the preview to a cell grid.

@@ -16,7 +16,7 @@ use smithay::{
 		libinput::{LibinputInputBackend, LibinputSessionInterface},
 		renderer::{Bind, gles::GlesRenderer},
 		session::{Event, Session, libseat::LibSeatSession},
-		udev::primary_gpu,
+		udev::{UdevBackend, UdevEvent, primary_gpu},
 	},
 	input::keyboard::Keycode,
 	output::{Mode, Output, PhysicalProperties, Subpixel},
@@ -34,93 +34,8 @@ use std::{
 	time::Duration,
 };
 
-fn select_mode(modes: &[(Mode, bool)], hz: Option<u16>) -> Result<usize> {
-	if modes.is_empty() {
-		return Err("Monitor nemá dostupný režim.".into());
-	}
-	let preferred = modes
-		.iter()
-		.position(|(_, preferred)| *preferred)
-		.unwrap_or(0);
-	let Some(hz) = hz else { return Ok(preferred) };
-	let resolution = modes[preferred].0.size;
-	let target = i32::from(hz) * 1000;
-	// Match e.g. 59.94 Hz to 60 Hz without inventing timings or lowering resolution.
-	modes
-		.iter()
-		.enumerate()
-		.filter(|(_, (mode, _))| mode.size == resolution && mode.refresh.abs_diff(target) <= 500)
-		.min_by_key(|(_, (mode, _))| mode.refresh.abs_diff(target))
-		.map(|(i, _)| i)
-		.ok_or_else(|| {
-			format!(
-				"Monitor pri rozlíšení {}×{} nepodporuje {hz} Hz.",
-				resolution.w, resolution.h
-			)
-			.into()
-		})
-}
-
-struct Monitor {
-	connector: connector::Info,
-	crtc: crtc::Handle,
-	mode: control::Mode,
-}
-
-impl Monitor {
-	fn detect(fd: &impl Device, hz: Option<u16>, force_probe: bool) -> Result<Self> {
-		let resources = fd.resource_handles()?;
-		let mut connected = None;
-		for &handle in resources.connectors() {
-			let info = fd.get_connector(handle, force_probe)?;
-			if info.state() != connector::State::Connected {
-				continue;
-			}
-			if connected.is_some() {
-				return Err(
-					"Testovacia relácia zatiaľ podporuje iba jeden pripojený monitor.".into(),
-				);
-			}
-			connected = Some(info);
-		}
-		let connector = connected.ok_or("Nenašiel sa pripojený monitor.")?;
-		let modes: Vec<_> = connector
-			.modes()
-			.iter()
-			.map(|mode| {
-				(
-					Mode::from(*mode),
-					mode.mode_type().contains(ModeTypeFlags::PREFERRED),
-				)
-			})
-			.collect();
-		let mode = connector.modes()[select_mode(&modes, hz)?];
-		for &encoder in connector.encoders() {
-			let encoder = fd.get_encoder(encoder)?;
-			if let Some(&crtc) = resources.filter_crtcs(encoder.possible_crtcs()).first() {
-				return Ok(Self {
-					connector,
-					crtc,
-					mode,
-				});
-			}
-		}
-		Err("Pre monitor nie je dostupný radič zobrazenia.".into())
-	}
-
-	fn output(&self) -> Output {
-		let (w, h) = self.connector.size().unwrap_or_default();
-		Output::new(
-			self.connector.to_string(),
-			PhysicalProperties {
-				size: (w as i32, h as i32).into(),
-				subpixel: Subpixel::Unknown,
-				make: "Amélie".into(),
-				model: self.connector.to_string(),
-			},
-		)
-	}
-}
+mod monitors;
+use monitors::Monitor;
 
 fn create_renderer(
 	gbm: GbmDevice<impl std::os::fd::AsFd + Send + 'static>,
@@ -138,13 +53,62 @@ enum Frame {
 	Client,
 }
 
-struct Hardware {
+struct Scanout {
+	monitor: Monitor,
+	output: Output,
 	surface: GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, Frame>,
+	pending: bool,
+	dirty: bool,
+}
+
+impl Scanout {
+	fn draw(
+		&mut self,
+		desktop: &Desktop,
+		screen: &super::Screen,
+		renderer: &mut GlesRenderer,
+	) -> Result<()> {
+		if self.pending || !self.dirty {
+			return Ok(());
+		}
+		let (mut buffer, _) = self.surface.next_buffer()?;
+		let mut target = renderer.bind(&mut buffer)?;
+		let point = desktop.seat.get_pointer().unwrap().current_location();
+		let cursor = screen
+			.rect
+			.contains(point.to_i32_floor())
+			.then(|| (point.to_i32_floor() - screen.rect.loc).to_physical(1));
+		let sync = render(
+			desktop,
+			renderer,
+			&mut target,
+			screen.rect,
+			Transform::Normal,
+			cursor,
+		)?;
+		drop(target);
+		let frame = if desktop.front_to_back().any(|w| w.output == Some(screen.id)) {
+			Frame::Client
+		} else {
+			Frame::Background
+		};
+		self.surface.queue_buffer(Some(sync), None, frame)?;
+		self.pending = true;
+		self.dirty = false;
+		send_frames(desktop, screen);
+		Ok(())
+	}
+}
+
+struct Hardware {
+	scanouts: Vec<Scanout>,
+	allocator: GbmAllocator<DrmDeviceFd>,
 	renderer: GlesRenderer,
 	drm: DrmDevice,
 	input: Libinput,
 	pressed: Vec<u32>,
-	pending: bool,
+	hz: Option<u16>,
+	rescan: bool,
 	presented: Option<Frame>,
 	keyboard_used: bool,
 	error: Option<Box<dyn std::error::Error>>,
@@ -153,7 +117,7 @@ struct Hardware {
 impl Hardware {
 	fn open(
 		fd: DrmDeviceFd,
-		monitor: &Monitor,
+		hz: Option<u16>,
 		session: LibSeatSession,
 	) -> Result<(Self, DrmDeviceNotifier)> {
 		let seat = session.seat();
@@ -163,25 +127,17 @@ impl Hardware {
 			.map_err(|_| "Nepodarilo sa pripojiť vstupné zariadenia.")?;
 		let gbm = GbmDevice::new(fd.clone())?;
 		let renderer = create_renderer(gbm.clone())?;
-		let formats =
-			Bind::<Dmabuf>::supported_formats(&renderer).ok_or("Chýbajú formáty DMA-BUF.")?;
 		let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-		let (mut drm, flips) = DrmDevice::new(fd, true)?;
-		let surface =
-			drm.create_surface(monitor.crtc, monitor.mode, &[monitor.connector.handle()])?;
-		let surface = GbmBufferedSurface::new(
-			surface,
-			allocator,
-			&[Fourcc::Argb8888, Fourcc::Xrgb8888],
-			formats,
-		)?;
+		let (drm, flips) = DrmDevice::new(fd, true)?;
 		let hardware = Self {
-			surface,
+			scanouts: Vec::new(),
+			allocator,
 			renderer,
 			drm,
 			input,
+			hz,
 			pressed: Vec::new(),
-			pending: false,
+			rescan: false,
 			presented: None,
 			keyboard_used: false,
 			error: None,
@@ -189,45 +145,140 @@ impl Hardware {
 		Ok((hardware, flips))
 	}
 
+	fn attach(&mut self, monitor: Monitor, output: Output) -> Result<Scanout> {
+		let formats =
+			Bind::<Dmabuf>::supported_formats(&self.renderer).ok_or("Chýbajú formáty DMA-BUF.")?;
+		let surface =
+			self.drm
+				.create_surface(monitor.crtc, monitor.mode, &[monitor.connector.handle()])?;
+		let surface = GbmBufferedSurface::new(
+			surface,
+			self.allocator.clone(),
+			&[Fourcc::Argb8888, Fourcc::Xrgb8888],
+			formats,
+		)?;
+		Ok(Scanout {
+			monitor,
+			output,
+			surface,
+			pending: false,
+			dirty: true,
+		})
+	}
+
+	fn configure(&mut self, desktop: &mut Desktop, monitors: Vec<Monitor>) {
+		let same = |a: &Monitor, b: &Monitor| {
+			a.connector.handle() == b.connector.handle() && a.mode == b.mode && a.crtc == b.crtc
+		};
+		if self.scanouts.len() == monitors.len()
+			&& self
+				.scanouts
+				.iter()
+				.zip(&monitors)
+				.all(|(s, m)| same(&s.monitor, m))
+		{
+			return;
+		}
+		// Release obsolete planes first. Retain the Wayland identity of any
+		// connector that only changes controller or mode.
+		let outputs: Vec<_> = monitors
+			.iter()
+			.map(|m| {
+				self.scanouts
+					.iter()
+					.find(|s| s.monitor.connector.handle() == m.connector.handle())
+					.map(|s| s.output.clone())
+					.unwrap_or_else(|| m.output())
+			})
+			.collect();
+		let mut old = std::mem::take(&mut self.scanouts);
+		old.retain(|s| monitors.iter().any(|m| same(&s.monitor, m)));
+		for (monitor, output) in monitors.into_iter().zip(outputs) {
+			if let Some(index) = old.iter().position(|s| same(&s.monitor, &monitor)) {
+				self.scanouts.push(old.remove(index));
+			} else {
+				let name = output.name();
+				match self.attach(monitor, output) {
+					Ok(scanout) => self.scanouts.push(scanout),
+					Err(error) => eprintln!("Výstup {name} sa nepodarilo spustiť: {error}"),
+				}
+			}
+		}
+		self.publish_outputs(desktop);
+	}
+
+	fn publish_outputs(&self, desktop: &mut Desktop) {
+		desktop.set_outputs(
+			self.scanouts
+				.iter()
+				.map(|s| {
+					let mode = Mode::from(s.monitor.mode);
+					println!(
+						"{} {}×{} {} mHz",
+						s.output.name(),
+						mode.size.w,
+						mode.size.h,
+						mode.refresh
+					);
+					(s.output.clone(), mode)
+				})
+				.collect(),
+		);
+	}
+
 	fn page_flip(&mut self, event: DrmEvent) -> Result<()> {
 		match event {
 			DrmEvent::Error(error) => return Err(error.into()),
-			DrmEvent::VBlank(crtc) if crtc == self.surface.crtc() && self.pending => {
-				if let Some(frame) = self.surface.frame_submitted()? {
-					self.pending = false;
-					self.presented = Some(frame);
+			DrmEvent::VBlank(crtc) => {
+				if let Some(s) = self
+					.scanouts
+					.iter_mut()
+					.find(|s| s.monitor.crtc == crtc && s.pending)
+					&& let Some(frame) = s.surface.frame_submitted()?
+				{
+					s.pending = false;
+					if self.presented != Some(Frame::Client) {
+						self.presented = Some(frame);
+					}
 				}
 			}
-			DrmEvent::VBlank(_) => {}
 		}
 		Ok(())
 	}
 
 	fn draw(&mut self, desktop: &mut Desktop) -> Result<()> {
-		if !self.drm.is_active() || self.pending || !desktop.redraw {
+		if !self.drm.is_active() {
 			return Ok(());
 		}
-		let (mut buffer, _) = self.surface.next_buffer()?;
-		let mut target = self.renderer.bind(&mut buffer)?;
-		let cursor = desktop.seat.get_pointer().unwrap().current_location();
-		let sync = render(
-			desktop,
-			&mut self.renderer,
-			&mut target,
-			desktop.size.to_physical(1),
-			Transform::Normal,
-			Some(cursor.to_i32_round().to_physical(1)),
-		)?;
-		drop(target);
-		let frame = if desktop.windows.is_empty() {
-			Frame::Background
-		} else {
-			Frame::Client
-		};
-		self.surface.queue_buffer(Some(sync), None, frame)?;
-		self.pending = true;
-		desktop.redraw = false;
-		send_frames(desktop);
+		if self.rescan {
+			self.rescan = false;
+			match Monitor::detect(self.drm.device_fd(), self.hz, true, &self.scanouts) {
+				Ok(monitors) => self.configure(desktop, monitors),
+				Err(error) => eprintln!("Zisťovanie monitorov zlyhalo: {error}"),
+			}
+		}
+		// A connector can disappear between the probe and queue_buffer. Keep
+		// presenting on the other outputs while udev catches up.
+		let redraw = std::mem::take(&mut desktop.redraw);
+		let mut screens = desktop.screens.iter();
+		self.scanouts.retain_mut(|scanout| {
+			let screen = screens.next().expect("published scanout");
+			scanout.dirty |= redraw;
+			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer) {
+				eprintln!("Výstup {} zlyhal: {error}", scanout.output.name());
+				return false;
+			}
+			true
+		});
+		if self.scanouts.len() != desktop.screens.len() {
+			self.publish_outputs(desktop);
+			// A connected but unusable last display would leave the user blind.
+			if self.scanouts.is_empty()
+				&& !Monitor::detect(self.drm.device_fd(), self.hz, true, &[])?.is_empty()
+			{
+				return Err("Zlyhalo zobrazenie na všetkých monitoroch.".into());
+			}
+		}
 		Ok(())
 	}
 
@@ -248,10 +299,13 @@ impl Hardware {
 			Event::ActivateSession => {
 				self.drm.activate(true)?;
 				// A page flip can be lost when another VT takes over the display.
-				if self.pending {
-					self.surface.frame_submitted()?;
-					self.pending = false;
+				for s in &mut self.scanouts {
+					if s.pending {
+						s.surface.frame_submitted()?;
+						s.pending = false;
+					}
 				}
+				self.rescan = true;
 				self.input
 					.resume()
 					.map_err(|_| "Nepodarilo sa obnoviť vstupné zariadenia.")?;
@@ -354,18 +408,44 @@ pub fn run(args: &[OsString]) -> Result<()> {
 		OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
 	)?;
 	let fd = DrmDeviceFd::new(fd.into());
-	let monitor = Monitor::detect(&fd, hz, true)?;
-	let (hardware, flips) = Hardware::open(fd, &monitor, session)?;
+	let udev = UdevBackend::new(&seat)?;
+	let monitors = Monitor::detect(&fd, hz, true, &[])?;
+	if monitors.is_empty() {
+		return Err("Nenašiel sa pripojený monitor.".into());
+	}
+	if let Some(hz) = hz
+		&& !monitors
+			.iter()
+			.any(|m| Mode::from(m.mode).refresh.abs_diff(i32::from(hz) * 1000) <= 500)
+	{
+		return Err(format!("Žiadny monitor nepodporuje {hz} Hz.").into());
+	}
+	let (hardware, flips) = Hardware::open(fd, hz, session)?;
 	let devices = LibinputInputBackend::new(hardware.input.clone());
 	let mut server = Server::new(hardware, signals)?;
-	let output = monitor.output();
-	let mode = Mode::from(monitor.mode);
-	output.create_global::<Desktop>(&server.clients);
-	let desktop = &mut server.state.desktop;
-	desktop.set_output_mode(output, mode);
-	desktop.pointer_motion((mode.size.w as f64 / 2., mode.size.h as f64 / 2.).into(), 0);
-	desktop.redraw = true;
+	let State { desktop, backend } = &mut server.state;
+	backend.configure(desktop, monitors);
+	let first = desktop
+		.screens
+		.first()
+		.ok_or("Nepodarilo sa spustiť žiadny výstup.")?;
+	desktop.pointer_motion(
+		(first.rect.size.w as f64 / 2., first.rect.size.h as f64 / 2.).into(),
+		0,
+	);
 	let handle = server.events.handle();
+	handle.insert_source(udev, |event, _, state| {
+		let backend = &mut state.backend;
+		match event {
+			UdevEvent::Changed { device_id } if device_id == backend.drm.device_id() => {
+				backend.rescan = true
+			}
+			UdevEvent::Removed { device_id } if device_id == backend.drm.device_id() => {
+				backend.error = Some("Grafická karta bola odpojená.".into())
+			}
+			_ => {}
+		}
+	})?;
 	handle.insert_source(devices, |event, _, state| {
 		state.backend.input_event(&mut state.desktop, event)
 	})?;
@@ -420,14 +500,6 @@ fn run_session(mut server: Server<Hardware>) -> Result<()> {
 				return Ok(());
 			}
 		} else if backend.presented.is_some() && backend.drm.is_active() {
-			let mode = desktop.output.current_mode().expect("configured output");
-			println!(
-				"{} {}×{} {} mHz",
-				desktop.output.name(),
-				mode.size.w,
-				mode.size.h,
-				mode.refresh
-			);
 			terminal = Some(Terminal::start(&server.name)?);
 		}
 		backend.draw(desktop)?;
