@@ -21,3 +21,4 @@
 - [ADR 0019 — Test Smithay in a separate single-monitor session](0019-standalone.md)
 - [ADR 0020 — Share output layout and hotplug handling across backends](0020-outputs.md)
 - [ADR 0021 — Exercise Focus through a private nested session](0021-focus-fixture.md)
+- [ADR 0022 — Classify explicit Focus requests on loopback](0022-focus-provider.md)

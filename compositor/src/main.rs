@@ -92,7 +92,7 @@ struct Desktop {
 	clock: Clock<Monotonic>,
 	redraw: bool,
 	quit: bool,
-	launch_fixture: bool,
+	launch_focus: bool,
 }
 
 #[derive(Default)]
@@ -273,11 +273,12 @@ fn main() -> Result<()> {
 			#[cfg(not(feature = "standalone"))]
 			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
 		}
-		[] => nested(false, false),
-		[arg] if arg == "--virtual-outputs" => nested(true, false),
-		[arg] if arg == "--focus-fixture" => nested(false, true),
+		[] => nested(false, None),
+		[arg] if arg == "--virtual-outputs" => nested(true, None),
+		[arg] if arg == "--focus-fixture" => nested(false, Some("fixture")),
+		[arg] if arg == "--focus-llama" => nested(false, Some("llama")),
 		_ => Err(
-			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture]"
+			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture | --focus-llama]"
 				.into(),
 		),
 	}
@@ -295,7 +296,7 @@ impl State<WinitGraphicsBackend<GlesRenderer>> {
 	}
 }
 
-fn nested(virtual_outputs: bool, fixture: bool) -> Result<()> {
+fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 	// Winit also supports X11. Require a host Wayland display before selecting a backend.
 	if env::var("WAYLAND_DISPLAY").unwrap_or_default().is_empty() {
 		return Err("Chýba WAYLAND_DISPLAY. Spustite Amélie v relácii Wayland.".into());
@@ -349,10 +350,10 @@ fn nested(virtual_outputs: bool, fixture: bool) -> Result<()> {
 					}
 				}
 				WinitEvent::Input(InputEvent::Keyboard { event })
-					if fixture && event.key_code() == Keycode::new(73) =>
+					if focus.is_some() && event.key_code() == Keycode::new(73) =>
 				{
 					if event.state() == KeyState::Pressed && desktop.exclusive.is_none() {
-						desktop.launch_fixture = true;
+						desktop.launch_focus = true;
 					}
 				}
 				WinitEvent::Input(event) => desktop.input(event),
@@ -363,8 +364,9 @@ fn nested(virtual_outputs: bool, fixture: bool) -> Result<()> {
 	println!("WAYLAND_DISPLAY={}", server.name);
 	loop {
 		server.dispatch()?;
-		if std::mem::take(&mut server.state.desktop.launch_fixture)
-			&& let Err(e) = server.launch_fixture()
+		if std::mem::take(&mut server.state.desktop.launch_focus)
+			&& let Some(mode) = focus
+			&& let Err(e) = server.launch_focus(mode)
 		{
 			eprintln!("Focus sa nepodarilo spustiť: {e}");
 		}
@@ -433,6 +435,6 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		compositor: CompositorState::new::<Desktop>(&clients),
 		redraw: false,
 		quit: false,
-		launch_fixture: false,
+		launch_focus: false,
 	})
 }
