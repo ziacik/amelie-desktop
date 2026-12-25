@@ -276,9 +276,9 @@ fn main() -> Result<()> {
 		[] => nested(false, None),
 		[arg] if arg == "--virtual-outputs" => nested(true, None),
 		[arg] if arg == "--focus-fixture" => nested(false, Some("fixture")),
-		[arg] if arg == "--focus-llama" => nested(false, Some("llama")),
+		[arg] if arg == "--focus-codex" => nested(false, Some("codex")),
 		_ => Err(
-			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture | --focus-llama]"
+			"Použitie: amelie-compositor [--standalone | --virtual-outputs | --focus-fixture | --focus-codex]"
 				.into(),
 		),
 	}

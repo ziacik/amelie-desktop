@@ -274,6 +274,9 @@ impl Desktop {
 			Msg::Step(n) if let Proposal::Choose(rows, i) = &mut self.proposal => {
 				*i = (*i as isize + n).rem_euclid(rows.len() as isize) as usize
 			}
+			Msg::Run if matches!(self.proposal, Proposal::Share) => {
+				return self.plan(Planner::Codex);
+			}
 			Msg::Run if let Proposal::Choose(rows, i) = &self.proposal => {
 				self.proposal = Proposal::Review(rows[*i].clone(), (*i + 1) as u8)
 			}
@@ -518,7 +521,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 			return Ok(());
 		}
 		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
-		"launcher" | "fixture" | "llama" => Mode::Launcher,
+		"launcher" | "fixture" | "codex" => Mode::Launcher,
 		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
@@ -572,7 +575,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 	};
 	let planner = match command.as_str() {
 		"fixture" => Some(Planner::Fixture),
-		"llama" => Some(Planner::Llama),
+		"codex" => Some(Planner::Codex),
 		_ => None,
 	};
 	iced_layershell::application(

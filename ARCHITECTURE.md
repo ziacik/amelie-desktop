@@ -20,7 +20,7 @@ The [standalone trial](docs/decisions/0019-standalone.md) uses libseat, libinput
 | Action dispatcher | Validate typed requests, authorize the caller, route to the owner and return observed results. |
 | Optional agent | Translate explicit intent into proposals through a local or hosted provider. Run outside the compositor. |
 
-The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional local model](docs/decisions/0022-focus-provider.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously before discovery. General IPC transport and provider SDKs remain open.
+The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously before discovery. General IPC transport and provider SDKs remain open.
 
 ## First action contract
 

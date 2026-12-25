@@ -11,6 +11,7 @@ use std::{
 pub enum Proposal {
 	#[default]
 	Idle,
+	Share,
 	Planning {
 		_handle: iced::task::Handle,
 	},
@@ -90,6 +91,17 @@ impl Desktop {
 			return Task::none();
 		}
 		self.error = None;
+		if matches!(provider, crate::Planner::Codex) {
+			if self.query.chars().count() > 120 || self.query.chars().any(char::is_control) {
+				self.error = Some("Zadaj jeden riadok do 120 znakov.".into());
+				return Task::none();
+			}
+			self.proposal = Proposal::Share;
+			return Task::none();
+		}
+		self.plan(provider)
+	}
+	pub fn plan(&mut self, provider: crate::Planner) -> Task<Msg> {
 		self.generation += 1;
 		let id = self.generation;
 		let (task, handle) = Task::perform(provider.propose(self.query.clone()), move |plan| {
@@ -113,12 +125,19 @@ mod tests {
 		let mut d = Desktop::new(Mode::Panel);
 		d.mode = Mode::Launcher;
 		d.open = true;
-		d.planner = Some(crate::Planner::Llama);
+		d.planner = Some(crate::Planner::Codex);
 		d.search("Firefox".into());
-		let _first = d.update(Msg::Ask);
+		let _ = d.update(Msg::Ask);
+		assert!(matches!(d.proposal, Proposal::Share));
+		assert_eq!(d.generation, 0);
+		let _ = d.update(Msg::Close);
+		assert_eq!(d.generation, 0);
+		let _ = d.update(Msg::Ask);
+		let _first = d.update(Msg::Run);
 		let old = d.generation;
 		let _ = d.update(Msg::Close);
-		let _second = d.update(Msg::Ask);
+		let _ = d.update(Msg::Ask);
+		let _second = d.update(Msg::Run);
 		let _ = d.update(Msg::Proposed(old, Ok(crate::Intent::ActivateFirefox)));
 		assert!(matches!(d.proposal, Proposal::Planning { .. }));
 		assert!(!d.waiting);

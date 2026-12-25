@@ -99,20 +99,21 @@ Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. 
 
 Use ↑ or ↓ and Enter to choose a window. Check the target, then press Esc to cancel or Enter to activate. With one match the review appears immediately. To test a stale target, close the chosen terminal from outside the nested window and open another with the same title before confirming. The review should report that the selected window closed. A new Ctrl+Enter takes a fresh snapshot.
 
-### Try a local model
+### Try Codex with ChatGPT
 
-This optional nested trial requires a trusted local llama.cpp server and a chat-capable GGUF model with Slovak support. Start it with your own model file, then start the compositor in another terminal.
+This optional nested trial requires a trusted Codex CLI on PATH (tested with 0.172.0), internet access and [ChatGPT sign-in](https://developers.openai.com/codex/auth/). Run `codex login` if needed. Requests count against your Codex usage. The adapter rejects API-key login.
 
 ```sh
-llama-server -m /path/to/chat.gguf --host 127.0.0.1 --port 8080
-target/debug/amelie-compositor --focus-llama
+codex login status
+cargo build --locked
+target/debug/amelie-compositor --focus-codex
 ```
 
-Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter or click “Poslať text lokálnemu modelu”. A supported answer opens the same local selection and confirmation as the fixture. Esc cancels pending work. Stop the server and try again to check that local search still works. Use the normal compositor or `--focus-fixture` to disable the adapter.
+Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm activation separately. Editing requires a fresh review. The normal compositor and `--focus-fixture` never start Codex.
 
-Typing stays local. On explicit request Focus sends the field contents (up to 2048 UTF-8 bytes), a fixed [classification instruction and generation settings](src/provider.rs) to `http://127.0.0.1:8080/v1/chat/completions`. Amélie sends nothing off the machine. It adds no titles, handles, clipboard data or credentials. Verify the process on that port before sharing text. It can log or forward requests and may keep processing after cancellation.
+Focus gives Codex the reviewed line (up to 120 characters) and a fixed [classification instruction](src/provider.rs) over standard input. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
 
-The adapter waits up to 15 seconds and accepts at most 16 KiB. Only a single completed `ACTIVATE_FIREFOX` response without tool or function calls can request the Firefox list. Model quality affects recognition. Always check the target before confirming.
+After 45 seconds, a failed login or an unsupported answer, local search remains available. Only a successful single `ACTIVATE_FIREFOX` answer can start window discovery. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
 
 ### Automated checks
 
