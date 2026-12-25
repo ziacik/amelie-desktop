@@ -289,7 +289,7 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 		let mut card = column![
 			field,
 			text(match d.planner {
-				Some(crate::Planner::Llama) => "Lokálny model · llama-server",
+				Some(crate::Planner::Codex) => "OpenAI · Codex cez ChatGPT",
 				_ => "Skúšobný návrh · Len na tomto zariadení",
 			})
 			.size(16)
@@ -324,6 +324,11 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 			Proposal::Review(label, _) => {
 				("Aktivovať okno?".into(), label.as_str(), Some("Aktivovať"))
 			}
+			Proposal::Share => (
+				"Odoslať tento text do OpenAI?".into(),
+				d.query.as_str(),
+				Some("Odoslať raz"),
+			),
 			Proposal::Planning { .. } => ("Pripravujem návrh…".into(), "", None),
 			Proposal::Loading => ("Hľadám okná…".into(), "", None),
 			Proposal::Sending => ("Aktivujem okno…".into(), "", None),
@@ -400,7 +405,7 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if let Some(planner) = d.planner {
 		body = body.push(opaque(
 			button(match planner {
-				crate::Planner::Llama => "Poslať text lokálnemu modelu · Ctrl+Enter",
+				crate::Planner::Codex => "Skontrolovať text pre Codex · Ctrl+Enter",
 				crate::Planner::Fixture => "Skúšobný návrh · Ctrl+Enter",
 			})
 			.on_press(Msg::Ask)

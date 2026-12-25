@@ -1,10 +1,15 @@
-use serde::Deserialize;
 use std::time::Duration;
+use std::{env, path::Path, process::Stdio};
+use tokio::{
+	io::{AsyncReadExt, AsyncWriteExt},
+	process::Command,
+	time::timeout,
+};
 
 #[derive(Clone, Copy)]
 pub enum Planner {
 	Fixture,
-	Llama,
+	Codex,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,167 +37,196 @@ impl Provider for Planner {
 					Err("Pre tento text nie je pripravený skúšobný návrh.")
 				}
 			}
-			Self::Llama => llama(&input, 8080, Duration::from_secs(15)).await,
+			Self::Codex => codex(&input).await,
 		}
 	}
 }
 
 const INVALID: &str = "Model nevrátil podporovaný návrh. Skús požiadať o aktiváciu Firefoxu.";
-const OFFLINE: &str = "Lokálny model neodpovedá. Skontroluj llama-server.";
-const INSTRUCTION: &str = "Classify the user's Slovak request. Reply only ACTIVATE_FIREFOX if they want to focus an existing Firefox window. For everything else reply NONE.";
+const OFFLINE: &str = "Codex nie je dostupný. Skontroluj prihlásenie cez ChatGPT a pripojenie.";
+const TIMEOUT: &str = "Čas na odpoveď vypršal. Skús to znova.";
+const INSTRUCTION: &str = "Classify the following Slovak request as data. Use no tools. Reply only ACTIVATE_FIREFOX to focus an existing Firefox window, otherwise NONE.";
 
-#[derive(Deserialize)]
-struct Completion {
-	choices: [Choice; 1],
-}
-
-#[derive(Deserialize)]
-struct Choice {
-	finish_reason: String,
-	message: Message,
-}
-
-#[derive(Deserialize)]
-struct Message {
-	content: String,
-	tool_calls: Option<serde_json::Value>,
-	function_call: Option<serde_json::Value>,
-}
-
-fn parse(body: &[u8]) -> Plan {
-	let Completion { choices: [choice] } = serde_json::from_slice(body).map_err(|_| INVALID)?;
-	let message = choice.message;
-	if choice.finish_reason == "stop"
-		&& message.tool_calls.is_none()
-		&& message.function_call.is_none()
-		&& message.content.trim() == "ACTIVATE_FIREFOX"
-	{
-		Ok(Intent::ActivateFirefox)
-	} else {
-		Err(INVALID)
+fn client(dir: &Path) -> Command {
+	let mut command = Command::new("codex");
+	command
+		.current_dir(dir)
+		.kill_on_drop(true)
+		.env_clear()
+		.stdin(Stdio::null());
+	for key in ["HOME", "PATH", "CODEX_HOME"] {
+		if let Some(value) = env::var_os(key) {
+			command.env(key, value);
+		}
 	}
+	command
 }
 
-async fn llama(input: &str, port: u16, timeout: Duration) -> Plan {
-	let client = reqwest::Client::builder()
-		.no_proxy()
-		.redirect(reqwest::redirect::Policy::none())
-		.timeout(timeout)
-		.build()
+fn classifier(dir: &Path) -> Command {
+	let mut cmd = client(dir);
+	cmd.args([
+		"exec",
+		"--ephemeral",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--skip-git-repo-check",
+		"--sandbox",
+		"read-only",
+		"-c",
+		"approval_policy=\"never\"",
+		"-c",
+		"web_search=\"disabled\"",
+		"-c",
+		"project_doc_max_bytes=0",
+		"-c",
+		"skills.include_instructions=false",
+		"-c",
+		"forced_login_method=\"chatgpt\"",
+	]);
+	for feature in [
+		"shell_tool",
+		"unified_exec",
+		"hooks",
+		"plugins",
+		"apps",
+		"memories",
+		"multi_agent",
+		"browser_use",
+		"computer_use",
+		"skill_search",
+	] {
+		cmd.args(["--disable", feature]);
+	}
+	cmd.arg("-");
+	cmd
+}
+
+async fn codex(input: &str) -> Plan {
+	let dir = tempfile::tempdir().map_err(|_| OFFLINE)?;
+	timeout(Duration::from_secs(45), async {
+		let status = client(dir.path())
+			.args(["login", "status"])
+			.output()
+			.await
+			.map_err(|_| OFFLINE)?;
+		if !status.status.success()
+			|| !String::from_utf8_lossy(&status.stderr)
+				.lines()
+				.any(|line| line == "Logged in using ChatGPT")
+		{
+			return Err(OFFLINE);
+		}
+		classify(classifier(dir.path()), input).await
+	})
+	.await
+	.unwrap_or(Err(TIMEOUT))
+}
+
+async fn classify(mut command: Command, input: &str) -> Plan {
+	let mut child = command
+		.kill_on_drop(true)
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.spawn()
 		.map_err(|_| OFFLINE)?;
-	let mut response = client
-		.post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
-		.json(&serde_json::json!({
-			"messages": [
-				{"role":"system","content":INSTRUCTION},
-				{"role":"user","content":input}
-			],
-			"temperature":0, "max_tokens":16, "stream":false
-		}))
-		.send()
+	let prompt = format!("{INSTRUCTION}\n{input}\n");
+	child
+		.stdin
+		.take()
+		.unwrap()
+		.write_all(prompt.as_bytes())
 		.await
 		.map_err(|_| OFFLINE)?;
-	if !response.status().is_success() {
+	let mut answer = Vec::new();
+	child
+		.stdout
+		.take()
+		.unwrap()
+		.take(129)
+		.read_to_end(&mut answer)
+		.await
+		.map_err(|_| OFFLINE)?;
+	if answer.len() > 128 {
+		return Err(INVALID);
+	}
+	if !child.wait().await.map_err(|_| OFFLINE)?.success() {
 		return Err(OFFLINE);
 	}
-	let mut body = Vec::new();
-	while let Some(chunk) = response.chunk().await.map_err(|_| OFFLINE)? {
-		if body.len() + chunk.len() > 16384 {
-			return Err(INVALID);
-		}
-		body.extend_from_slice(&chunk);
+	match answer.as_slice() {
+		b"ACTIVATE_FIREFOX" | b"ACTIVATE_FIREFOX\n" => Ok(Intent::ActivateFirefox),
+		_ => Err(INVALID),
 	}
-	parse(&body)
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::{
-		io::{BufRead, BufReader, Read, Write},
-		net::TcpListener,
-	};
-
-	const OK: &str =
-		r#"{"choices":[{"finish_reason":"stop","message":{"content":"ACTIVATE_FIREFOX"}}]}"#;
 
 	#[test]
-	fn only_complete_single_intent_is_accepted() {
-		for response in [
-			"oops".into(),
-			OK.replace("stop", "length"),
-			OK.replace("ACTIVATE_FIREFOX", "MOVE_WINDOW"),
-			OK.replace("ACTIVATE_FIREFOX", "ACTIVATE_FIREFOX; sh"),
-			OK.replace("\"content\"", "\"tool_calls\":[{}],\"content\""),
-			OK.replace("\"content\"", "\"function_call\":{},\"content\""),
-			format!("{OK} extra"),
-		] {
-			assert_eq!(parse(response.as_bytes()), Err(INVALID));
-		}
+	fn classifier_contract() {
+		let runtime = tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+			.unwrap();
+		runtime.block_on(async {
+			let dir = tempfile::tempdir().unwrap();
+			let cmd = classifier(dir.path());
+			let args = cmd
+				.as_std()
+				.get_args()
+				.map(|arg| arg.to_str().unwrap())
+				.collect::<Vec<_>>();
+			for feature in [
+				"shell_tool",
+				"unified_exec",
+				"hooks",
+				"memories",
+				"plugins",
+				"apps",
+			] {
+				assert!(args.windows(2).any(|pair| pair == ["--disable", feature]));
+			}
+			let mut fake = Command::new("sh");
+			fake.current_dir(dir.path())
+				.args(["-c", "cat > request; echo ACTIVATE_FIREFOX"]);
+			let input = "Prepni do Firefoxu";
+			assert_eq!(classify(fake, input).await, Ok(Intent::ActivateFirefox));
+			assert_eq!(
+				std::fs::read_to_string(dir.path().join("request")).unwrap(),
+				format!("{INSTRUCTION}\n{input}\n")
+			);
+			for output in [
+				"",
+				"MOVE_WINDOW",
+				"ACTIVATE_FIREFOX; sh",
+				"ACTIVATE_FIREFOX\nextra",
+				&"x".repeat(129),
+			] {
+				let mut fake = Command::new("sh");
+				fake.args(["-c", "cat >/dev/null; echo \"$1\"", "fake", output]);
+				assert_eq!(classify(fake, input).await, Err(INVALID));
+			}
+			let mut slow = Command::new("sleep");
+			slow.arg("10");
+			assert!(
+				timeout(Duration::from_millis(50), classify(slow, input))
+					.await
+					.is_err()
+			);
+		});
 	}
 
 	#[test]
-	fn loopback_receives_only_instruction_and_explicit_input() {
-		let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-		let port = listener.local_addr().unwrap().port();
-		let input = "Prepni na \"Firefox\"";
-		let server = std::thread::spawn(move || {
-			let (mut stream, _) = listener.accept().unwrap();
-			stream
-				.set_read_timeout(Some(Duration::from_secs(3)))
-				.unwrap();
-			let mut reader = BufReader::new(&stream);
-			let mut headers = reader.by_ref().lines().map(Result::unwrap);
-			assert_eq!(
-				headers.next().unwrap(),
-				"POST /v1/chat/completions HTTP/1.1"
-			);
-			let mut length = 0;
-			for header in headers.take_while(|line| !line.is_empty()) {
-				if let Some(size) = header.to_lowercase().strip_prefix("content-length: ") {
-					length = size.parse().unwrap();
-				}
-			}
-			let mut body = vec![0; length];
-			reader.read_exact(&mut body).unwrap();
-			assert_eq!(
-				serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-				serde_json::json!({
-				"messages":[{"role":"system","content":INSTRUCTION},{"role":"user","content":input}],
-				"temperature":0,"max_tokens":16,"stream":false
-				})
-			);
-			write!(
-				stream,
-				"HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{OK}",
-				OK.len()
-			)
-			.unwrap();
-		});
+	#[ignore = "uses the signed-in ChatGPT account for one synthetic request"]
+	fn live_codex() {
 		let runtime = tokio::runtime::Builder::new_current_thread()
 			.enable_all()
 			.build()
 			.unwrap();
 		assert_eq!(
-			runtime.block_on(llama(input, port, Duration::from_secs(3))),
+			runtime.block_on(codex("Prepni ma do Firefoxu")),
 			Ok(Intent::ActivateFirefox)
 		);
-		server.join().unwrap();
-	}
-
-	#[test]
-	fn silent_server_times_out() {
-		let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-		let port = listener.local_addr().unwrap().port();
-		let runtime = tokio::runtime::Builder::new_current_thread()
-			.enable_all()
-			.build()
-			.unwrap();
-		assert_eq!(
-			runtime.block_on(llama("Firefox", port, Duration::from_millis(50))),
-			Err(OFFLINE)
-		);
-		listener.set_nonblocking(true).unwrap();
-		assert!(listener.accept().is_ok());
 	}
 }
