@@ -54,37 +54,55 @@ sample_size() {
 }
 
 wait_for_columns() {
-	local file=$1 pid=$2 rows columns previous=0 count=0
+	local file=$1 pid=$2 start=0 columns
+	local -a samples=()
+	# Only count new observations from the terminal after each change in the stack.
+	if [[ -f $file ]]; then start=$(wc -l < "$file"); fi
 	for i in {1..100}; do
 		kill -0 "$pid"
 		if [[ -s $file ]]; then
-			read -r rows columns < <(tail -1 "$file")
-			if ((columns != previous)); then count=0; fi
-			previous=$columns
-			((++count))
-			if ((count >= 3 && columns > 0)); then
-				echo "$columns"
-				return
+			mapfile -t samples < "$file"
+			if (( ${#samples[@]} >= start + 3 )); then
+				columns=${samples[-1]##* }
+				if [[ $columns =~ ^[1-9][0-9]*$ &&
+					${samples[-2]##* } == "$columns" && ${samples[-3]##* } == "$columns" ]]; then
+					echo "$columns"
+					return
+				fi
 			fi
 		fi
 		sleep .1
 	done
-	echo "Unstable terminal size" >&2
+	echo "Unstable terminal size for ${file##*/}, samples since $start:" >&2
+	if [[ -s $file ]]; then tail -5 "$file" >&2; fi
 	return 1
 }
+
+# A slow producer can leave the initial width unchanged for several polls.
+printf '24 80\n' > "$tmp/delayed"
+(sleep .5; printf '30 120\n30 120\n30 120\n' >> "$tmp/delayed") &
+writer=$!
+reported=$(wait_for_columns "$tmp/delayed" "$$")
+wait "$writer"
+[[ $reported == 120 ]]
+
 sample_size first -m &
 first=$!
 full=$(wait_for_columns "$tmp/first" "$first")
 sample_size second &
 second=$!
 floating=$(wait_for_columns "$tmp/second" "$second")
+echo "Maximized columns: $full, floating: $floating"
 ((floating < full))
-[[ $(wait_for_columns "$tmp/first" "$first") == "$full" ]]
+current=$(wait_for_columns "$tmp/first" "$first")
+echo "Maximized columns during overlap: $current"
+[[ $current == "$full" ]]
 kill -KILL "$second"
 wait "$second" 2>/dev/null || :
 second=
-[[ $(wait_for_columns "$tmp/first" "$first") == "$full" ]]
-echo "Maximized columns: $full, floating: $floating"
+current=$(wait_for_columns "$tmp/first" "$first")
+echo "Maximized columns after disconnect: $current"
+[[ $current == "$full" ]]
 touch "$tmp/first.close"
 timeout 10 tail --pid="$first" -s .1 -f /dev/null
 wait "$first"
