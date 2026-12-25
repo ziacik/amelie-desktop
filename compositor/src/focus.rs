@@ -102,6 +102,24 @@ impl Preview {
 	}
 }
 
+pub(super) struct Launcher {
+	pub pid: u32,
+	channel: UnixStream,
+}
+
+impl Desktop {
+	pub(super) fn toggle_focus(&mut self) {
+		if let Some(launcher) = &self.launcher {
+			// End replies only for this launcher. Its exit unmaps the layer.
+			if let Err(error) = launcher.channel.shutdown(std::net::Shutdown::Write) {
+				eprintln!("Focus sa nepodarilo zavrieť: {error}");
+			}
+		} else if self.exclusive.is_none() {
+			self.launch_focus = !self.launch_focus;
+		}
+	}
+}
+
 impl<B: 'static> Server<B> {
 	fn shell_child(&self, mode: &str) -> super::Result<(UnixStream, u32)> {
 		let (channel, child) = UnixStream::pair()?;
@@ -170,6 +188,7 @@ impl<B: 'static> Server<B> {
 
 	pub fn launch_focus(&mut self, mode: &str) -> super::Result<()> {
 		let (channel, pid) = self.shell_child(mode)?;
+		let control = channel.try_clone()?;
 		let mut preview = Preview::new(pid);
 		self.events.handle().insert_source(
 			Generic::new(channel, Interest::READ, Mode::Level),
@@ -182,7 +201,7 @@ impl<B: 'static> Server<B> {
 						return Ok(PostAction::Continue);
 					}
 					_ => {
-						state.desktop.focus_pid = None;
+						state.desktop.launcher = None;
 						return Ok(PostAction::Remove);
 					}
 				}
@@ -196,12 +215,15 @@ impl<B: 'static> Server<B> {
 				Ok(if stream.write_all(reply.as_bytes()).is_ok() {
 					PostAction::Continue
 				} else {
-					state.desktop.focus_pid = None;
+					state.desktop.launcher = None;
 					PostAction::Remove
 				})
 			},
 		)?;
-		self.state.desktop.focus_pid = Some(pid);
+		self.state.desktop.launcher = Some(Launcher {
+			pid,
+			channel: control,
+		});
 		Ok(())
 	}
 }

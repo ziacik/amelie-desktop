@@ -253,8 +253,7 @@ impl Desktop {
 		let is_super = matches!(code.raw(), 133 | 134); // XKB Super_L / Super_R
 		if standalone
 			&& self.focused
-			&& self.exclusive.is_none()
-			&& self.focus_pid.is_none()
+			&& (self.exclusive.is_none() || self.launcher.is_some())
 			&& self.drag.is_none()
 			&& self.pressed_buttons.is_empty()
 		{
@@ -262,7 +261,7 @@ impl Desktop {
 				KeyState::Pressed if is_super && keyboard.pressed_keys().is_empty() => {
 					self.super_tap = Some(code);
 				}
-				KeyState::Released if pending == Some(code) => self.launch_focus = true,
+				KeyState::Released if pending == Some(code) => self.toggle_focus(),
 				_ => {}
 			}
 		}

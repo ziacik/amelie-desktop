@@ -823,7 +823,7 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 				"layers {}, panel {:?}, focus {:?}",
 				d.visible_layers.len(),
 				d.panel_pid,
-				d.focus_pid
+				d.launcher.as_ref().map(|l| l.pid)
 			);
 			if ready(d) {
 				break;
@@ -842,18 +842,48 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 		d.key(Keycode::new(code), Pressed, 4);
 		d.key(Keycode::new(code), Released, 5);
 	};
+	let _terminal = TestClient(
+		Command::new("foot")
+			.args(["-c", "/dev/null", "sleep", "60"])
+			.env("WAYLAND_DISPLAY", &server.name)
+			.env_remove("WAYLAND_SOCKET")
+			.spawn()
+			.unwrap(),
+	);
+	wait(&mut server, &|d| d.windows.len() == 1);
+	let id = server.state.desktop.windows[0].id;
 	click(&mut server, 50.);
 	wait(&mut server, &|d| d.exclusive.is_some());
 	tap(&mut server, 9);
 	wait(&mut server, &|d| {
-		d.focus_pid.is_none() && d.exclusive.is_none()
+		d.launcher.is_none() && d.exclusive.is_none()
 	});
+	assert_active(&server.state.desktop, id);
 	tap(&mut server, 133);
 	wait(&mut server, &|d| d.exclusive.is_some());
-	tap(&mut server, 9);
-	wait(&mut server, &|d| {
-		d.focus_pid.is_none() && d.exclusive.is_none()
+	let pid = server.state.desktop.launcher.as_ref().unwrap().pid;
+	let d = &mut server.state.desktop;
+	d.key(Keycode::new(133), Pressed, 6);
+	tap(&mut server, 38);
+	server.state.desktop.key(Keycode::new(133), Released, 7);
+	let start = Instant::now();
+	wait(&mut server, &|_| {
+		start.elapsed() > Duration::from_millis(200)
 	});
+	assert_eq!(server.state.desktop.launcher.as_ref().unwrap().pid, pid);
+	assert!(server.state.desktop.exclusive.is_some());
+	tap(&mut server, 134);
+	wait(&mut server, &|d| {
+		d.launcher.is_none() && d.exclusive.is_none()
+	});
+	assert_active(&server.state.desktop, id);
+	click(&mut server, 50.);
+	wait(&mut server, &|d| d.exclusive.is_some());
+	tap(&mut server, 133);
+	wait(&mut server, &|d| {
+		d.launcher.is_none() && d.exclusive.is_none()
+	});
+	assert_active(&server.state.desktop, id);
 	click(&mut server, 140.);
 	let start = Instant::now();
 	wait(&mut server, &|_| {
@@ -884,6 +914,10 @@ fn smithay_focus_requires_an_uninterrupted_super_tap() {
 	assert!(std::mem::take(&mut d.launch_focus));
 
 	d.focus_mode = Some("smithay-focus");
+	// Both taps can arrive before the event loop starts the launcher.
+	tap(&mut d, left);
+	tap(&mut d, right);
+	assert!(!d.launch_focus);
 	for key in [left, right] {
 		d.key(key, Pressed, 1);
 		assert!(!d.launch_focus);

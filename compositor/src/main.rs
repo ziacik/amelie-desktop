@@ -98,7 +98,7 @@ struct Desktop {
 	#[cfg(feature = "standalone")]
 	restart_panel: bool,
 	panel_pid: Option<u32>,
-	focus_pid: Option<u32>,
+	launcher: Option<focus::Launcher>,
 	launch_focus: bool,
 }
 
@@ -269,7 +269,7 @@ impl<B: 'static> Server<B> {
 		self.events.dispatch(None, &mut self.state)?;
 		if std::mem::take(&mut self.state.desktop.launch_focus)
 			&& let Some(mode) = self.state.desktop.focus_mode
-			&& self.state.desktop.focus_pid.is_none()
+			&& self.state.desktop.launcher.is_none()
 			&& self.state.desktop.focused
 			&& !self.state.desktop.quit
 			&& self.state.desktop.exclusive.is_none()
@@ -449,7 +449,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		#[cfg(feature = "standalone")]
 		restart_panel: false,
 		panel_pid: None,
-		focus_pid: None,
+		launcher: None,
 		launch_focus: false,
 	})
 }

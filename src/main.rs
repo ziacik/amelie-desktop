@@ -49,6 +49,7 @@ enum Msg {
 	Focus,
 	Animate,
 	Close,
+	DismissFocus,
 	Search(String),
 	Step(isize),
 	Horizontal(isize),
@@ -242,6 +243,7 @@ impl Desktop {
 			return Task::none();
 		}
 		match msg {
+			Msg::DismissFocus => return iced::exit(),
 			Msg::Proposed(id, plan) => {
 				if id == self.generation && matches!(self.proposal, Proposal::Planning { .. }) {
 					self.proposal = Proposal::Idle;
@@ -517,6 +519,19 @@ impl Desktop {
 	}
 }
 
+// Observe the compositor closing its end without consuming proposal replies.
+fn focus_dismissal() -> Task<Msg> {
+	use rustix::event::{PollFd, PollFlags, poll};
+	let (tx, rx) = futures::channel::oneshot::channel();
+	std::thread::spawn(move || {
+		let stdin = std::io::stdin();
+		let mut fds = [PollFd::new(&stdin, PollFlags::RDHUP)];
+		while poll(&mut fds, None) == Err(rustix::io::Errno::INTR) {}
+		let _ = tx.send(());
+	});
+	Task::perform(rx, |_| Msg::DismissFocus)
+}
+
 fn settings(mode: Mode, output: Option<String>) -> LayerShellSettings {
 	let panel = mode == Mode::Panel;
 	let edges = Anchor::Left | Anchor::Right | Anchor::Top;
@@ -610,6 +625,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 			let (mut d, t) = Desktop::boot(mode);
 			d.smithay = smithay;
 			d.planner = planner;
+			if smithay && mode == Mode::Launcher {
+				return (d, Task::batch([t, focus_dismissal()]));
+			}
 			(d, t)
 		},
 		move || format!("amelie-{command}"),
