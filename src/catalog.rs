@@ -126,6 +126,7 @@ impl App {
 	pub fn launch(&self) -> Result<(), String> {
 		// GIO handles quoting, field codes, terminal applications and D-Bus activation.
 		let result = Command::new("gio")
+			.stdin(std::process::Stdio::null())
 			.arg("launch")
 			.arg(&self.path)
 			.status()

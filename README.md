@@ -126,6 +126,18 @@ cargo build --locked
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
+## Sign in to Amelie Smithay
+
+**Amélie – Smithay** runs directly on the hardware. This session has no screen lock or safe suspend. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
+
+1. With the [hardware dependencies](#test-smithay-on-one-monitor) and `gio` installed, run `./scripts/standalone-session.sh install-smithay` as your regular user. The installer uses sudo for the two release binaries in `/usr/local/lib/amelie-smithay/` and the [GDM entry](session/amelie-smithay.desktop). The terminal trial and previous desktop have separate paths.
+2. Save work, log out, select your account and choose **Amélie – Smithay** from the GDM gear menu. Expect the panel on a dark background. There is no startup terminal or one-minute keyboard deadline.
+3. Click **Amélie** or press **F7**. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
+4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Press F7, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and confirm **Aktivovať**.
+5. Save work and close applications. Click **Odhlásiť sa** on the panel, then confirm **Odhlásiť sa?**. Logout ends the compositor immediately. Ctrl+Alt+Backspace is the emergency exit. Verify that GDM returns and the fallback session still starts.
+
+To remove only this entry and its binaries, run `./scripts/standalone-session.sh uninstall-smithay` from the fallback desktop. Record physical startup, input, logout and fallback results in [#18](https://github.com/ziacik/amelie-desktop/issues/18).
+
 ## Test Smithay on one monitor
 
 This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME or the existing Amélie Desktop available in GDM. Start with **one connected monitor**. For additional displays see [the hardware procedure](#test-three-physical-monitors).

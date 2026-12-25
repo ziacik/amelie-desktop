@@ -23,3 +23,4 @@
 - [ADR 0021 — Exercise Focus through a private nested session](0021-focus-fixture.md)
 - [ADR 0022 — Classify explicit Focus requests on loopback](0022-focus-provider.md) (superseded)
 - [ADR 0023 — Use Codex with ChatGPT sign-in for optional Focus proposals](0023-focus-codex.md)
+- [ADR 0024 — Give the Smithay desktop its own GDM entry](0024-smithay-session.md)

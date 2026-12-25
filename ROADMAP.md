@@ -54,6 +54,6 @@ The [standalone Smithay trial](README.md#test-smithay-on-one-monitor) in [#18](h
 
 - [#18 Validate a standalone session on Manjaro](https://github.com/ziacik/amelie-desktop/issues/18)
 
-The first [separate GDM session](docs/decisions/0019-standalone.md) was reported working on one monitor. Automated tests cover moves, unplug, restore and reconnect on virtual outputs. Keep #18 open with `needs-testing` until the updated build passes the [physical checks](README.md#test-three-physical-monitors). Record startup, input, clean logout and fallback, a lower advertised refresh and three physical outputs including unplug and reconnect.
+The [Smithay desktop](README.md#sign-in-to-amelie-smithay) has its own GDM entry for the panel and Focus. Verify login, application launch and logout on hardware. The first [separate GDM session](docs/decisions/0019-standalone.md) was reported working on one monitor. Automated tests cover moves, unplug, restore and reconnect on virtual outputs. Keep #18 open with `needs-testing` until the updated build passes the [physical checks](README.md#test-three-physical-monitors). Record startup, input, clean logout and fallback, a lower advertised refresh and three physical outputs including unplug and reconnect.
 
 Expand M4 before hardware cutover. Later stages describe outcomes and carry no delivery dates.

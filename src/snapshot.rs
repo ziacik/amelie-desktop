@@ -51,6 +51,16 @@ mod tests {
 	};
 
 	#[test]
+	#[ignore = "manual Smithay panel render"]
+	fn render_smithay_panel() {
+		let mut state = Desktop::new(Mode::Panel);
+		state.smithay = true;
+		render("target/smithay-panel.png".into(), &state).unwrap();
+		state.confirm = Some(crate::Action::Logout);
+		render("target/smithay-logout.png".into(), &state).unwrap();
+	}
+
+	#[test]
 	#[ignore = "manual Focus render"]
 	fn render_proposal() {
 		let mut state = Desktop::new(Mode::Preview);

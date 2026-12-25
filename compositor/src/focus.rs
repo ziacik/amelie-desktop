@@ -1,4 +1,4 @@
-//! Private channel to one compositor-launched Focus in the nested trial.
+//! Private channel to one compositor-launched Focus.
 use super::{Desktop, Server};
 use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, WindowId};
 use calloop::{Interest, Mode, PostAction, generic::Generic};
@@ -103,19 +103,74 @@ impl Preview {
 }
 
 impl<B: 'static> Server<B> {
-	pub fn launch_focus(&self, mode: &str) -> super::Result<()> {
+	fn shell_child(&self, mode: &str) -> super::Result<(UnixStream, u32)> {
 		let (channel, child) = UnixStream::pair()?;
 		channel.set_nonblocking(true)?;
-		let mut launcher = Command::new(std::env::current_exe()?.with_file_name("amelie-desktop"))
+		// Do not pass calloop's blocked signals on to Focus and its children.
+		let mut command = Command::new("/usr/bin/env");
+		// GDM may omit the directory used by the per-user Codex installer.
+		if matches!(mode, "codex" | "smithay-focus")
+			&& let Some(home) = std::env::home_dir()
+			&& let Some(path) = std::env::var_os("PATH")
+		{
+			let paths = std::env::split_paths(&path).chain([home.join(".local/bin")]);
+			command.env("PATH", std::env::join_paths(paths)?);
+		}
+		#[cfg(test)]
+		let executable =
+			std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/amelie-desktop");
+		if matches!(mode, "smithay-panel" | "smithay-focus") {
+			command.env("ICED_BACKEND", "tiny-skia");
+		}
+		#[cfg(not(test))]
+		let executable = std::env::current_exe()?.with_file_name("amelie-desktop");
+		let mut launcher = command
+			.arg("--default-signal=INT,TERM,CHLD")
+			.arg(executable)
 			.arg(mode)
 			.env_remove("WAYLAND_SOCKET")
 			.env("WAYLAND_DISPLAY", &self.name)
 			.stdin(OwnedFd::from(child))
 			.spawn()?;
-		let mut preview = Preview::new(launcher.id());
+		let pid = launcher.id();
 		std::thread::spawn(move || {
 			let _ = launcher.wait();
 		});
+		Ok((channel, pid))
+	}
+	#[cfg(any(feature = "standalone", test))]
+	pub fn launch_panel(&mut self) -> super::Result<()> {
+		let (channel, pid) = self.shell_child("smithay-panel")?;
+		self.events.handle().insert_source(
+			Generic::new(channel, Interest::READ, Mode::Level),
+			move |_, source, state| {
+				let mut stream: &UnixStream = source;
+				let desktop = &mut state.desktop;
+				let mut byte = [0];
+				match stream.read(&mut byte) {
+					Ok(1) => match byte[0] {
+						b'F' => desktop.launch_focus = true,
+						b'Q' if desktop.focused && desktop.exclusive.is_none() => {
+							desktop.quit = true
+						}
+						_ => {}
+					},
+					Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+					_ => {
+						desktop.panel_pid = None;
+						return Ok(PostAction::Remove);
+					}
+				}
+				Ok(PostAction::Continue)
+			},
+		)?;
+		self.state.desktop.panel_pid = Some(pid);
+		Ok(())
+	}
+
+	pub fn launch_focus(&mut self, mode: &str) -> super::Result<()> {
+		let (channel, pid) = self.shell_child(mode)?;
+		let mut preview = Preview::new(pid);
 		self.events.handle().insert_source(
 			Generic::new(channel, Interest::READ, Mode::Level),
 			move |_, source, state| {
@@ -126,7 +181,10 @@ impl<B: 'static> Server<B> {
 					Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
 						return Ok(PostAction::Continue);
 					}
-					_ => return Ok(PostAction::Remove),
+					_ => {
+						state.desktop.focus_pid = None;
+						return Ok(PostAction::Remove);
+					}
 				}
 				let mut reply = match preview.request(&mut state.desktop, byte[0]) {
 					Ok(rows) => rows,
@@ -138,10 +196,12 @@ impl<B: 'static> Server<B> {
 				Ok(if stream.write_all(reply.as_bytes()).is_ok() {
 					PostAction::Continue
 				} else {
+					state.desktop.focus_pid = None;
 					PostAction::Remove
 				})
 			},
 		)?;
+		self.state.desktop.focus_pid = Some(pid);
 		Ok(())
 	}
 }

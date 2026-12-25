@@ -253,6 +253,20 @@ impl Desktop {
 					}
 					return FilterResult::Intercept(None);
 				}
+				if desktop.focus_mode.is_some()
+					&& code == Keycode::new(73)
+					&& state == KeyState::Pressed
+					&& !mods.ctrl
+					&& !mods.alt
+					&& !mods.logo
+					&& !mods.shift
+				{
+					desktop.consumed.push(code);
+					if desktop.exclusive.is_none() && desktop.focused && desktop.drag.is_none() {
+						desktop.launch_focus = true;
+					}
+					return FilterResult::Intercept(None);
+				}
 				if desktop.exclusive.is_none()
 					&& state == KeyState::Pressed
 					&& mods.alt
