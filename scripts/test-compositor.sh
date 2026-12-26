@@ -37,7 +37,7 @@ grep -Fx "WAYLAND_DISPLAY=$nested" "$tmp/ready"
 socket="$XDG_RUNTIME_DIR/$nested"
 [[ -S $socket && ! $socket -ef $host ]]
 WAYLAND_DISPLAY="$nested" timeout 10 wayland-info >"$tmp/globals"
-for interface in wl_compositor wl_shm wl_seat wl_output xdg_wm_base zxdg_output_manager_v1 wp_viewporter zwlr_layer_shell_v1; do
+for interface in wl_compositor wl_shm wl_seat wl_data_device_manager wl_output xdg_wm_base zxdg_output_manager_v1 wp_viewporter zwlr_layer_shell_v1; do
 	grep -F "'$interface'" "$tmp/globals"
 done
 

@@ -30,3 +30,4 @@
 - [ADR 0028 — Publish the installed desktop socket before application activation](0028-activation.md)
 - [ADR 0029 — Handle brightness keys in the installed Smithay session](0029-brightness.md)
 - [ADR 0030 — Route Smithay audio keys through WirePlumber](0030-audio.md)
+- [ADR 0031 — Follow keyboard focus for Wayland clipboard offers](0031-clipboard.md)

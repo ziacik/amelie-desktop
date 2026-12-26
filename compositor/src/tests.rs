@@ -335,15 +335,23 @@ fn floating_client() {
 	assert_eq!(desktop.windows[0].floating, saved);
 }
 
-#[test]
-#[ignore = "requires foot and the built shell, exercised by scripts/test-compositor.sh"]
-fn panel_and_focus() {
-	let dir = tempfile::tempdir().unwrap();
-	let socket = ListeningSocket::bind_absolute(dir.path().join("display")).unwrap();
-	let mut display = Display::<Desktop>::new().unwrap();
-	let mut desktop = new_desktop(display.handle()).unwrap();
-	desktop.configure_nested((960, 600).into(), 1);
-	let mut wait = |desktop: &mut Desktop, ready: &dyn Fn(&Desktop) -> bool| {
+struct TestDisplay {
+	socket: ListeningSocket,
+	display: Display<Desktop>,
+}
+
+impl TestDisplay {
+	fn new(path: &std::path::Path) -> (Desktop, Self) {
+		let socket = ListeningSocket::bind_absolute(path.join("display")).unwrap();
+		let display = Display::<Desktop>::new().unwrap();
+		let mut desktop = new_desktop(display.handle()).unwrap();
+		desktop.configure_nested((960, 600).into(), 1);
+		(desktop, Self { socket, display })
+	}
+
+	#[track_caller]
+	fn wait(&mut self, desktop: &mut Desktop, ready: impl Fn(&Desktop) -> bool) {
+		let Self { socket, display } = self;
 		let start = Instant::now();
 		while !ready(desktop) {
 			assert!(
@@ -358,14 +366,109 @@ fn panel_and_focus() {
 					.insert_client(stream, Arc::new(ClientState::default()))
 					.unwrap();
 			}
-			display.dispatch_clients(desktop).unwrap();
+			desktop.dispatch_clients(display).unwrap();
 			for screen in &desktop.screens {
 				send_frames(desktop, screen);
 			}
 			display.flush_clients().unwrap();
 			thread::sleep(Duration::from_millis(5));
 		}
+	}
+}
+
+#[test]
+#[ignore = "requires GTK 3, PyGObject and the built shell, exercised by scripts/test-compositor.sh"]
+fn clipboard_between_clients() {
+	let dir = tempfile::tempdir().unwrap();
+	let (mut desktop, mut display) = TestDisplay::new(dir.path());
+	let launch = |name| {
+		TestClient(
+			Command::new("/usr/bin/python3")
+				.args([
+					concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/clipboard-probe.py"),
+					name,
+				])
+				.current_dir(dir.path())
+				.env_remove("WAYLAND_SOCKET")
+				.env("GDK_BACKEND", "wayland")
+				.env("WAYLAND_DISPLAY", dir.path().join("display"))
+				.spawn()
+				.unwrap(),
+		)
 	};
+	let tap = |d: &mut Desktop, code| {
+		d.key(Keycode::new(code), Pressed, 1);
+		d.key(Keycode::new(code), Released, 2);
+	};
+	let switch = |d: &mut Desktop| {
+		d.key(Keycode::new(64), Pressed, 1);
+		tap(d, 23);
+		d.key(Keycode::new(64), Released, 3);
+	};
+	let _first = launch("first");
+	display.wait(&mut desktop, |d| d.windows.len() == 1);
+	let second = launch("second");
+	display.wait(&mut desktop, |d| d.windows.len() == 2);
+	let first_id = desktop.windows[0].id;
+	let check = |display: &mut TestDisplay, d: &mut Desktop, name: &str, code| {
+		let marker = dir.path().join(name);
+		tap(d, code);
+		display.wait(d, |_| {
+			marker.exists() || dir.path().join("unexpected").exists()
+		});
+		assert!(marker.exists(), "failed {name}");
+	};
+	tap(&mut desktop, 67); // F1 copies the focused client's sample
+	display.wait(&mut desktop, |d| d.clipboard_owner.is_some());
+	let previous = desktop.clipboard_owner.clone();
+	desktop.motion((930., 300.).into(), 1);
+	desktop.click();
+	assert_active(&desktop, first_id);
+	check(&mut display, &mut desktop, "first.pasted", 68);
+	tap(&mut desktop, 67);
+	display.wait(&mut desktop, |d| {
+		d.clipboard_owner.is_some() && d.clipboard_owner != previous
+	});
+	switch(&mut desktop);
+	desktop.host_focus(false);
+	desktop.host_focus(true);
+	let mut focus = TestClient(
+		Command::new(concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/../target/debug/amelie-desktop"
+		))
+		.arg("launcher")
+		.env_remove("WAYLAND_SOCKET")
+		.env("XDG_RUNTIME_DIR", dir.path())
+		.env("WAYLAND_DISPLAY", "display")
+		.env("ICED_BACKEND", "tiny-skia")
+		.spawn()
+		.unwrap(),
+	);
+	display.wait(&mut desktop, |d| d.exclusive.is_some());
+	tap(&mut desktop, 9);
+	display.wait(&mut desktop, |d| d.exclusive.is_none());
+	assert!(focus.0.wait().unwrap().success());
+	check(&mut display, &mut desktop, "second.pasted", 68);
+	switch(&mut desktop);
+	tap(&mut desktop, 69); // F3 clears the owner's selection
+	display.wait(&mut desktop, |d| d.clipboard_owner.is_none());
+	switch(&mut desktop);
+	check(&mut display, &mut desktop, "second.empty", 70);
+	tap(&mut desktop, 67);
+	display.wait(&mut desktop, |d| d.clipboard_owner.is_some());
+	switch(&mut desktop);
+	drop(second);
+	display.wait(&mut desktop, |d| d.windows.len() == 1);
+	check(&mut display, &mut desktop, "first.empty", 70);
+}
+
+#[test]
+#[ignore = "requires foot and the built shell, exercised by scripts/test-compositor.sh"]
+fn panel_and_focus() {
+	let dir = tempfile::tempdir().unwrap();
+	let (mut desktop, mut display) = TestDisplay::new(dir.path());
+	let mut wait = |d: &mut Desktop, ready: &dyn Fn(&Desktop) -> bool| display.wait(d, ready);
 	let launch = |app: &str, args: &[&str]| {
 		TestClient(
 			Command::new(app)
