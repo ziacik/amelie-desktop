@@ -923,6 +923,17 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 		)
 		.unwrap();
 	server.launch_panel().unwrap();
+	let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.parent()
+		.unwrap();
+	let mut background = Command::new(repo.join("target/amelie-still"));
+	background
+		.arg(repo.join("assets/montmartre.png"))
+		.env("WAYLAND_DISPLAY", &server.name)
+		.env("AMELIE_WALLPAPER_NAMESPACE", "test-background")
+		.env_remove("WAYLAND_SOCKET");
+	server.state.desktop.wallpaper_namespace = Some("test-background".into());
+	let _still = TestClient(background.spawn().unwrap());
 	let wait = |server: &mut Server<()>, ready: &dyn Fn(&Desktop) -> bool| {
 		let start = Instant::now();
 		loop {
@@ -941,7 +952,16 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 			}
 		}
 	};
-	wait(&mut server, &|d| d.visible_layers.len() == 1);
+	wait(&mut server, &|d| {
+		d.visible_layers.len() == 1
+			&& d.screens[0].wallpaper.as_ref().is_some_and(|layer| {
+				smithay::backend::renderer::utils::with_renderer_surface_state(
+					layer.wl_surface(),
+					|state| state.buffer().is_some(),
+				)
+				.unwrap_or(false)
+			})
+	});
 	let click = |server: &mut Server<()>, x: f64| {
 		let d = &mut server.state.desktop;
 		d.pointer_motion((x, 20.).into(), 1);
@@ -962,7 +982,18 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 			.unwrap(),
 	);
 	wait(&mut server, &|d| d.windows.len() == 1);
-	let id = server.state.desktop.windows[0].id;
+	let d = &server.state.desktop;
+	let id = d.windows[0].id;
+	let screen = &d.screens[0];
+	let stack: Vec<_> = d.paint_order(screen).map(|(root, _)| root).collect();
+	assert_eq!(
+		stack,
+		[
+			&d.visible_layers[0].1,
+			d.windows[0].surface.wl_surface(),
+			screen.wallpaper.as_ref().unwrap().wl_surface()
+		]
+	);
 	click(&mut server, 50.);
 	wait(&mut server, &|d| d.exclusive.is_some());
 	tap(&mut server, 9);

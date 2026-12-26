@@ -49,6 +49,7 @@ while [[ -e $socket ]]; do
 		case $current in
 			video:*) bad_video=$current ;;
 			image:*) bad_image=$current ;;
+			default:*) current= ;;
 		esac
 	fi
 	next="default:$root/montmartre.png"
@@ -73,5 +74,10 @@ while [[ -e $socket ]]; do
 			fi
 		fi
 	fi
-	sleep 2
+	if [[ -n ${AMELIE_WALLPAPER_NAMESPACE:-} ]]; then
+		# A timeout polls state again. EOF means the compositor has stopped.
+		read -r -t 2 || (( $? > 128 )) || exit 0
+	else
+		sleep 2
+	fi
 done

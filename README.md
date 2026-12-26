@@ -117,10 +117,11 @@ After 45 seconds, a failed login or an unsupported answer, local search remains 
 
 ### Automated checks
 
-For an automated check, install `wayland-utils`, `foot`, GTK 3 and PyGObject for the system Python (`gtk3` and `python-gobject` on Manjaro) and run
+For an automated check, install the [wallpaper dependencies](#sign-in-to-amelie), FFmpeg, `wayland-utils`, `foot`, GTK 3 and PyGObject for the system Python (`gtk3` and `python-gobject` on Manjaro) and run
 
 ```sh
 cargo build --locked
+./scripts/build-video.sh
 ./scripts/test-compositor.sh
 ```
 
@@ -134,8 +135,8 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 **Amélie** runs directly on the hardware. This session has no screen lock or safe suspend. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
-1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. Run `./scripts/standalone-session.sh install` as your regular user. The installer builds both release binaries, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
-2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel on a dark background. There is no startup terminal or one-minute keyboard deadline.
+1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper helpers install `jq`, libmpv, EGL, OpenGL and PAM development files (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd` and `pam`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
+2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel over the current local wallpaper or the bundled Montmartre image. There is no startup terminal or one-minute keyboard deadline.
 3. Click **Amélie** or tap either **Super** key alone. Focus opens on release. Tap Super again or press Esc to return to the previous window, then reopen Focus. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
 4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and confirm **Aktivovať**.
 5. Save work and close applications. Click **Odhlásiť sa** on the panel, then confirm **Odhlásiť sa?**. Logout ends the compositor immediately. Ctrl+Alt+Backspace is the emergency exit. Verify that GDM returns and the fallback session still starts.
@@ -143,6 +144,15 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.
 
 After an upgrade, choose **Amélie** in GDM once. Check that the menu has just one Amélie entry and that `echo "$XDG_SESSION_DESKTOP"` prints `amelie` after login. Rerun the install command to update. To remove the desktop, run `./scripts/standalone-session.sh uninstall` from GNOME.
+
+### Test the wallpaper
+
+Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) reads the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (by default `~/.config/ai-wallpaper/state.json`) at login and every two seconds. It only plays local files. The bundled picture works without ai-wallpaper.
+
+1. For [#27](https://github.com/ziacik/amelie-desktop/issues/27), use `wallpaper history` and note the active entry. Choose an existing video with `wallpaper restore <id-prefix>`. Check that it loops silently and fills every display without stretching. Switch to a still and back without logging out. Restore the original selection afterwards.
+2. Open Focus from the panel, type in a terminal and move a window between displays. The background stays behind all three and never takes focus. Repeat with Super+D once [#26](https://github.com/ziacik/amelie-desktop/issues/26) lands.
+3. Unplug and reconnect an external display. Check coverage on the remaining and returning outputs. Switch away to a VT and return. Check playback again after a physical suspend and resume once [safe suspend](https://github.com/ziacik/amelie-desktop/issues/23) is available.
+4. Save work and log out. From another session check that the old session’s `amelie-video` or `amelie-still` process has exited. Keep personal paths and wallpaper history out of reports.
 
 ### Test brightness keys
 
@@ -224,7 +234,7 @@ Use the [same console diagnostic](#test-smithay-on-one-monitor). This trial supp
 
 ## Wayland helper tests
 
-The [wallpaper supervisor](session/wallpaper) and [native clients](session/video) for still images, video and screen locking run in isolated tests. CI exercises them with a virtual output and a test PAM configuration. They are not installed with the desktop. Wallpaper integration and screen locking remain on the [roadmap](ROADMAP.md).
+The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private socket, synthetic media and surfaceless EGL. It checks pixels across three outputs, two loops, a pause in frame callbacks, output changes, decoder failure and logout. Run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor playback_on_smithay -- --ignored` with FFmpeg installed. CI also runs the [native clients](session/video) on a virtual output. The lock client uses a test PAM configuration and remains outside the installed desktop.
 
 ## Development
 

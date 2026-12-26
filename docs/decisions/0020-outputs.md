@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-25 · [#18](https://github.com/ziacik/amelie-desktop/issues/18) · Supersedes the single-output assumptions in [ADR 0015](0015-geometry.md), [ADR 0018](0018-layers.md) and [ADR 0019](0019-standalone.md).
 
+[ADR 0034](0034-wallpaper.md) supersedes layer transfer on disconnect for wallpaper surfaces.
+
 ## Rationale
 
 Moving a window, unplugging a monitor and restoring a minimized window should use the same rules in a development window and a hardware session. A nested test can exercise these rules with real Wayland clients while physical displays are unavailable. Only hardware can verify connector detection, refresh changes, simultaneous scanout and recovery through GDM.

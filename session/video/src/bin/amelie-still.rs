@@ -84,7 +84,10 @@ impl OutputHandler for App {
 			q,
 			surface,
 			Layer::Background,
-			Some("amelie-wallpaper"),
+			Some(
+				env::var("AMELIE_WALLPAPER_NAMESPACE")
+					.unwrap_or_else(|_| "amelie-wallpaper".into()),
+			),
 			Some(&monitor),
 		);
 		layer.set_anchor(Anchor::all());

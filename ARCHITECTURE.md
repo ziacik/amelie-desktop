@@ -10,6 +10,8 @@ The [output layout](compositor/src/outputs.rs) publishes a Wayland output and a 
 
 The [standalone trial](docs/decisions/0019-standalone.md) uses libseat, libinput and DRM/KMS on the primary GPU. The [hardware backend](compositor/src/standalone.rs) shares one renderer across outputs. Each has a GBM surface, a redraw flag and at most one outstanding page flip. On udev changes and seat resume it [matches connectors to controllers](compositor/src/standalone/monitors.rs) and reuses unchanged surfaces. The [console diagnostic](README.md#test-smithay-on-one-monitor) starts a terminal on the private socket. The [Smithay desktop](docs/decisions/0024-smithay-session.md) uses the same backend with a persistent panel, private launcher and separate logout channel. One worker handles [brightness](docs/decisions/0029-brightness.md) and [audio keys](docs/decisions/0030-audio.md) off the compositor thread and sends confirmed levels and mute states to the panel.
 
+The [wallpaper supervisor](session/wallpaper) watches the current local selection and runs one video or still client. Each [background surface](docs/decisions/0034-wallpaper.md) belongs to one output and receives frame callbacks behind the application stack. A video commit schedules only that output. The input path and panel work area exclude the wallpaper.
+
 ## Target boundaries
 
 | Owner | Responsibility |

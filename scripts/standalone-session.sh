@@ -24,6 +24,11 @@ menu="$root/usr/share/wayland-sessions"
 dir="$lib/amelie"
 marker="$dir/.amelie-v1"
 entry="$menu/amelie.desktop"
+retired="$lib/amelie-desktop"
+# ai-wallpaper probes this exact executable before it saves an animated selection.
+probe="$retired/amelie-video"
+target=../amelie/amelie-video
+helpers=(wallpaper amelie-video amelie-still montmartre.png)
 
 refuse() {
 	echo "Cieľ nepatrí inštalátoru Amélie alebo bol upravený: $1" >&2
@@ -34,11 +39,17 @@ check_dir() {
 	local path=$1 owner=$2 file
 	[[ ! -L $path && ! -L $owner ]] || refuse "$path"
 	[[ ! -e $path || -f $owner ]] || refuse "$path"
-	for file in "$path/amelie-compositor" "$path/amelie-desktop"; do
+	for file in "$path/amelie-compositor" "$path/amelie-desktop" "${helpers[@]/#/$path/}"; do
 		[[ ! -L $file && ( ! -e $file || -f $file ) ]] || refuse "$file"
 	done
 }
 
+[[ ! -L $retired && ( ! -e $retired || -d $retired ) ]] || refuse "$retired"
+if [[ -L $probe ]]; then
+	[[ -f $marker && $(readlink "$probe") == "$target" ]] || refuse "$probe"
+elif [[ -e $probe && ! -f $retired/.amelie-session-v1 ]]; then
+	refuse "$probe"
+fi
 [[ ! -L $entry && ( ! -e $entry || -f $entry ) ]] || refuse "$entry"
 if [[ $1 == uninstall ]]; then
 	check_dir "$dir" "$marker"
@@ -46,7 +57,11 @@ if [[ $1 == uninstall ]]; then
 		[[ -f $marker ]] && cmp -s session/amelie.desktop "$entry" || refuse "$entry"
 	fi
 	[[ -f $marker ]] || exit 0
-	"${admin[@]}" rm -f -- "$entry" "$dir/amelie-compositor" "$dir/amelie-desktop" "$marker"
+	if [[ -L $probe ]]; then
+		"${admin[@]}" rm -- "$probe"
+		"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$retired"
+	fi
+	"${admin[@]}" rm -f -- "${helpers[@]/#/$dir/}" "$entry" "$dir/amelie-compositor" "$dir/amelie-desktop" "$marker"
 	"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$dir"
 	exit 0
 fi
@@ -54,7 +69,6 @@ fi
 # Check all obsolete installations before changing any of them.
 previous="$lib/amelie-smithay"
 trial="$lib/amelie-standalone"
-retired="$lib/amelie-desktop"
 # Keep the old marker until both registrations have been retired. A retry
 # after the directory rename must still recognize the installation.
 panel_marker="$previous/.amelie-smithay-v1"
@@ -93,10 +107,16 @@ fi
 
 if [[ -z $root ]]; then
 	test -x /usr/bin/gio || { echo "Chýba /usr/bin/gio." >&2; exit 1; }
+	command -v jq >/dev/null || { echo "Chýba jq." >&2; exit 1; }
+	./scripts/build-video.sh
 	cargo build --locked --release --target-dir target -p amelie-compositor -p amelie-desktop --features amelie-compositor/standalone
 fi
 test -x target/release/amelie-compositor
 test -x target/release/amelie-desktop
+test -x target/amelie-video
+test -x target/amelie-still
+test -x session/wallpaper
+test -r assets/montmartre.png
 
 # Rename the running compositor's directory so it can still find its sibling shell.
 if [[ -d $previous ]]; then
@@ -104,6 +124,8 @@ if [[ -d $previous ]]; then
 fi
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-compositor target/release/amelie-desktop "$dir/"
+"${admin[@]}" install -m755 session/wallpaper target/amelie-video target/amelie-still "$dir/"
+"${admin[@]}" install -m644 assets/montmartre.png "$dir/"
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
 "${admin[@]}" rm -f -- "$menu/amelie-smithay.desktop" "$menu/amelie-standalone.desktop" "$dir/.amelie-smithay-v1"
 if [[ -f $trial/.amelie-standalone-v1 ]]; then
@@ -113,5 +135,9 @@ fi
 if [[ -f $retired/.amelie-session-v1 ]]; then
 	"${admin[@]}" rm -f -- "$retired"/{amelie-desktop,amelie-lock,amelie-still,amelie-video,controls.sh,hyprland.lua,monitors.py,montmartre.png,wallpaper,.amelie-session-v1}
 	"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$retired"
+fi
+if [[ ! -L $probe ]]; then
+	"${admin[@]}" mkdir -p -- "$retired"
+	"${admin[@]}" ln -sT -- "$target" "$probe"
 fi
 printf 'Relácia Amélie je pripravená v %s\n' "$entry"

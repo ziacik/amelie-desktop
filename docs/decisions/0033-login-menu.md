@@ -2,6 +2,8 @@
 
 Accepted · [#18](https://github.com/ziacik/amelie-desktop/issues/18) · Supersedes the transition rules in [ADR 0003](0003-smithay.md), [ADR 0019](0019-standalone.md) and [ADR 0024](0024-smithay-session.md)
 
+[ADR 0034](0034-wallpaper.md) updates the installation policy for wallpaper helpers.
+
 ## Rationale
 
 The owner chose Smithay as the only compositor for Amélie. Maintaining another desktop duplicates input, output and session policy. Multiple similar login choices also make it easy to start a terminal trial by mistake.

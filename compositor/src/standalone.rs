@@ -266,10 +266,12 @@ impl Hardware {
 		// A connector can disappear between the probe and queue_buffer. Keep
 		// presenting on the other outputs while udev catches up.
 		let redraw = std::mem::take(&mut desktop.redraw);
+		for (scanout, screen) in self.scanouts.iter_mut().zip(&mut desktop.screens) {
+			scanout.dirty |= redraw | std::mem::take(&mut screen.wallpaper_dirty);
+		}
 		let mut screens = desktop.screens.iter();
 		self.scanouts.retain_mut(|scanout| {
 			let screen = screens.next().expect("published scanout");
-			scanout.dirty |= redraw;
 			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer, &mut self.theme) {
 				eprintln!("Výstup {} zlyhal: {error}", scanout.output.name());
 				return false;
@@ -485,8 +487,18 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 
 	// Only the installed desktop owns the user activation environment.
 	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
+	let mut wallpaper = None;
 	if smithay_shell {
 		server.launch_panel()?;
+		let helper = env::current_exe()?.with_file_name("wallpaper");
+		let mut command = server
+			.state
+			.desktop
+			.wallpaper_command(server.name.as_ref(), &helper)?;
+		match command.spawn() {
+			Ok(child) => wallpaper = Some(child),
+			Err(error) => eprintln!("Tapetu sa nepodarilo spustiť: {error}"),
+		}
 		// A panel crash must not end the desktop or start an unbounded restart loop.
 		handle.insert_source(
 			Timer::from_duration(Duration::from_secs(3)),
@@ -510,7 +522,12 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 			},
 		)?;
 	}
-	run_session(server, smithay_shell)
+	let result = run_session(server, smithay_shell);
+	if let Some(mut child) = wallpaper {
+		// wait drops the private stdin pipe, waking the supervisor on logout.
+		let _ = child.wait();
+	}
+	result
 }
 
 fn run_session(mut server: Server<Hardware>, smithay_shell: bool) -> Result<()> {

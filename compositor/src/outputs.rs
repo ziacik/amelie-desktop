@@ -7,6 +7,7 @@ use smithay::{
 	output::{Mode, Output, PhysicalProperties, Subpixel},
 	reexports::wayland_server::backend::GlobalId,
 	utils::{Logical, Physical, Point, Size},
+	wayland::shell::wlr_layer::LayerSurface,
 };
 
 pub struct Screen {
@@ -14,6 +15,8 @@ pub struct Screen {
 	pub output: Output,
 	pub rect: Rect,
 	pub area: Rect,
+	pub wallpaper: Option<LayerSurface>,
+	pub wallpaper_dirty: bool,
 	global: GlobalId,
 }
 
@@ -95,22 +98,24 @@ impl Desktop {
 			{
 				output.delete_mode(previous);
 			}
-			let (id, global) = if let Some(index) = old.iter().position(|s| s.output == output) {
-				let screen = old.remove(index);
-				(screen.id, screen.global)
+			let screen = if let Some(index) = old.iter().position(|s| s.output == output) {
+				let mut screen = old.remove(index);
+				screen.rect = rect;
+				screen.area = rect;
+				screen.configure_wallpaper();
+				screen
 			} else {
-				(
-					self.ids.output(),
-					output.create_global::<Desktop>(&self.clients),
-				)
+				Screen {
+					id: self.ids.output(),
+					global: output.create_global::<Desktop>(&self.clients),
+					output,
+					wallpaper: None,
+					wallpaper_dirty: false,
+					rect,
+					area: rect,
+				}
 			};
-			self.screens.push(Screen {
-				id,
-				output,
-				global,
-				rect,
-				area: rect,
-			});
+			self.screens.push(screen);
 		}
 		for screen in old {
 			for w in &mut self.windows {
@@ -118,6 +123,9 @@ impl Desktop {
 					screen.output.leave(w.surface.wl_surface());
 					w.output = None;
 				}
+			}
+			if let Some(layer) = &screen.wallpaper {
+				layer.send_close();
 			}
 			self.detach_layers(&screen);
 			self.clients.remove_global::<Desktop>(screen.global);

@@ -21,6 +21,10 @@ if [[ $1 == --palette ]]; then
 	head -c 1024 /dev/zero
 	exit 0
 fi
+if [[ ${!#} == */montmartre.png && ! -e $log.retry ]]; then
+	touch "$log.retry"
+	exit 1
+fi
 echo "${0##*/} $*" >> "$log"
 [[ ${!#} != */broken.mp4 ]] || exit 1
 exec /bin/sleep 60

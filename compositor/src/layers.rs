@@ -21,8 +21,23 @@ impl WlrLayerShellHandler for Desktop {
 		surface: Surface,
 		output: Option<WlOutput>,
 		layer: Layer,
-		_: String,
+		namespace: String,
 	) {
+		if layer == Layer::Background {
+			// Bind the helper to its requested output. It never joins the input
+			// or work-area maps, even if it later requests another layer.
+			if self.wallpaper_namespace.as_ref() == Some(&namespace)
+				&& let Some(resource) = output
+				&& let Some(screen) = self.screens.iter_mut().find(|s| s.output.owns(&resource))
+			{
+				if let Some(old) = screen.wallpaper.replace(surface) {
+					old.send_close();
+				}
+			} else {
+				surface.send_close();
+			}
+			return;
+		}
 		if self.focus_mode == Some("smithay-focus") {
 			let owner = match layer {
 				Layer::Top => self.panel_pid,
@@ -89,6 +104,11 @@ impl Desktop {
 	}
 
 	pub fn remove_layer(&mut self, root: &WlSurface) {
+		if let Some(screen) = self.screens.iter_mut().find(|s| s.owns_wallpaper(root)) {
+			screen.wallpaper = None;
+			screen.wallpaper_dirty = true;
+			return;
+		}
 		let Some(screen) = self.layer_targets.get(root).and_then(|id| self.screen(*id)) else {
 			return;
 		};
@@ -189,6 +209,18 @@ impl Desktop {
 		self.layout();
 	}
 
+	pub fn paint_order<'a>(
+		&'a self,
+		screen: &'a Screen,
+	) -> impl Iterator<Item = (&'a WlSurface, Position)> {
+		self.scene(screen).chain(
+			screen
+				.wallpaper
+				.iter()
+				.map(|layer| (layer.wl_surface(), screen.rect.loc)),
+		)
+	}
+
 	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
 		let id = screen.id;
 		self.visible_layers
@@ -200,5 +232,20 @@ impl Desktop {
 					.filter(move |w| w.output == Some(id))
 					.map(|w| (w.surface.wl_surface(), self.origin(w))),
 			)
+	}
+}
+
+impl Screen {
+	pub fn owns_wallpaper(&self, root: &WlSurface) -> bool {
+		self.wallpaper
+			.as_ref()
+			.is_some_and(|layer| layer.wl_surface() == root)
+	}
+
+	pub fn configure_wallpaper(&self) {
+		if let Some(layer) = &self.wallpaper {
+			layer.with_pending_state(|state| state.size = Some(self.rect.size));
+			layer.send_pending_configure();
+		}
 	}
 }

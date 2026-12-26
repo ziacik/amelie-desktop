@@ -9,6 +9,8 @@ mod shell;
 mod standalone;
 #[cfg(test)]
 mod tests;
+#[cfg(any(feature = "standalone", test))]
+mod wallpaper;
 
 use std::{env, error::Error, os::fd::AsFd, process, sync::Arc};
 
@@ -102,6 +104,7 @@ struct Desktop {
 	focus_mode: Option<&'static str>,
 	#[cfg(feature = "standalone")]
 	restart_panel: bool,
+	wallpaper_namespace: Option<String>,
 	panel_pid: Option<u32>,
 	launcher: Option<focus::Launcher>,
 	launch_focus: bool,
@@ -139,6 +142,11 @@ impl CompositorHandler for Desktop {
 		if matches!(&self.cursor, CursorImageStatus::Surface(root) if root == surface) {
 			cursor::apply_offset(surface);
 		}
+		if let Some(screen) = self.screens.iter_mut().find(|s| s.owns_wallpaper(surface)) {
+			screen.configure_wallpaper();
+			screen.wallpaper_dirty = true;
+			return;
+		}
 		self.commit_layer(surface);
 		self.committed(surface);
 		self.redraw = true;
@@ -166,7 +174,7 @@ fn render(
 			(screen.rect.loc - viewport.loc).to_physical(1),
 			screen.rect.size.to_physical(1),
 		);
-		for (root, position) in desktop.scene(screen) {
+		for (root, position) in desktop.paint_order(screen) {
 			let location = (position - viewport.loc).to_physical(1);
 			let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
 				render_elements_from_surface_tree(
@@ -219,7 +227,7 @@ fn send_frames(desktop: &Desktop, screen: &Screen) {
 			Some(screen.output.clone())
 		});
 	}
-	for (root, _) in desktop.scene(screen) {
+	for (root, _) in desktop.paint_order(screen) {
 		send_frames_surface_tree(root, &screen.output, time, None, |_, _| {
 			Some(screen.output.clone())
 		});
@@ -403,7 +411,7 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 		if desktop.quit {
 			return Ok(());
 		}
-		if desktop.redraw {
+		if desktop.redraw || desktop.screens.iter().any(|s| s.wallpaper_dirty) {
 			draw_nested(desktop, backend, &mut host_cursor)?;
 		}
 	}
@@ -444,6 +452,9 @@ fn draw_nested(
 		for screen in &desktop.screens {
 			send_frames(desktop, screen);
 		}
+	}
+	for screen in &mut desktop.screens {
+		screen.wallpaper_dirty = false;
 	}
 	desktop.redraw = false;
 	Ok(())
@@ -490,6 +501,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		focus_mode: None,
 		#[cfg(feature = "standalone")]
 		restart_panel: false,
+		wallpaper_namespace: None,
 		panel_pid: None,
 		launcher: None,
 		launch_focus: false,

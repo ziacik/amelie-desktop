@@ -204,6 +204,10 @@ impl Player {
 			}
 			for (key, value) in [
 				(c"config", c"no"),
+				// Play only the selected local file, without scripts or linked media.
+				(c"load-scripts", c"no"),
+				(c"access-references", c"no"),
+				(c"demuxer-lavf-o", c"protocol_whitelist=file"),
 				(c"vo", c"libmpv"),
 				(c"hwdec", c"auto"),
 				(c"aid", c"no"),

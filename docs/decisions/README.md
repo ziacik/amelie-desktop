@@ -33,3 +33,4 @@
 - [ADR 0031 — Follow keyboard focus for Wayland clipboard offers](0031-clipboard.md)
 - [ADR 0032 — Render the Wayland pointer above the desktop](0032-cursor.md)
 - [ADR 0033 — Ship one Amélie login session](0033-login-menu.md)
+- [ADR 0034 — Keep wallpaper playback outside Smithay](0034-wallpaper.md)

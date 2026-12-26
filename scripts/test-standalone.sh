@@ -8,9 +8,11 @@ menu="$DESTDIR/usr/share/wayland-sessions"
 lib="$DESTDIR/usr/local/lib"
 entry="$menu/amelie.desktop"
 dir="$lib/amelie"
-mkdir -p "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$menu"
+mkdir -p "$tmp/assets" "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$menu"
 cp scripts/standalone-session.sh "$tmp/scripts/"
-cp session/amelie.desktop "$tmp/session/"
+cp session/amelie.desktop session/wallpaper "$tmp/session/"
+cp assets/montmartre.png "$tmp/assets/"
+cp target/amelie-{still,video} "$tmp/target/"
 for file in amelie-compositor amelie-desktop; do
 	ln -s "$PWD/target/debug/$file" "$tmp/target/release/$file"
 done
@@ -52,6 +54,10 @@ grep -Fxq 'Name=Amélie' "$entry"
 grep -Fxq 'Exec=/usr/local/lib/amelie/amelie-compositor --desktop' "$entry"
 test -x "$dir/amelie-desktop"
 test -x "$dir/amelie-compositor"
+for file in wallpaper amelie-video amelie-still; do test -x "$dir/$file"; done
+cmp assets/montmartre.png "$dir/montmartre.png"
+test "$retired/amelie-video" -ef "$dir/amelie-video"
+"$retired/amelie-video" --check
 sed '/^DesktopNames=/d' "$entry" > check.desktop
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate check.desktop; fi
 
@@ -68,7 +74,13 @@ if "$dir/amelie-compositor" --standalone --refresh 0 2> error; then exit 1; fi
 grep -Fq 'Hz' error
 run uninstall
 run uninstall
-[[ ! -e $dir && ! -e $entry ]]
+[[ ! -e $dir && ! -e $entry && ! -L $retired/amelie-video ]]
+test -f "$retired/keep"
+# Never take over an unrelated installation at the compatibility path.
+touch "$retired/amelie-video"
+if run install; then exit 1; fi
+test -f "$retired/amelie-video"
+rm "$retired/amelie-video"
 # Retry an interruption immediately after moving the running session.
 mkdir "$dir"
 touch "$dir/.amelie-smithay-v1"
