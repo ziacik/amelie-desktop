@@ -192,32 +192,27 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.font(SEMI)
 			.color(WHITE),
 	);
-	let windows: Ui = if d.smithay {
+	let logout: Ui = if d.panel_channel {
 		let control = |label: &'static str, msg| {
 			button(text(label).size(14))
 				.padding([5, 10])
 				.style(action)
 				.on_press(msg)
 		};
-		let logout = Msg::Session(crate::Action::Logout);
-		if d.confirm.is_some() {
+		if d.confirm_logout {
 			row![
-				control("Zrušiť", Msg::CancelSession),
-				control("Odhlásiť sa?", logout)
+				control("Zrušiť", Msg::CancelLogout),
+				control("Odhlásiť sa?", Msg::Logout)
 			]
 			.spacing(8)
 			.into()
 		} else {
-			control("Odhlásiť sa", logout).into()
+			control("Odhlásiť sa", Msg::Logout).into()
 		}
 	} else {
-		button(text("Okná").size(14))
-			.padding([5, 10])
-			.style(action)
-			.on_press_maybe((d.mode == Mode::Panel).then_some(Msg::ShowWindows))
-			.into()
+		space().into()
 	};
-	container(row![apps, windows, indicator(d), status].align_y(Center))
+	container(row![apps, logout, indicator(d), status].align_y(Center))
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)
@@ -436,11 +431,6 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if let Some(error) = &d.error {
 		body = body.push(text(error).color(ACCENT).size(15));
 	}
-	if !d.smithay {
-		body = body
-			.push(space().height(14))
-			.push(opaque(session_actions(d)));
-	}
 	let content = container(body).width(Fill).align_bottom(Fill).padding(
 		iced::Padding::default()
 			.bottom(18. * d.progress)
@@ -460,71 +450,6 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 		})
 		.into()
 }
-fn windows(d: &Desktop) -> Ui<'_> {
-	let count = d.windows.len();
-	let mut body = column![
-		row![
-			text(format!("Otvorené okná  ·  {count}"))
-				.font(SEMI)
-				.size(18),
-			space().width(Fill),
-			button(text("Zavrieť  Esc").size(13))
-				.style(action)
-				.on_press(Msg::Close)
-		]
-		.align_y(Center)
-	]
-	.spacing(6);
-	if let Some(error) = &d.error {
-		body = body.push(text(error).color(ACCENT));
-	} else if count == 0 {
-		body = body.push(text("Žiadne otvorené okná").color(MUTED));
-	}
-	for (slot, index) in d.window_page().enumerate() {
-		let selected = index == d.selected;
-		let label = &d.windows[index].label;
-		body = body.push(
-			button(
-				row![
-					text(format!("F{}", slot + 1))
-						.size(13)
-						.width(32)
-						.color(MUTED),
-					text(label).size(15).wrapping(text::Wrapping::None)
-				]
-				.align_y(Center),
-			)
-			.width(Fill)
-			.padding([10, 12])
-			.style(move |theme, status| {
-				let mut style = action(theme, status);
-				if selected {
-					style.background = Some(d.palette.tint(0.38).into());
-				}
-				style
-			})
-			.on_press(Msg::Select(index)),
-		);
-	}
-	if count > 1 {
-		body = body.push(
-			row![
-				button(text("↑")).style(action).on_press(Msg::Step(-1)),
-				button(text("↓")).style(action).on_press(Msg::Step(1)),
-				text("Enter  ·  Prepnúť").size(13).color(MUTED)
-			]
-			.spacing(10)
-			.align_y(Center),
-		);
-	}
-	let card = container(body)
-		.padding(18)
-		.max_width(660)
-		.width(Fill)
-		.style(|_| fill(d.palette.tint(0.14)).border(Border::default().rounded(18)));
-	container(opaque(card)).center(Fill).padding(16).into()
-}
-
 pub fn view(d: &Desktop) -> Ui<'_> {
 	if d.mode == Mode::Panel {
 		return panel(d);
@@ -559,66 +484,10 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 				.add_stop(1., d.palette.tint(0.09).scale_alpha(0.96 * opacity));
 			container::Style::default().background(shade)
 		});
-		let overlay = if d.mode == Mode::Windows {
-			windows(d)
-		} else {
-			launcher(d)
-		};
-		layers = layers.push(shade).push(overlay);
+		layers = layers.push(shade).push(launcher(d));
 	}
 	if d.mode == Mode::Preview {
 		layers = layers.push(panel(d));
 	}
 	layers.into()
-}
-
-fn session_actions(d: &Desktop) -> Ui<'static> {
-	use crate::Action::*;
-	let control = |label: &'static str, path: &'static str, message, width: u32| {
-		button(
-			container(
-				column![glyph(path, 18), text(label).size(12)]
-					.spacing(4)
-					.align_x(Center),
-			)
-			.center_x(width)
-			.center_y(50),
-		)
-		.padding(0)
-		.style(action)
-		.on_press(message)
-	};
-	let logout = "M10 4H4v16h6 M9 12h12 M16 7l5 5-5 5";
-	let power = "M12 2v10 M6 5a9 9 0 1 0 12 0";
-	if let Some(choice) = d.confirm {
-		let (label, icon) = if choice == Logout {
-			("Odhlásiť sa?", logout)
-		} else {
-			("Vypnúť počítač?", power)
-		};
-		return row![
-			control(label, icon, Msg::Session(choice), 144),
-			control("Zrušiť", "M6 6l12 12M18 6 6 18", Msg::CancelSession, 144)
-		]
-		.spacing(8)
-		.into();
-	}
-	row![
-		control(
-			"Zamknúť",
-			"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
-			Msg::Session(Lock),
-			84
-		),
-		control(
-			"Uspať",
-			"M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
-			Msg::Session(Suspend),
-			84
-		),
-		control("Odhlásiť sa", logout, Msg::Session(Logout), 84),
-		control("Vypnúť", power, Msg::Session(PowerOff), 84)
-	]
-	.spacing(8)
-	.into()
 }

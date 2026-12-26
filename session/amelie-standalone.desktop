@@ -1,7 +1,0 @@
-[Desktop Entry]
-Name=Amélie – test Smithay
-Comment=Samostatná relácia Smithay. Zatvorením prvého terminálu sa odhlásite.
-Type=Application
-TryExec=/usr/local/lib/amelie-standalone/amelie-compositor
-Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone
-DesktopNames=Amelie;

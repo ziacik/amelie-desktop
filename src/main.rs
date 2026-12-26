@@ -5,11 +5,8 @@ use proposal::{Proposal, Reply};
 mod catalog;
 mod feedback;
 mod palette;
-mod session;
 mod snapshot;
-use session::Action;
 mod ui;
-mod windows;
 
 use chrono::{DateTime, Local};
 use iced::{
@@ -32,7 +29,6 @@ enum Mode {
 	Preview,
 	Panel,
 	Launcher,
-	Windows,
 }
 
 #[iced_layershell::to_layer_message]
@@ -45,7 +41,6 @@ enum Msg {
 	Sample,
 	Fade,
 	Toggle,
-	ShowWindows,
 	Focus,
 	Animate,
 	Close,
@@ -57,9 +52,8 @@ enum Msg {
 	Page(isize),
 	Shortcut(usize),
 	Select(usize),
-	Session(Action),
-	CancelSession,
-	SessionDone(Result<(), &'static str>),
+	Logout,
+	CancelLogout,
 	Run,
 	Volume(Option<String>),
 	Feedback(Option<feedback::Notice>),
@@ -67,7 +61,7 @@ enum Msg {
 }
 
 struct Desktop {
-	smithay: bool,
+	panel_channel: bool,
 	planner: Option<Planner>,
 	generation: u64,
 	waiting: bool,
@@ -83,14 +77,12 @@ struct Desktop {
 	now: DateTime<Local>,
 	volume: Option<String>,
 	feedback: Option<feedback::Notice>,
-	windows: Vec<windows::Window>,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
 	selected: usize,
 	query: String,
 	error: Option<String>,
-	confirm: Option<Action>,
-	busy: bool,
+	confirm_logout: bool,
 }
 
 fn panel_request(byte: u8) {
@@ -147,20 +139,15 @@ fn slots(count: usize, selected: usize) -> impl Iterator<Item = (isize, usize)> 
 }
 
 impl Desktop {
-	fn window_page(&self) -> std::ops::Range<usize> {
-		let first = self.selected / PAGE * PAGE;
-		first..(first + PAGE).min(self.windows.len())
-	}
-
 	fn new(mode: Mode) -> Self {
-		let apps = if matches!(mode, Mode::Panel | Mode::Windows) {
+		let apps = if mode == Mode::Panel {
 			vec![]
 		} else {
 			catalog::installed()
 		};
 		Self {
 			mode,
-			smithay: false,
+			panel_channel: false,
 			planner: None,
 			generation: 0,
 			waiting: false,
@@ -176,13 +163,11 @@ impl Desktop {
 			volume: None,
 			feedback: None,
 			results: (0..apps.len()).collect(),
-			windows: vec![],
 			apps,
 			selected: 0,
 			query: String::new(),
 			error: None,
-			confirm: None,
-			busy: false,
+			confirm_logout: false,
 		}
 	}
 
@@ -196,14 +181,6 @@ impl Desktop {
 				}
 			});
 			Task::batch([sound_task(false), Task::stream(rx).map(Msg::Feedback)])
-		} else if mode == Mode::Windows {
-			if let Some(rows) = windows::list() {
-				desktop.results = (0..rows.len()).collect();
-				desktop.windows = rows;
-			} else {
-				desktop.error = Some("Okná sa nepodarilo načítať.".into());
-			}
-			Task::none()
 		} else {
 			desktop.update(Msg::Focus)
 		};
@@ -213,7 +190,7 @@ impl Desktop {
 	fn search(&mut self, query: String) {
 		self.proposal = Proposal::Idle;
 		self.results = catalog::search(&self.apps, &query);
-		self.confirm = None;
+		self.confirm_logout = false;
 		self.query = query;
 		self.offset = 0.;
 		self.slide = None;
@@ -223,7 +200,7 @@ impl Desktop {
 	}
 
 	fn close(&mut self) -> Task<Msg> {
-		if matches!(self.mode, Mode::Launcher | Mode::Windows) {
+		if self.mode == Mode::Launcher {
 			return iced::exit();
 		}
 		self.open = false;
@@ -239,9 +216,6 @@ impl Desktop {
 		}
 	}
 	fn update(&mut self, msg: Msg) -> Task<Msg> {
-		if self.busy && !matches!(msg, Msg::SessionDone(_)) {
-			return Task::none();
-		}
 		match msg {
 			Msg::DismissFocus => return iced::exit(),
 			Msg::Proposed(id, plan) => {
@@ -297,46 +271,18 @@ impl Desktop {
 			Msg::Run if let Proposal::Review(_, choice) = self.proposal => {
 				return self.request(choice);
 			}
-			Msg::Ask
-				if self.open
-					&& !self.waiting
-					&& self.mode != Mode::Windows
-					&& self.confirm.is_none()
-					&& matches!(self.proposal, Proposal::Idle) =>
-			{
+			Msg::Ask if self.open && !self.waiting && matches!(self.proposal, Proposal::Idle) => {
 				return self.ask();
 			}
-			Msg::Run | Msg::Select(_) | Msg::Shortcut(_) | Msg::Session(_)
+			Msg::Run | Msg::Select(_) | Msg::Shortcut(_)
 				if !matches!(self.proposal, Proposal::Idle) => {}
-			Msg::CancelSession => self.confirm = None,
-			Msg::Session(Action::Logout) if self.smithay && self.mode == Mode::Panel => {
-				if self.confirm == Some(Action::Logout) {
-					self.confirm = None;
+			Msg::CancelLogout => self.confirm_logout = false,
+			Msg::Logout if self.panel_channel && self.mode == Mode::Panel => {
+				if self.confirm_logout {
+					self.confirm_logout = false;
 					panel_request(b'Q');
 				} else {
-					self.confirm = Some(Action::Logout);
-				}
-			}
-			Msg::Session(_) if self.smithay => {}
-			Msg::Session(action) if self.open => {
-				self.error = None;
-				if self.mode != Mode::Launcher {
-					self.error = Some("V náhľade sú systémové akcie vypnuté.".into());
-				} else if matches!(action, Action::Logout | Action::PowerOff)
-					&& self.confirm != Some(action)
-				{
-					self.confirm = Some(action);
-				} else {
-					self.confirm = None;
-					self.busy = true;
-					return Task::perform(async move { action.run() }, Msg::SessionDone);
-				}
-			}
-			Msg::SessionDone(result) => {
-				self.busy = false;
-				match result {
-					Ok(()) => return self.close(),
-					Err(error) => self.error = Some(error.into()),
+					self.confirm_logout = true;
 				}
 			}
 			Msg::Sample => self.palette.refresh(),
@@ -359,16 +305,12 @@ impl Desktop {
 				self.feedback = notice;
 			}
 			Msg::Mute => return sound_task(true),
-			Msg::Toggle if self.smithay && self.mode == Mode::Panel => {
-				self.confirm = None;
+			Msg::Toggle if self.panel_channel && self.mode == Mode::Panel => {
+				self.confirm_logout = false;
 				panel_request(b'F');
 			}
-			Msg::ShowWindows if self.smithay => {}
-			Msg::Toggle | Msg::ShowWindows if self.mode == Mode::Panel => {
-				let command = match msg {
-					Msg::ShowWindows => "windows",
-					_ => "launcher",
-				};
+			Msg::Toggle if self.mode == Mode::Panel => {
+				let command = "launcher";
 				match env::current_exe().and_then(|exe| Command::new(exe).arg(command).spawn()) {
 					Ok(mut child) => {
 						std::thread::spawn(move || {
@@ -378,7 +320,7 @@ impl Desktop {
 					Err(e) => eprintln!("{command}: {e}"),
 				}
 			}
-			Msg::Focus if self.mode != Mode::Windows => {
+			Msg::Focus => {
 				self.reveal = Some(std::time::Instant::now());
 				self.progress = 0.;
 				return operation::focus("query");
@@ -427,11 +369,6 @@ impl Desktop {
 				self.slide = None;
 				self.offset = 0.;
 			}
-			Msg::Shortcut(slot) if self.mode == Mode::Windows => {
-				if let Some(index) = self.window_page().nth(slot) {
-					return self.update(Msg::Select(index));
-				}
-			}
 			Msg::Shortcut(slot) if slot < PAGE => {
 				if let Some((_, index)) = slots(self.results.len(), self.selected).nth(slot) {
 					return self.update(Msg::Select(index));
@@ -441,15 +378,7 @@ impl Desktop {
 				self.selected = i;
 				return self.update(Msg::Run);
 			}
-			Msg::Run if self.mode == Mode::Windows => {
-				if let Some(window) = self.windows.get(self.selected) {
-					if window.focus() {
-						return self.close();
-					}
-					self.error = Some("Okno sa nepodarilo aktivovať.".into());
-				}
-			}
-			Msg::Run if self.open && self.confirm.is_none() => {
+			Msg::Run if self.open => {
 				if let Some(&app) = self.results.get(self.selected) {
 					match self.apps[app].launch() {
 						Ok(()) => return self.close(),
@@ -464,7 +393,7 @@ impl Desktop {
 
 	fn subscription(&self) -> Subscription<Msg> {
 		let clock = match self.mode {
-			Mode::Launcher | Mode::Windows => Subscription::none(),
+			Mode::Launcher => Subscription::none(),
 			_ => time::every(Duration::from_secs(3)).map(|_| Msg::Tick),
 		};
 		let keys = if self.open {
@@ -556,19 +485,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let mode = match command.as_str() {
 		"preview" => Mode::Preview,
 		"panel" | "smithay-panel" => Mode::Panel,
-		"feedback" => {
-			let label = args.next().ok_or("Missing feedback label")?;
-			feedback::send(&label, &args.next().unwrap_or_default())?;
-			return Ok(());
-		}
-		"lock" if args.next().is_none() => return Action::Lock.run().map_err(Into::into),
 		"launcher" | "fixture" | "codex" | "smithay-focus" => Mode::Launcher,
-		"windows" => Mode::Windows,
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
-			println!(
-				"amelie-desktop [preview | panel [OUTPUT] | launcher | windows | lock | snapshot FILE.png]"
-			);
+			println!("amelie-desktop [preview | panel [OUTPUT] | launcher | snapshot FILE.png]");
 			return Ok(());
 		}
 		_ => return Err("Unknown command. Run amelie-desktop --help".into()),
@@ -598,7 +518,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 		return Err("A Wayland session with layer-shell is required".into());
 	}
 	// Avoid opening multiple keyboard-grabbing overlays on repeated shortcuts.
-	let _guard = if matches!(mode, Mode::Launcher | Mode::Windows) {
+	let _guard = if mode == Mode::Launcher {
 		let runtime =
 			PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("Missing XDG_RUNTIME_DIR")?);
 		let file = File::options()
@@ -614,7 +534,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 	} else {
 		None
 	};
-	let smithay = matches!(command.as_str(), "smithay-focus" | "smithay-panel");
+	let panel_channel = command == "smithay-panel";
+	let focus_channel = command == "smithay-focus";
 	let planner = match command.as_str() {
 		"fixture" => Some(Planner::Fixture),
 		"codex" | "smithay-focus" => Some(Planner::Codex),
@@ -623,9 +544,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 	iced_layershell::application(
 		move || {
 			let (mut d, t) = Desktop::boot(mode);
-			d.smithay = smithay;
+			d.panel_channel = panel_channel;
 			d.planner = planner;
-			if smithay && mode == Mode::Launcher {
+			if focus_channel {
 				return (d, Task::batch([t, focus_dismissal()]));
 			}
 			(d, t)
@@ -652,20 +573,15 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn session_actions_guard_preview_and_confirm_destructive_choices() {
-		let mut d = Desktop::new(Mode::Panel);
-		d.open = true;
-		d.mode = Mode::Preview;
-		let _ = d.update(Msg::Session(Action::Lock));
-		assert!(d.error.is_some() && !d.busy);
-		d.mode = Mode::Launcher;
-		for choice in [Action::Logout, Action::PowerOff] {
-			let _ = d.update(Msg::Session(choice));
-			assert_eq!(d.confirm, Some(choice));
-			assert!(!d.busy);
-			let _ = d.update(Msg::CancelSession);
-			assert_eq!(d.confirm, None);
-		}
+	fn only_the_session_panel_can_request_logout() {
+		let mut panel = Desktop::new(Mode::Panel);
+		let _ = panel.update(Msg::Logout);
+		assert!(!panel.confirm_logout);
+		panel.panel_channel = true;
+		let _ = panel.update(Msg::Logout);
+		assert!(panel.confirm_logout);
+		let _ = panel.update(Msg::CancelLogout);
+		assert!(!panel.confirm_logout);
 	}
 
 	#[test]

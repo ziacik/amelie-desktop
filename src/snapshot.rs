@@ -54,7 +54,7 @@ mod tests {
 	#[ignore = "manual Smithay panel render"]
 	fn render_smithay_panel() {
 		let mut state = Desktop::new(Mode::Panel);
-		state.smithay = true;
+		state.panel_channel = true;
 		render("target/smithay-panel.png".into(), &state).unwrap();
 		state.feedback = Some(crate::feedback::Notice {
 			label: "Klávesnica".into(),
@@ -74,7 +74,7 @@ mod tests {
 		}
 		state.volume = None;
 		state.feedback = None;
-		state.confirm = Some(crate::Action::Logout);
+		state.confirm_logout = true;
 		render("target/smithay-logout.png".into(), &state).unwrap();
 	}
 
@@ -139,34 +139,19 @@ mod tests {
 		let wheel = Event::Mouse(mouse::Event::WheelScrolled {
 			delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
 		});
-		let right = mouse::Cursor::Available(Point::new(629., 475.));
+		let right = mouse::Cursor::Available(Point::new(629., 539.));
 		assert!(matches!(send(right, wheel).as_slice(), [Msg::Step(1)]));
 		let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
 		assert!(
 			send(
-				mouse::Cursor::Available(Point::new(512., 660.)),
+				mouse::Cursor::Available(Point::new(512., 724.)),
 				press.clone()
 			)
 			.is_empty()
 		);
 		assert!(send(right, press.clone()).is_empty());
 		let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
-		assert!(matches!(
-			send(right, release.clone()).as_slice(),
-			[Msg::Select(1)]
-		));
-		for (x, expected) in [
-			(374., crate::Action::Lock),
-			(466., crate::Action::Suspend),
-			(558., crate::Action::Logout),
-			(650., crate::Action::PowerOff),
-		] {
-			let cursor = mouse::Cursor::Available(Point::new(x, 725.));
-			assert!(send(cursor, press.clone()).is_empty());
-			assert!(
-				matches!(send(cursor,release.clone()).as_slice(),[Msg::Session(a)] if *a==expected)
-			);
-		}
+		assert!(matches!(send(right, release).as_slice(), [Msg::Select(1)]));
 		assert!(matches!(
 			send(mouse::Cursor::Available(Point::new(600., 120.)), press).as_slice(),
 			[Msg::Close]
