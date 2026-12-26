@@ -16,7 +16,8 @@ pub struct Screen {
 	pub rect: Rect,
 	pub area: Rect,
 	pub wallpaper: Option<LayerSurface>,
-	pub wallpaper_dirty: bool,
+	pub lock_surface: Option<smithay::wayland::session_lock::LockSurface>,
+	pub frame_dirty: bool,
 	global: GlobalId,
 }
 
@@ -103,6 +104,7 @@ impl Desktop {
 				screen.rect = rect;
 				screen.area = rect;
 				screen.configure_wallpaper();
+				screen.configure_lock();
 				screen
 			} else {
 				Screen {
@@ -110,7 +112,8 @@ impl Desktop {
 					global: output.create_global::<Desktop>(&self.clients),
 					output,
 					wallpaper: None,
-					wallpaper_dirty: false,
+					lock_surface: None,
+					frame_dirty: false,
 					rect,
 					area: rect,
 				}

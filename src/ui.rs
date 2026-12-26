@@ -192,7 +192,7 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.font(SEMI)
 			.color(WHITE),
 	);
-	let logout: Ui = if d.panel_channel {
+	let session: Ui = if d.panel_channel {
 		let control = |label: &'static str, msg| {
 			button(text(label).size(14))
 				.padding([5, 10])
@@ -207,12 +207,17 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.spacing(8)
 			.into()
 		} else {
-			control("Odhlásiť sa", Msg::Logout).into()
+			row![
+				control("Zamknúť", Msg::Lock),
+				control("Odhlásiť sa", Msg::Logout)
+			]
+			.spacing(8)
+			.into()
 		}
 	} else {
 		space().into()
 	};
-	container(row![apps, logout, indicator(d), status].align_y(Center))
+	container(row![apps, session, indicator(d), status].align_y(Center))
 		.padding(iced::Padding::default().left(8).right(22))
 		.center_y(BAR)
 		.width(Fill)

@@ -12,7 +12,7 @@ mkdir -p "$tmp/assets" "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$men
 cp scripts/standalone-session.sh "$tmp/scripts/"
 cp session/amelie.desktop session/wallpaper "$tmp/session/"
 cp assets/montmartre.png "$tmp/assets/"
-cp target/amelie-{still,video} "$tmp/target/"
+cp target/amelie-{lock,still,video} "$tmp/target/"
 for file in amelie-compositor amelie-desktop; do
 	ln -s "$PWD/target/debug/$file" "$tmp/target/release/$file"
 done
@@ -54,7 +54,7 @@ grep -Fxq 'Name=Amélie' "$entry"
 grep -Fxq 'Exec=/usr/local/lib/amelie/amelie-compositor --desktop' "$entry"
 test -x "$dir/amelie-desktop"
 test -x "$dir/amelie-compositor"
-for file in wallpaper amelie-video amelie-still; do test -x "$dir/$file"; done
+for file in wallpaper amelie-lock amelie-video amelie-still; do test -x "$dir/$file"; done
 cmp assets/montmartre.png "$dir/montmartre.png"
 test "$retired/amelie-video" -ef "$dir/amelie-video"
 "$retired/amelie-video" --check

@@ -12,6 +12,8 @@ The [standalone trial](docs/decisions/0019-standalone.md) uses libseat, libinput
 
 The [wallpaper supervisor](session/wallpaper) watches the current local selection and runs one video or still client. Each [background surface](docs/decisions/0034-wallpaper.md) belongs to one output and receives frame callbacks behind the application stack. A video commit schedules only that output. The input path and panel work area exclude the wallpaper.
 
+In the installed session, [Super+L and Zamknúť](docs/decisions/0036-session-lock.md) immediately isolate the seat and replace the whole desktop scene with an opaque clear and private lock surfaces. The compositor checks completed page flips on every output before confirming the lock. The [locker](session/video/src/bin/amelie-lock/main.rs) plays its own copy of the selected wallpaper and verifies the current UID through PAM. The compositor retains the lock on client failure and restores focus only after authenticated unlock.
+
 ## Target boundaries
 
 | Owner | Responsibility |

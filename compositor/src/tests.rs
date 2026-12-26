@@ -190,6 +190,7 @@ pub(super) fn map_terminal(
 	desktop: &mut Desktop,
 ) -> TestClient {
 	let handle = display.handle();
+	let before = desktop.windows.len();
 	let terminal = TestClient(
 		Command::new("foot")
 			.env_remove("WAYLAND_SOCKET")
@@ -199,7 +200,7 @@ pub(super) fn map_terminal(
 			.unwrap(),
 	);
 	let start = Instant::now();
-	while desktop.windows.is_empty() {
+	while desktop.windows.len() == before {
 		assert!(start.elapsed() < Duration::from_secs(10));
 		if let Some(stream) = socket.accept().unwrap() {
 			handle
@@ -1026,7 +1027,7 @@ fn three_outputs_move_disconnect_restore_and_reconnect() {
 
 #[test]
 #[ignore = "requires built shell and a Wayland runtime directory"]
-fn smithay_session_panel_opens_focus_and_confirms_logout() {
+fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	use calloop::timer::{TimeoutAction, Timer};
 	use smithay::backend::input::ButtonState;
 	let mut server = Server::new((), Signals::new(&[]).unwrap()).unwrap();
@@ -1168,7 +1169,7 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 		d.launcher.is_none() && d.exclusive.is_none()
 	});
 	assert_active(&server.state.desktop, id);
-	click(&mut server, 140.);
+	click(&mut server, 238.);
 	let start = Instant::now();
 	wait(&mut server, &|_| {
 		start.elapsed() > Duration::from_millis(300)
@@ -1176,6 +1177,14 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 	assert!(!server.state.desktop.quit);
 	click(&mut server, 215.);
 	wait(&mut server, &|d| d.quit);
+	// The test server has no hardware run loop. Keep it alive for a panel lock.
+	server.state.desktop.quit = false;
+	click(&mut server, 140.);
+	wait(&mut server, &|d| d.locked());
+	let d = &server.state.desktop;
+	assert!(!d.quit && !d.launch_focus);
+	assert!(d.paint_order(&d.screens[0]).next().is_none());
+	assert!(d.seat.get_keyboard().unwrap().current_focus().is_none());
 }
 
 #[test]
@@ -1293,4 +1302,39 @@ fn scroll_stops_only_present_finger_axes() {
 		None,
 	);
 	assert_eq!(continuous.stop, (false, false));
+}
+
+#[test]
+fn lock_cuts_off_desktop_immediately_across_output_changes() {
+	use smithay::backend::input::ButtonState;
+	let display = Display::<Desktop>::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 3);
+	chord(&mut d, &[133, 46]);
+	assert!(!d.locked(), "a nested shortcut cannot lock the host");
+	d.focus_mode = Some("smithay-focus");
+	chord(&mut d, &[133, 50, 46]);
+	assert!(!d.locked());
+	d.launch_focus = true;
+	d.button(0x110, ButtonState::Pressed, 1);
+	chord(&mut d, &[134, 46]);
+	assert!(d.locked() && !d.launch_focus && d.super_tap.is_none());
+	assert!(d.pressed_buttons.is_empty());
+	assert!(matches!(
+		d.cursor_status(),
+		smithay::input::pointer::CursorImageStatus::Hidden
+	));
+	assert!(matches!(
+		d.manual(Action::ListWindows),
+		Err(ActionError::Denied)
+	));
+	chord(&mut d, &[133, 40]);
+	chord(&mut d, &[133]);
+	assert!(!d.showing_desktop && !d.launch_focus);
+	d.host_focus(false);
+	d.host_focus(true);
+	d.configure_nested((1200, 600).into(), 2);
+	d.configure_nested((1200, 600).into(), 3);
+	assert!(d.screens.iter().all(|s| d.paint_order(s).next().is_none()));
+	assert!(d.seat.get_keyboard().unwrap().current_focus().is_none());
 }

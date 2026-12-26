@@ -101,7 +101,7 @@ fn playback_on_smithay() -> Result<()> {
 			d.dispatch_clients(&mut display)?;
 			let redraw = std::mem::take(&mut d.redraw);
 			for (index, seen) in colors.iter_mut().enumerate() {
-				let dirty = std::mem::take(&mut d.screens[index].wallpaper_dirty);
+				let dirty = std::mem::take(&mut d.screens[index].frame_dirty);
 				let screen = &d.screens[index];
 				if (!redraw && !dirty) || screen.wallpaper.is_none() {
 					continue;

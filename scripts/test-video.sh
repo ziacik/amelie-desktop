@@ -113,14 +113,18 @@ kill -0 "$player"
 
 # Use only the isolated compositor and a private, temporary PAM database.
 mkdir -p "$tmp/pam" "$tmp/config-home/ai-wallpaper"
-matrix=$(dpkg -L libpam-wrapper | grep '/pam_matrix.so$')
-wrapper=$(dpkg -L libpam-wrapper | grep '/libpam_wrapper.so$')
+matrix=${AMELIE_TEST_PAM_MATRIX:-$(dpkg -L libpam-wrapper | grep '/pam_matrix.so$')}
+wrapper=${AMELIE_TEST_PAM_WRAPPER:-$(dpkg -L libpam-wrapper | grep '/libpam_wrapper.so$')}
+test -r "$wrapper" && test -r "$matrix" || exit 1
+printf 'auth required pam_deny.so\naccount required pam_deny.so\n' > "$tmp/pam/other"
 printf '%s:amelietest:system-auth\n' "$(id -un)" > "$tmp/users"
 printf 'auth required %s passdb=%s/users\naccount required %s passdb=%s/users\n' "$matrix" "$tmp" "$matrix" "$tmp" > "$tmp/pam/system-auth"
 printf '{"activeId":"test","history":[{"id":"test","videoFile":"%s/test.mp4"}]}' "$tmp" > "$tmp/config-home/ai-wallpaper/state.json"
 testbin=$(cargo test --release --manifest-path session/video/Cargo.toml --locked --target-dir target/video --bin amelie-lock --no-run --message-format=json |
     jq -er 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
 LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_DEBUGLEVEL=2 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" "$testbin" --ignored --exact auth::private_pam_stack
+AMELIE_TEST_PAM_WRAPPER="$wrapper" AMELIE_TEST_PAM_DIR="$tmp/pam" AMELIE_TEST_CONFIG="$tmp/config-home" \
+	cargo test --locked -p amelie-compositor --features standalone lock_on_smithay -- --ignored --nocapture
 # Keep a keyboard attached to the otherwise input-less headless seat.
 wtype -s 5000 -d 80 wrong -k Return -s 5500 -k Escape -d 80 amelietest -k Return -s 3000 &
 keyboard=$!

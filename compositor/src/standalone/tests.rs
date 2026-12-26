@@ -117,6 +117,34 @@ fn offscreen_frame() -> Result<()> {
 	}
 	assert_eq!(pixel(18, 20), &[255; 4]);
 	assert_eq!(pixel(19, 22), &[0, 0, 0, 255]);
+
+	// Reuse the same target. Nothing from its previous frame, even a cursor,
+	// may remain while the private lock client is starting.
+	desktop.focus_mode = Some("smithay-focus");
+	desktop.request_lock();
+	let screen = &desktop.screens[0];
+	render(
+		&desktop,
+		&mut renderer,
+		&mut target,
+		screen.rect,
+		Transform::Normal,
+		Some(&mut theme),
+	)?
+	.wait()?;
+	let mapping = renderer.copy_framebuffer(
+		&target,
+		Rectangle::from_size(screen.rect.size.to_buffer(1, Transform::Normal)),
+		Fourcc::Abgr8888,
+	)?;
+	assert!(
+		renderer
+			.map_texture(&mapping)?
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.all(|p| *p == [16, 35, 42, 255])
+	);
 	Ok(())
 }
 

@@ -52,6 +52,7 @@ enum Msg {
 	Page(isize),
 	Shortcut(usize),
 	Select(usize),
+	Lock,
 	Logout,
 	CancelLogout,
 	Run,
@@ -276,6 +277,10 @@ impl Desktop {
 			}
 			Msg::Run | Msg::Select(_) | Msg::Shortcut(_)
 				if !matches!(self.proposal, Proposal::Idle) => {}
+			Msg::Lock if self.panel_channel && self.mode == Mode::Panel => {
+				self.confirm_logout = false;
+				panel_request(b'L');
+			}
 			Msg::CancelLogout => self.confirm_logout = false,
 			Msg::Logout if self.panel_channel && self.mode == Mode::Panel => {
 				if self.confirm_logout {

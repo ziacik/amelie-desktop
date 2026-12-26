@@ -134,17 +134,28 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 ## Sign in to Amelie
 
-**Amélie** runs directly on the hardware. This session has no screen lock or safe suspend. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
+**Amélie** runs directly on the hardware. The [screen lock](#test-the-screen-lock) needs hardware validation. Safe suspend is still unavailable. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
-1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper helpers install `jq`, libmpv, EGL, OpenGL and PAM development files (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd` and `pam`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
+1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
 2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel over the current local wallpaper or the bundled Montmartre image. There is no startup terminal or one-minute keyboard deadline.
 3. Click **Amélie** or tap either **Super** key alone. Focus opens on release. Tap Super again or press Esc to return to the previous window, then reopen Focus. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
 4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and confirm **Aktivovať**.
-5. Save work and close applications. Click **Odhlásiť sa** on the panel, then confirm **Odhlásiť sa?**. Logout ends the compositor immediately. Ctrl+Alt+Backspace is the emergency exit. Verify that GDM returns and the fallback session still starts.
+5. Save work and close applications. Click **Odhlásiť sa** on the panel, then confirm **Odhlásiť sa?**. Logout ends the compositor immediately. Ctrl+Alt+Backspace is the emergency exit while unlocked. Verify that GDM returns and the fallback session still starts.
 
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.
 
 After an upgrade, choose **Amélie** in GDM once. Check that the menu has just one Amélie entry and that `echo "$XDG_SESSION_DESKTOP"` prints `amelie` after login. Rerun the install command to update. To remove the desktop, run `./scripts/standalone-session.sh uninstall` from GNOME.
+
+### Test the screen lock
+
+Use the [updated GDM session](#sign-in-to-amelie) for [#22](https://github.com/ziacik/amelie-desktop/issues/22). Save work first and keep a separate login available. The [locker](session/video/src/bin/amelie-lock/auth.rs) uses the current account and the Manjaro `system-auth` PAM service. It supports a single hidden password prompt. Keep passwords and personal media out of reports.
+
+1. Choose an existing [animated wallpaper](#test-the-wallpaper). Open windows on multiple displays and focus a terminal. Press **Super+L**. Every output should immediately hide the desktop, then show the clock, date and **Heslo** over the same looping video. The lock player restarts the clip. Wait for the prompt on every display before entering a password.
+2. Click, scroll and try Super, Alt+Tab and Super+D. No desktop action should run. Esc clears the field. If account policy permits, try one incorrect password and expect **Overenie zlyhalo**. Enter the correct password and press Enter. Check the original active terminal, window placement, typing and pointer. No lock input should reach applications.
+3. Click **Zamknúť** in the panel. Unplug and reconnect a monitor and switch to another VT and back. Expect only a solid background or the lock screen on every returning display. Authenticate again. Repeat with a still wallpaper and with Focus open when pressing Super+L. A pending Focus proposal must disappear.
+4. In a disposable session, lock and use a separate authenticated VT to identify the exact `amelie-lock` PID for that session. Terminate only that helper. Returning to Amélie should show a fresh prompt or a solid background. No application should appear before authentication.
+
+**Recovery.** The compositor retries the helper once. If the screen stays blank, press Super+L again. If recovery fails, sign in on another VT, identify the affected session using `loginctl list-sessions` and `loginctl session-status ID`, then use `loginctl terminate-session ID` only for that Amélie session. This ends its applications and can lose unsaved work. Sign in through GDM again. Never type a password into a blank screen.
 
 ### Test Show Desktop
 
@@ -245,7 +256,7 @@ Use the [same console diagnostic](#test-smithay-on-one-monitor). This trial supp
 
 ## Wayland helper tests
 
-The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private socket, synthetic media and surfaceless EGL. With a terminal hidden by Super+D it checks pixels across three outputs, two loops, a pause in frame callbacks, output changes, decoder failure and logout. Run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor playback_on_smithay -- --ignored` with FFmpeg and `foot` installed. CI also runs the [native clients](session/video) on a virtual output. The lock client uses a test PAM configuration and remains outside the installed desktop.
+The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private socket, synthetic media and surfaceless EGL. With a terminal hidden by Super+D it checks pixels across three outputs, two loops, a pause in frame callbacks, output changes, decoder failure and logout. Run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor playback_on_smithay -- --ignored` with FFmpeg and `foot` installed. CI also runs the [native clients](session/video) on a virtual output. [The lock test](compositor/src/lock/tests.rs) uses the same temporary PAM database as the virtual client test. It checks animated pixels, failed authentication, output changes, a locker crash and focus restoration. Run `dbus-run-session -- ./scripts/test-video.sh` after the project checks. On Manjaro, set `AMELIE_TEST_PAM_MATRIX=/usr/lib/pam_wrapper/pam_matrix.so` and `AMELIE_TEST_PAM_WRAPPER=/usr/lib/libpam_wrapper.so` for this command with `pam_wrapper` installed. Only test helpers receive the temporary PAM configuration.
 
 ## Development
 

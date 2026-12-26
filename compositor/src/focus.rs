@@ -33,6 +33,9 @@ impl Preview {
 
 	pub fn request(&mut self, desktop: &mut Desktop, choice: u8) -> Result<String, ActionError> {
 		let pending = self.pending.take();
+		if desktop.locked() {
+			return Err(ActionError::Denied);
+		}
 		let overlay = desktop.exclusive.clone().ok_or(ActionError::Denied)?;
 		let pid = overlay
 			.client()
@@ -105,9 +108,18 @@ impl Preview {
 pub(super) struct Launcher {
 	pub pid: u32,
 	channel: UnixStream,
+	preview: Preview,
 }
 
 impl Desktop {
+	pub(super) fn cancel_focus(&mut self) {
+		if let Some(launcher) = &mut self.launcher {
+			launcher.preview.pending = None;
+			launcher.preview.dispatcher.set_locked(true);
+			let _ = launcher.channel.shutdown(std::net::Shutdown::Both);
+		}
+	}
+
 	pub(super) fn toggle_focus(&mut self) {
 		if let Some(launcher) = &self.launcher {
 			// End replies only for this launcher. Its exit unmaps the layer.
@@ -166,7 +178,9 @@ impl<B: 'static> Server<B> {
 				let desktop = &mut state.desktop;
 				let mut byte = [0];
 				match stream.read(&mut byte) {
+					Ok(1) if desktop.locked() => {}
 					Ok(1) => match byte[0] {
+						b'L' => desktop.request_lock(),
 						b'F' => desktop.launch_focus = true,
 						b'Q' if desktop.focused && desktop.exclusive.is_none() => {
 							desktop.quit = true
@@ -189,7 +203,6 @@ impl<B: 'static> Server<B> {
 	pub fn launch_focus(&mut self, mode: &str) -> super::Result<()> {
 		let (channel, pid) = self.shell_child(mode)?;
 		let control = channel.try_clone()?;
-		let mut preview = Preview::new(pid);
 		self.events.handle().insert_source(
 			Generic::new(channel, Interest::READ, Mode::Level),
 			move |_, source, state| {
@@ -205,7 +218,13 @@ impl<B: 'static> Server<B> {
 						return Ok(PostAction::Remove);
 					}
 				}
-				let mut reply = match preview.request(&mut state.desktop, byte[0]) {
+				let desktop = &mut state.desktop;
+				let Some(mut launcher) = desktop.launcher.take() else {
+					return Ok(PostAction::Remove);
+				};
+				let result = launcher.preview.request(desktop, byte[0]);
+				desktop.launcher = Some(launcher);
+				let mut reply = match result {
 					Ok(rows) => rows,
 					Err(ActionError::StaleWindow) => "stale\n".into(),
 					Err(ActionError::TimedOut) => "expired\n".into(),
@@ -223,7 +242,35 @@ impl<B: 'static> Server<B> {
 		self.state.desktop.launcher = Some(Launcher {
 			pid,
 			channel: control,
+			preview: Preview::new(pid),
 		});
 		Ok(())
 	}
+}
+
+#[test]
+fn locking_discards_pending_focus_requests_and_closes_the_channel() {
+	use smithay::reexports::wayland_server::Display;
+	let display = Display::<Desktop>::new().unwrap();
+	let mut d = super::new_desktop(display.handle()).unwrap();
+	d.focus_mode = Some("smithay-focus");
+	let (channel, mut peer) = UnixStream::pair().unwrap();
+	let mut preview = Preview::new(1);
+	preview.pending = Some((
+		Instant::now() + Duration::from_secs(60),
+		vec![d.ids.window()],
+	));
+	d.launcher = Some(Launcher {
+		pid: 1,
+		channel,
+		preview,
+	});
+	d.request_lock();
+	let mut launcher = d.launcher.take().unwrap();
+	assert!(launcher.preview.pending.is_none());
+	assert_eq!(
+		launcher.preview.request(&mut d, 1),
+		Err(ActionError::Denied)
+	);
+	assert_eq!(peer.read(&mut [0]).unwrap(), 0);
 }

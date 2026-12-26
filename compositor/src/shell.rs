@@ -51,7 +51,7 @@ impl Desktop {
 		self.windows
 			.iter()
 			.rev()
-			.filter(|w| !self.showing_desktop && !w.minimized)
+			.filter(|w| !self.locked() && !self.showing_desktop && !w.minimized)
 	}
 
 	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -60,6 +60,9 @@ impl Desktop {
 	}
 
 	pub(super) fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
+		if self.locked() {
+			return Err(ActionError::Denied);
+		}
 		let window = match action {
 			Action::ActivateWindow { window } | Action::MoveWindowToOutput { window, .. } => window,
 			Action::ListWindows => {
@@ -221,17 +224,28 @@ impl Desktop {
 			} else {
 				Placement::Floating
 			};
-			// A newly opened application must be reachable immediately.
-			self.showing_desktop = false;
-			self.windows.push(Mapped {
-				output,
-				placement,
-				floating: geometry::initial(size, slot),
-				minimized: false,
-				id: self.ids.window(),
-				surface: window,
-				slot,
-			});
+			// An application opening behind the lock must not steal the return focus.
+			let index = if self.locked() {
+				self.windows
+					.iter()
+					.rposition(|w| !w.minimized)
+					.unwrap_or(self.windows.len())
+			} else {
+				self.showing_desktop = false;
+				self.windows.len()
+			};
+			self.windows.insert(
+				index,
+				Mapped {
+					output,
+					placement,
+					floating: geometry::initial(size, slot),
+					minimized: false,
+					id: self.ids.window(),
+					surface: window,
+					slot,
+				},
+			);
 			self.cycle.clear();
 			self.layout();
 		} else if !window.is_initial_configure_sent() {
@@ -261,15 +275,17 @@ impl Desktop {
 		{
 			self.drag = None;
 		}
-		let focus = self
-			.exclusive
-			.clone()
-			.or_else(|| {
+		let focus = if !self.focused || self.screens.is_empty() {
+			None
+		} else if self.locked() {
+			self.lock_keyboard_focus()
+		} else {
+			self.exclusive.clone().or_else(|| {
 				self.front_to_back()
 					.next()
 					.map(|w| w.surface.wl_surface().clone())
 			})
-			.filter(|_| self.focused && !self.screens.is_empty());
+		};
 		let keyboard = self.seat.get_keyboard().unwrap();
 		if keyboard.current_focus() != focus {
 			keyboard.set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());

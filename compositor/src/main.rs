@@ -3,6 +3,7 @@ mod focus;
 mod geometry;
 mod input;
 mod layers;
+mod lock;
 mod outputs;
 mod shell;
 #[cfg(feature = "standalone")]
@@ -77,6 +78,8 @@ struct Desktop {
 	shm: ShmState,
 	shell: XdgShellState,
 	devices: DataDeviceState,
+	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
+	guard: Option<lock::Guard>,
 	clipboard_owner: Option<ClientId>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
@@ -113,6 +116,7 @@ struct Desktop {
 
 #[derive(Default)]
 struct ClientState {
+	locker: bool,
 	compositor: CompositorClientState,
 }
 
@@ -135,6 +139,14 @@ impl CompositorHandler for Desktop {
 			self.cursor = CursorImageStatus::default_named();
 			self.redraw = true;
 		}
+		if let Some(screen) = self.screens.iter_mut().find(|s| {
+			s.lock_surface
+				.as_ref()
+				.is_some_and(|l| l.wl_surface() == surface)
+		}) {
+			screen.lock_surface = None;
+			self.layout();
+		}
 		self.remove_layer(surface);
 		self.layer_targets.remove(surface);
 	}
@@ -145,7 +157,10 @@ impl CompositorHandler for Desktop {
 		}
 		if let Some(screen) = self.screens.iter_mut().find(|s| s.owns_wallpaper(surface)) {
 			screen.configure_wallpaper();
-			screen.wallpaper_dirty = true;
+			screen.frame_dirty = true;
+			return;
+		}
+		if self.locked() && self.commit_lock(surface) {
 			return;
 		}
 		self.commit_layer(surface);
@@ -298,6 +313,7 @@ impl<B: 'static> Server<B> {
 		self.events.dispatch(None, &mut self.state)?;
 		if std::mem::take(&mut self.state.desktop.launch_focus)
 			&& let Some(mode) = self.state.desktop.focus_mode
+			&& !self.state.desktop.locked()
 			&& self.state.desktop.launcher.is_none()
 			&& self.state.desktop.focused
 			&& !self.state.desktop.quit
@@ -412,7 +428,7 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 		if desktop.quit {
 			return Ok(());
 		}
-		if desktop.redraw || desktop.screens.iter().any(|s| s.wallpaper_dirty) {
+		if desktop.redraw || desktop.screens.iter().any(|s| s.frame_dirty) {
 			draw_nested(desktop, backend, &mut host_cursor)?;
 		}
 	}
@@ -455,7 +471,7 @@ fn draw_nested(
 		}
 	}
 	for screen in &mut desktop.screens {
-		screen.wallpaper_dirty = false;
+		screen.frame_dirty = false;
 	}
 	desktop.redraw = false;
 	Ok(())
@@ -479,6 +495,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),
+		lock_manager: lock::manager(&clients),
+		guard: None,
 		clipboard_owner: None,
 		seats,
 		seat,

@@ -106,7 +106,7 @@ impl Desktop {
 	pub fn remove_layer(&mut self, root: &WlSurface) {
 		if let Some(screen) = self.screens.iter_mut().find(|s| s.owns_wallpaper(root)) {
 			screen.wallpaper = None;
-			screen.wallpaper_dirty = true;
+			screen.frame_dirty = true;
 			return;
 		}
 		let Some(screen) = self.layer_targets.get(root).and_then(|id| self.screen(*id)) else {
@@ -213,19 +213,22 @@ impl Desktop {
 		&'a self,
 		screen: &'a Screen,
 	) -> impl Iterator<Item = (&'a WlSurface, Position)> {
-		self.scene(screen).chain(
-			screen
-				.wallpaper
-				.iter()
-				.map(|layer| (layer.wl_surface(), screen.rect.loc)),
-		)
+		// Choose exactly one scene. Blank to the opaque clear color before the
+		// first lock buffer, during a restart and on a newly attached output.
+		let root = if self.locked() {
+			screen.lock_root()
+		} else {
+			screen.wallpaper.as_ref().map(|layer| layer.wl_surface())
+		};
+		self.scene(screen)
+			.chain(root.map(|root| (root, screen.rect.loc)))
 	}
 
 	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
 		let id = screen.id;
 		self.visible_layers
 			.iter()
-			.filter(move |(output, _, _)| *output == id)
+			.filter(move |(output, _, _)| !self.locked() && *output == id)
 			.map(|(_, root, loc)| (root, *loc))
 			.chain(
 				self.front_to_back()

@@ -41,6 +41,11 @@ for interface in wl_compositor wl_shm wl_seat wl_data_device_manager wl_output x
 	grep -F "'$interface'" "$tmp/globals"
 done
 
+# Neither the private locker capability nor capture is advertised to ordinary clients.
+if grep -Eq "'(ext_session_lock_manager_v1|zwlr_screencopy_manager_v1|ext_image_copy_capture_manager_v1)'" "$tmp/globals"; then
+	exit 1
+fi
+
 # A maximized client keeps its geometry while the floating client overlaps it.
 sample_size() {
 	local name=$1

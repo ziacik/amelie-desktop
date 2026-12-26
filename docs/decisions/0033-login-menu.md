@@ -4,6 +4,8 @@ Accepted · [#18](https://github.com/ziacik/amelie-desktop/issues/18) · Superse
 
 [ADR 0034](0034-wallpaper.md) updates the installation policy for wallpaper helpers.
 
+[ADR 0036](0036-session-lock.md) updates the installed session’s lock and wallpaper behavior.
+
 ## Rationale
 
 The owner chose Smithay as the only compositor for Amélie. Maintaining another desktop duplicates input, output and session policy. Multiple similar login choices also make it easy to start a terminal trial by mistake.

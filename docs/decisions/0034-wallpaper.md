@@ -2,6 +2,8 @@
 
 Accepted · [#27](https://github.com/ziacik/amelie-desktop/issues/27) · Amends [ADR 0020](0020-outputs.md) and [ADR 0033](0033-login-menu.md)
 
+[ADR 0036](0036-session-lock.md) updates the installed session’s lock and wallpaper behavior.
+
 ## Rationale
 
 The existing local selection, libmpv player and still client already work offline. A decoder error should leave applications usable. Moving a disconnected monitor’s background onto another monitor would duplicate its player and could obscure the surviving background.

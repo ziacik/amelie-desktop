@@ -24,6 +24,7 @@ use smithay::{
 		drm::control::{self, Device, ModeTypeFlags, connector, crtc},
 		input::Libinput,
 		rustix::fs::OFlags,
+		wayland_server::backend::ClientId,
 	},
 	utils::Transform,
 };
@@ -52,6 +53,7 @@ fn create_renderer(
 
 #[derive(PartialEq)]
 enum Frame {
+	Locked(ClientId),
 	Background,
 	Client,
 }
@@ -61,6 +63,7 @@ struct Scanout {
 	output: Output,
 	surface: GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, Frame>,
 	pending: bool,
+	lock_presented: Option<ClientId>,
 	dirty: bool,
 }
 
@@ -86,7 +89,9 @@ impl Scanout {
 			Some(theme),
 		)?;
 		drop(target);
-		let frame = if desktop.front_to_back().any(|w| w.output == Some(screen.id))
+		let frame = if let Some(client) = desktop.lock_client() {
+			Frame::Locked(client.clone())
+		} else if desktop.front_to_back().any(|w| w.output == Some(screen.id))
 			|| desktop
 				.visible_layers
 				.iter()
@@ -114,6 +119,7 @@ struct Hardware {
 	controls: Option<controls::Controls>,
 	hz: Option<u16>,
 	rescan: bool,
+	outputs_incomplete: bool,
 	presented: Option<Frame>,
 	keyboard_used: bool,
 	error: Option<Box<dyn std::error::Error>>,
@@ -144,6 +150,7 @@ impl Hardware {
 			controls: None,
 			hz,
 			rescan: false,
+			outputs_incomplete: false,
 			presented: None,
 			keyboard_used: false,
 			error: None,
@@ -168,6 +175,7 @@ impl Hardware {
 			output,
 			surface,
 			pending: false,
+			lock_presented: None,
 			dirty: true,
 		})
 	}
@@ -197,6 +205,7 @@ impl Hardware {
 					.unwrap_or_else(|| m.output())
 			})
 			.collect();
+		let expected = monitors.len();
 		let mut old = std::mem::take(&mut self.scanouts);
 		old.retain(|s| monitors.iter().any(|m| same(&s.monitor, m)));
 		for (monitor, output) in monitors.into_iter().zip(outputs) {
@@ -210,6 +219,8 @@ impl Hardware {
 				}
 			}
 		}
+		// Do not confirm a lock against a subset after an attach failure.
+		self.outputs_incomplete = self.scanouts.len() != expected;
 		self.publish_outputs(desktop);
 	}
 
@@ -243,6 +254,10 @@ impl Hardware {
 					&& let Some(frame) = s.surface.frame_submitted()?
 				{
 					s.pending = false;
+					s.lock_presented = match &frame {
+						Frame::Locked(client) => Some(client.clone()),
+						_ => None,
+					};
 					if self.presented != Some(Frame::Client) {
 						self.presented = Some(frame);
 					}
@@ -258,27 +273,41 @@ impl Hardware {
 		}
 		if self.rescan {
 			self.rescan = false;
+			self.outputs_incomplete = false;
 			match Monitor::detect(self.drm.device_fd(), self.hz, true, &self.scanouts) {
 				Ok(monitors) => self.configure(desktop, monitors),
-				Err(error) => eprintln!("Zisťovanie monitorov zlyhalo: {error}"),
+				Err(error) => {
+					self.outputs_incomplete = true;
+					eprintln!("Zisťovanie monitorov zlyhalo: {error}");
+				}
 			}
+		}
+		if !self.outputs_incomplete {
+			desktop.confirm_lock(self.scanouts.iter().map(|s| s.lock_presented.as_ref()));
 		}
 		// A connector can disappear between the probe and queue_buffer. Keep
 		// presenting on the other outputs while udev catches up.
 		let redraw = std::mem::take(&mut desktop.redraw);
 		for (scanout, screen) in self.scanouts.iter_mut().zip(&mut desktop.screens) {
-			scanout.dirty |= redraw | std::mem::take(&mut screen.wallpaper_dirty);
+			scanout.dirty |= redraw | std::mem::take(&mut screen.frame_dirty);
 		}
 		let mut screens = desktop.screens.iter();
 		self.scanouts.retain_mut(|scanout| {
 			let screen = screens.next().expect("published scanout");
 			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer, &mut self.theme) {
 				eprintln!("Výstup {} zlyhal: {error}", scanout.output.name());
+				if desktop.locked() {
+					// Keep the failed output in the barrier until a probe confirms removal.
+					scanout.lock_presented = None;
+					self.outputs_incomplete = true;
+					return true;
+				}
 				return false;
 			}
 			true
 		});
 		if self.scanouts.len() != desktop.screens.len() {
+			self.outputs_incomplete = true;
 			self.publish_outputs(desktop);
 			// A connected but unusable last display would leave the user blind.
 			if self.scanouts.is_empty()
@@ -304,6 +333,7 @@ impl Hardware {
 				self.drm.activate(true)?;
 				// A page flip can be lost when another VT takes over the display.
 				for s in &mut self.scanouts {
+					s.lock_presented = None;
 					if s.pending {
 						s.surface.frame_submitted()?;
 						s.pending = false;
@@ -334,7 +364,8 @@ impl Hardware {
 			}
 			InputEvent::Keyboard { event } => {
 				self.keyboard_used = true;
-				if let Some(controls) = &mut self.controls
+				if !desktop.locked()
+					&& let Some(controls) = &mut self.controls
 					&& controls.input(event.key_code(), event.state())
 				{
 					desktop.super_tap = None;
@@ -342,7 +373,8 @@ impl Hardware {
 				}
 				let mods = desktop.seat.get_keyboard().unwrap().modifier_state();
 				// Emergency exit even during a grab or when no client has focus.
-				if mods.ctrl
+				if !desktop.locked()
+					&& mods.ctrl
 					&& mods.alt
 					&& event.key_code() == Keycode::new(22)
 					&& event.state() == KeyState::Pressed
@@ -478,7 +510,7 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	handle.insert_source(
 		Timer::from_duration(Duration::from_secs(15)),
 		|_, _, state| {
-			if state.backend.presented != Some(Frame::Client) {
+			if !state.desktop.locked() && state.backend.presented != Some(Frame::Client) {
 				state.backend.error = Some("Monitor alebo klient neodpovedá.".into());
 			}
 			TimeoutAction::Drop
@@ -503,6 +535,9 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 		handle.insert_source(
 			Timer::from_duration(Duration::from_secs(3)),
 			|_, _, state| {
+				if state.desktop.locked() && state.backend.outputs_incomplete {
+					state.backend.rescan = true;
+				}
 				if state.desktop.panel_pid.is_none() {
 					state.desktop.restart_panel = true;
 				}
@@ -550,8 +585,16 @@ fn run_session(mut server: Server<Hardware>, smithay_shell: bool) -> Result<()> 
 		} else if !smithay_shell && backend.presented.is_some() && backend.drm.is_active() {
 			terminal = Some(Terminal::start(&server.name)?);
 		}
+		desktop.maintain_lock();
 		backend.draw(desktop)?;
+		let was_locked = desktop.locked();
 		server.dispatch()?;
+		if !was_locked
+			&& server.state.desktop.locked()
+			&& let Some(controls) = &mut server.state.backend.controls
+		{
+			controls.reset();
+		}
 		if std::mem::take(&mut server.state.desktop.restart_panel)
 			&& !server.state.desktop.quit
 			&& let Err(error) = server.launch_panel()

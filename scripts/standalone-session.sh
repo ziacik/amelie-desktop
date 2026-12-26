@@ -28,7 +28,7 @@ retired="$lib/amelie-desktop"
 # ai-wallpaper probes this exact executable before it saves an animated selection.
 probe="$retired/amelie-video"
 target=../amelie/amelie-video
-helpers=(wallpaper amelie-video amelie-still montmartre.png)
+helpers=(wallpaper amelie-lock amelie-video amelie-still montmartre.png)
 
 refuse() {
 	echo "Cieľ nepatrí inštalátoru Amélie alebo bol upravený: $1" >&2
@@ -115,6 +115,7 @@ test -x target/release/amelie-compositor
 test -x target/release/amelie-desktop
 test -x target/amelie-video
 test -x target/amelie-still
+test -x target/amelie-lock
 test -x session/wallpaper
 test -r assets/montmartre.png
 
@@ -124,7 +125,7 @@ if [[ -d $previous ]]; then
 fi
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-compositor target/release/amelie-desktop "$dir/"
-"${admin[@]}" install -m755 session/wallpaper target/amelie-video target/amelie-still "$dir/"
+"${admin[@]}" install -m755 session/wallpaper target/amelie-lock target/amelie-video target/amelie-still "$dir/"
 "${admin[@]}" install -m644 assets/montmartre.png "$dir/"
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
 "${admin[@]}" rm -f -- "$menu/amelie-smithay.desktop" "$menu/amelie-standalone.desktop" "$dir/.amelie-smithay-v1"

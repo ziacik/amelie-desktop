@@ -4,6 +4,8 @@ Accepted · [#18](https://github.com/ziacik/amelie-desktop/issues/18) · Extends
 
 The GDM label, session ID and retention of older menu entries are superseded by [ADR 0033](0033-login-menu.md).
 
+[ADR 0036](0036-session-lock.md) updates the installed session’s lock and wallpaper behavior.
+
 ## Rationale
 
 The owner wants to use the real desktop with Firefox and Focus while retaining the terminal-based hardware trial and previous desktop. A daily session must outlive individual applications and idle periods. A separate install path allows independent upgrades and rollback.

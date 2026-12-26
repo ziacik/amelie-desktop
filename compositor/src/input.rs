@@ -56,6 +56,7 @@ pub struct Drag {
 }
 
 enum Shortcut {
+	Lock,
 	ShowDesktop,
 	Cycle(bool),
 	Move(bool),
@@ -66,6 +67,9 @@ enum Shortcut {
 
 impl Desktop {
 	pub fn cursor_status(&self) -> CursorImageStatus {
+		if self.locked() {
+			return CursorImageStatus::Hidden;
+		}
 		match &self.drag {
 			Some(drag) if drag.button == LEFT => CursorImageStatus::Named(CursorIcon::Grabbing),
 			Some(_) => CursorImageStatus::Named(CursorIcon::SeResize),
@@ -299,6 +303,7 @@ impl Desktop {
 		let pending = self.super_tap.take();
 		let is_super = matches!(code.raw(), 133 | 134); // XKB Super_L / Super_R
 		if standalone
+			&& !self.locked()
 			&& self.focused
 			&& (self.exclusive.is_none() || self.launcher.is_some())
 			&& self.drag.is_none()
@@ -328,6 +333,20 @@ impl Desktop {
 						desktop.consumed.retain(|key| *key != code);
 					}
 					return FilterResult::Intercept(None);
+				}
+				if standalone
+					&& state == KeyState::Pressed
+					&& mods.logo
+					&& !mods.alt
+					&& !mods.ctrl
+					&& !mods.shift
+					&& key.raw_latin_sym_or_raw_current_sym() == Some(Keysym::l)
+				{
+					desktop.consumed.push(code);
+					return FilterResult::Intercept(Some(Shortcut::Lock));
+				}
+				if desktop.locked() {
+					return FilterResult::Forward;
 				}
 				if !standalone
 					&& desktop.focus_mode.is_some()
@@ -377,7 +396,7 @@ impl Desktop {
 			},
 		);
 		let Some(Some(action)) = shortcut else { return };
-		if self.drag.is_some() || !self.focused {
+		if !self.focused || (self.drag.is_some() && !matches!(action, Shortcut::Lock)) {
 			return;
 		}
 		let active = self
@@ -385,6 +404,7 @@ impl Desktop {
 			.next()
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
+			Shortcut::Lock => self.request_lock(),
 			Shortcut::ShowDesktop => {
 				// An implicit grab keeps sending motion to the pressed surface.
 				if !self.seat.get_pointer().unwrap().is_grabbed() && !keyboard.is_grabbed() {
@@ -483,6 +503,7 @@ impl Desktop {
 			InputEvent::Keyboard { event } => {
 				self.key(event.key_code(), event.state(), event.time_msec());
 			}
+			_ if self.locked() => {}
 			InputEvent::PointerMotion { event } => {
 				self.pointer_motion(
 					pointer.current_location() + event.delta(),
@@ -515,7 +536,8 @@ impl SeatHandler for Desktop {
 		&mut self.seats
 	}
 	fn focus_changed(&mut self, seat: &Seat<Self>, focus: Option<&WlSurface>) {
-		set_data_device_focus(&self.clients, seat, focus.and_then(Resource::client));
+		let owner = focus.filter(|_| !self.locked()).and_then(Resource::client);
+		set_data_device_focus(&self.clients, seat, owner);
 	}
 	fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
 		// A repeated set_cursor on the same surface can change just its hotspot.
