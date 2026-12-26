@@ -34,6 +34,7 @@ use std::{
 	time::Duration,
 };
 
+mod activation;
 mod monitors;
 mod touchpad;
 use monitors::Monitor;
@@ -463,6 +464,8 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 		},
 	)?;
 
+	// Only the installed desktop owns the user activation environment.
+	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
 	if smithay_shell {
 		server.launch_panel()?;
 		// A panel crash must not end the desktop or start an unbounded restart loop.
