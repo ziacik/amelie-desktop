@@ -39,7 +39,9 @@ use smithay::{
 	input::{Seat, SeatState, keyboard::Keycode},
 	reexports::{
 		wayland_server::{
-			Client, Display, DisplayHandle, backend::ClientData, protocol::wl_surface::WlSurface,
+			Client, Display, DisplayHandle,
+			backend::{ClientData, ClientId},
+			protocol::wl_surface::WlSurface,
 		},
 		winit::{dpi::LogicalSize, window::Window},
 	},
@@ -72,6 +74,7 @@ struct Desktop {
 	shm: ShmState,
 	shell: XdgShellState,
 	devices: DataDeviceState,
+	clipboard_owner: Option<ClientId>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	clients: DisplayHandle,
@@ -214,6 +217,14 @@ fn send_frames(desktop: &Desktop, screen: &Screen) {
 	}
 }
 
+impl Desktop {
+	fn dispatch_clients(&mut self, display: &mut Display<Self>) -> std::io::Result<()> {
+		display.dispatch_clients(self)?;
+		self.clear_disconnected_clipboard();
+		Ok(())
+	}
+}
+
 struct State<B> {
 	desktop: Desktop,
 	backend: B,
@@ -252,7 +263,7 @@ impl<B: 'static> Server<B> {
 			Mode::Level,
 		);
 		handle.insert_source(requests, move |_, _, state| {
-			display.dispatch_clients(&mut state.desktop)?;
+			state.desktop.dispatch_clients(&mut display)?;
 			Ok(PostAction::Continue)
 		})?;
 
@@ -427,6 +438,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),
+		clipboard_owner: None,
 		seats,
 		seat,
 		clients: clients.clone(),

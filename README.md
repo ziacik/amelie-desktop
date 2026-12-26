@@ -117,12 +117,14 @@ After 45 seconds, a failed login or an unsupported answer, local search remains 
 
 ### Automated checks
 
-For an automated check, install `wayland-utils` and `foot` and run
+For an automated check, install `wayland-utils`, `foot`, GTK 3 and PyGObject for the system Python (`gtk3` and `python-gobject` on Manjaro) and run
 
 ```sh
 cargo build --locked
 ./scripts/test-compositor.sh
 ```
+
+Two [GTK clients](scripts/clipboard-probe.py) exchange Slovak text on a private socket. The test checks click focus, Alt+Tab, host focus loss, Escape from Focus, selection replacement, clearing and owner exit.
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
 
@@ -150,6 +152,14 @@ Install `brightnessctl` on Manjaro, rerun `./scripts/standalone-session.sh insta
 4. Switch away from the session while holding an adjustment key, release it and return. Verify no further changes. On hardware without a keyboard light, or without write access, check that input stays responsive and no unconfirmed level appears. Restore the original levels.
 
 See [brightness handling](docs/decisions/0029-brightness.md) for device selection and limitations.
+
+### Test clipboard text
+
+After `./scripts/standalone-session.sh install-smithay`, sign in to **Amélie – Smithay**. Open Firefox and GNOME Terminal from Focus. Keep both running for [#36](https://github.com/ziacik/amelie-desktop/issues/36).
+
+1. Copy `Žltý kôň` from the Firefox address bar with Ctrl+C. Click the terminal and press Ctrl+Shift+V. Check the exact text without pressing Enter. Clear the prompt with Ctrl+U.
+2. Type `Čučoriedka` at the prompt, select the word and press Ctrl+Shift+C. Use Alt+Tab to return to Firefox. Open Focus with Super and dismiss it with Esc. Press Ctrl+L then Ctrl+V. Expect only the new word.
+3. Replace the sample and repeat with click and Alt+Tab exchanged. Close the source application. The desktop keeps no clipboard history. Report pass or failure without posting personal clipboard data.
 
 ### Test audio keys
 

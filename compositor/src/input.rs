@@ -15,12 +15,13 @@ use smithay::{
 		keyboard::{FilterResult, Keycode, Keysym},
 		pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent},
 	},
-	reexports::wayland_server::protocol::wl_surface::WlSurface,
+	reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
 	utils::{Logical, Point, SERIAL_COUNTER},
 	wayland::selection::{
-		SelectionHandler,
+		SelectionHandler, SelectionSource, SelectionTarget,
 		data_device::{
 			ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+			clear_data_device_selection, set_data_device_focus,
 		},
 	},
 };
@@ -172,6 +173,20 @@ impl Desktop {
 			},
 		);
 		pointer.frame(self);
+	}
+
+	// A background owner can disconnect without a keyboard focus change.
+	pub fn clear_disconnected_clipboard(&mut self) {
+		if let Some(owner) = &self.clipboard_owner
+			&& self
+				.clients
+				.backend_handle()
+				.get_client_data(owner.clone())
+				.is_err()
+		{
+			self.clipboard_owner = None;
+			clear_data_device_selection(&self.clients, &self.seat);
+		}
 	}
 
 	pub fn host_focus(&mut self, focused: bool) {
@@ -466,11 +481,30 @@ impl SeatHandler for Desktop {
 	fn seat_state(&mut self) -> &mut SeatState<Self> {
 		&mut self.seats
 	}
-	fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
+	fn focus_changed(&mut self, seat: &Seat<Self>, focus: Option<&WlSurface>) {
+		set_data_device_focus(&self.clients, seat, focus.and_then(Resource::client));
+	}
 	fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
 }
 impl SelectionHandler for Desktop {
 	type SelectionUserData = ();
+
+	fn new_selection(
+		&mut self,
+		target: SelectionTarget,
+		source: Option<SelectionSource>,
+		seat: Seat<Self>,
+	) {
+		if target == SelectionTarget::Clipboard {
+			// Smithay only accepts wl_data_device.set_selection from the focused client.
+			self.clipboard_owner = source.and_then(|_| {
+				seat.get_keyboard()?
+					.current_focus()?
+					.client()
+					.map(|client| client.id())
+			});
+		}
+	}
 }
 impl DataDeviceHandler for Desktop {
 	fn data_device_state(&self) -> &DataDeviceState {
