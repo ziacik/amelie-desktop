@@ -1,3 +1,4 @@
+mod cursor;
 mod focus;
 mod geometry;
 mod input;
@@ -36,7 +37,7 @@ use smithay::{
 	},
 	delegate_compositor,
 	desktop::utils::send_frames_surface_tree,
-	input::{Seat, SeatState, keyboard::Keycode},
+	input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
 	reexports::{
 		wayland_server::{
 			Client, Display, DisplayHandle,
@@ -45,7 +46,7 @@ use smithay::{
 		},
 		winit::{dpi::LogicalSize, window::Window},
 	},
-	utils::{Clock, Logical, Monotonic, Physical, Rectangle, Size, Transform},
+	utils::{Clock, Logical, Monotonic, Rectangle, Size, Transform},
 	wayland::{
 		compositor::{CompositorClientState, CompositorHandler, CompositorState},
 		output::OutputManagerState,
@@ -77,6 +78,7 @@ struct Desktop {
 	clipboard_owner: Option<ClientId>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
+	cursor: CursorImageStatus,
 	clients: DisplayHandle,
 	screens: Vec<Screen>,
 	size: Size<i32, Logical>,
@@ -125,11 +127,18 @@ impl CompositorHandler for Desktop {
 	}
 
 	fn destroyed(&mut self, surface: &WlSurface) {
+		if matches!(&self.cursor, CursorImageStatus::Surface(root) if root == surface) {
+			self.cursor = CursorImageStatus::default_named();
+			self.redraw = true;
+		}
 		self.remove_layer(surface);
 		self.layer_targets.remove(surface);
 	}
 	fn commit(&mut self, surface: &WlSurface) {
 		on_commit_buffer_handler::<Self>(surface);
+		if matches!(&self.cursor, CursorImageStatus::Surface(root) if root == surface) {
+			cursor::apply_offset(surface);
+		}
 		self.commit_layer(surface);
 		self.committed(surface);
 		self.redraw = true;
@@ -145,7 +154,7 @@ fn render(
 	buffer: &mut GlesTarget<'_>,
 	viewport: geometry::Rect,
 	transform: Transform,
-	cursor: Option<smithay::utils::Point<i32, Physical>>,
+	theme: Option<&mut cursor::Theme>,
 ) -> Result<SyncPoint> {
 	let size = viewport.size.to_physical(1);
 	let mut elements = Vec::new();
@@ -174,6 +183,7 @@ fn render(
 			);
 		}
 	}
+	let cursor = desktop.cursor_elements(renderer, viewport, theme)?;
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
@@ -196,20 +206,19 @@ fn render(
 			)?;
 		}
 	}
-	if let Some(point) = cursor {
-		// A contrasting crosshair keeps the hotspot visible over light and dark clients.
-		for (radius, color) in [(2, Color32F::BLACK), (1, Color32F::new(1., 1., 1., 1.))] {
-			for (w, h) in [(10, radius), (radius, 10)] {
-				let bar = Rectangle::new(point - Size::from((w, h)), (2 * w + 1, 2 * h + 1).into());
-				frame.draw_solid(bar, &[Rectangle::from_size(bar.size)], color)?;
-			}
-		}
-	}
+	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
 	Ok(frame.finish()?)
 }
 
 fn send_frames(desktop: &Desktop, screen: &Screen) {
 	let time = desktop.clock.now();
+	if let CursorImageStatus::Surface(root) = desktop.cursor_status()
+		&& desktop.pointer_screen().is_some_and(|s| s.id == screen.id)
+	{
+		send_frames_surface_tree(&root, &screen.output, time, None, |_, _| {
+			Some(screen.output.clone())
+		});
+	}
 	for (root, _) in desktop.scene(screen) {
 		send_frames_surface_tree(root, &screen.output, time, None, |_, _| {
 			Some(screen.output.clone())
@@ -385,7 +394,8 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 			}
 		})?;
 
-	draw_nested(desktop, backend)?;
+	let mut host_cursor = Some(Default::default());
+	draw_nested(desktop, backend, &mut host_cursor)?;
 	println!("WAYLAND_DISPLAY={}", server.name);
 	loop {
 		server.dispatch()?;
@@ -394,12 +404,30 @@ fn nested(virtual_outputs: bool, focus: Option<&'static str>) -> Result<()> {
 			return Ok(());
 		}
 		if desktop.redraw {
-			draw_nested(desktop, backend)?;
+			draw_nested(desktop, backend, &mut host_cursor)?;
 		}
 	}
 }
 
-fn draw_nested(desktop: &mut Desktop, host: &mut WinitGraphicsBackend<GlesRenderer>) -> Result<()> {
+fn draw_nested(
+	desktop: &mut Desktop,
+	host: &mut WinitGraphicsBackend<GlesRenderer>,
+	host_cursor: &mut Option<smithay::input::pointer::CursorIcon>,
+) -> Result<()> {
+	// Winit owns named cursors. Hide its pointer while we draw a client surface.
+	let icon = match desktop.cursor_status() {
+		CursorImageStatus::Named(icon) => Some(icon),
+		_ => None,
+	};
+	if icon != *host_cursor {
+		if let Some(icon) = icon {
+			host.window().set_cursor(icon);
+		}
+		if icon.is_some() != host_cursor.is_some() {
+			host.window().set_cursor_visible(icon.is_some());
+		}
+		*host_cursor = icon;
+	}
 	let size = host.window_size();
 	if !size.is_empty() {
 		let (renderer, mut buffer) = host.bind()?;
@@ -426,6 +454,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 	let mut seat = seats.new_wl_seat(&clients, "Amélie");
 	seat.add_keyboard(Default::default(), 400, 25)?;
 	seat.add_pointer();
+	smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Desktop>(&clients);
 	let mut session = [0; 16];
 	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
 	smithay::wayland::viewporter::ViewporterState::new::<Desktop>(&clients);
@@ -441,6 +470,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		clipboard_owner: None,
 		seats,
 		seat,
+		cursor: CursorImageStatus::default_named(),
 		clients: clients.clone(),
 		screens: Vec::new(),
 		size: Size::default(),

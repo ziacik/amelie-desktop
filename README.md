@@ -124,6 +124,8 @@ cargo build --locked
 ./scripts/test-compositor.sh
 ```
 
+The [pointer test](compositor/src/cursor/tests.rs) uses a private Wayland connection and surfaceless EGL. It checks shape requests, a client image spanning two outputs, hotspot changes, frame callbacks, hiding, restoration and the built-in arrow at the screen edge.
+
 Two [GTK clients](scripts/clipboard-probe.py) exchange Slovak text on a private socket. The test checks click focus, Alt+Tab, host focus loss, Escape from Focus, selection replacement, clearing and owner exit.
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
@@ -152,6 +154,17 @@ Install `brightnessctl` on Manjaro, rerun `./scripts/standalone-session.sh insta
 4. Switch away from the session while holding an adjustment key, release it and return. Verify no further changes. On hardware without a keyboard light, or without write access, check that input stays responsive and no unconfirmed level appears. Restore the original levels.
 
 See [brightness handling](docs/decisions/0029-brightness.md) for device selection and limitations.
+
+### Test the pointer
+
+Run `./scripts/standalone-session.sh install-smithay`, then sign in again to **Amélie – Smithay**. Check [#21](https://github.com/ziacik/amelie-desktop/issues/21) with a native Wayland Firefox window and a terminal.
+
+1. Expect one themed arrow on the desktop. Move over the Firefox address field and a link. Expect a text cursor and a pointing hand. Click to place the caret and check that the active point matches the image.
+2. Hold Super and drag the window with the left button, then the right. Expect a closed hand while moving and a diagonal resize cursor while resizing. Release over the window, then move onto the desktop. The arrow should return.
+3. In Firefox open `data:text/html,<body style="height:100vh;cursor:none">Hidden pointer</body>`. The pointer should disappear over the page and return on the desktop. Close the window while hovering the page and check again.
+4. Move slowly and quickly across every monitor boundary in both directions. Stop at each corner and cross a boundary during a Super drag. Check for one continuous image, clipped at the outer edges, with no trails or second pointer.
+
+See [pointer rendering](docs/decisions/0032-cursor.md) for theme selection and fallback behavior.
 
 ### Test clipboard text
 

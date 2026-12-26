@@ -91,13 +91,16 @@ fn offscreen_frame() -> Result<()> {
 	let display = Display::<Desktop>::new()?;
 	let mut desktop = crate::new_desktop(display.handle())?;
 	desktop.configure_nested((64, 64).into(), 3);
+	desktop.pointer_motion((18., 20.).into(), 1);
+	let mut theme =
+		crate::cursor::Theme::new(xcursor::CursorTheme::load("amelie-missing-theme"), 24);
 	render(
 		&desktop,
 		&mut renderer,
 		&mut target,
 		Rectangle::from_size((64, 64).into()),
 		Transform::Normal,
-		Some((18, 20).into()),
+		Some(&mut theme),
 	)?
 	.wait()?;
 	let image = renderer.copy_framebuffer(
@@ -113,7 +116,7 @@ fn offscreen_frame() -> Result<()> {
 		assert_eq!(pixel(x + 1, 0), pixel(0, 0));
 	}
 	assert_eq!(pixel(18, 20), &[255; 4]);
-	assert_eq!(pixel(20, 22), &[0, 0, 0, 255]);
+	assert_eq!(pixel(19, 22), &[0, 0, 0, 255]);
 	Ok(())
 }
 
