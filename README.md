@@ -130,7 +130,7 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 **Amélie – Smithay** runs directly on the hardware. This session has no screen lock or safe suspend. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
-1. With the [hardware dependencies](#test-smithay-on-one-monitor) and `gio` installed, run `./scripts/standalone-session.sh install-smithay` as your regular user. The installer uses sudo for the two release binaries in `/usr/local/lib/amelie-smithay/` and the [GDM entry](session/amelie-smithay.desktop). The terminal trial and previous desktop have separate paths.
+1. With the [hardware dependencies](#test-smithay-on-one-monitor) and `gio`, `dbus-update-activation-environment` and `systemctl` installed, run `./scripts/standalone-session.sh install-smithay` as your regular user. The installer uses sudo for the two release binaries in `/usr/local/lib/amelie-smithay/` and the [GDM entry](session/amelie-smithay.desktop). The terminal trial and previous desktop have separate paths.
 2. Save work, log out, select your account and choose **Amélie – Smithay** from the GDM gear menu. Expect the panel on a dark background. There is no startup terminal or one-minute keyboard deadline.
 3. Click **Amélie** or tap either **Super** key alone. Focus opens on release. Tap Super again or press Esc to return to the previous window, then reopen Focus. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
 4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and confirm **Aktivovať**.
@@ -139,6 +139,10 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.
 
 To remove only this entry and its binaries, run `./scripts/standalone-session.sh uninstall-smithay` from the fallback desktop. Record physical startup, input, logout and fallback results in [#18](https://github.com/ziacik/amelie-desktop/issues/18).
+
+### Test GNOME application activation
+
+On a fresh **Amélie – Smithay** login, open GNOME Terminal from Focus without importing any environment variables. Run `echo "$WAYLAND_DISPLAY"` and compare it with `systemctl --user show-environment | grep '^WAYLAND_DISPLAY='`. Both should name the current Amélie socket. Close the terminal and reopen it. Repeat after logout and login with a new socket, then verify that GNOME Terminal still opens in the fallback desktop. A nested trial must leave the host value unchanged. See [activation lifetime](docs/decisions/0028-activation.md).
 
 ### Test touchpad input
 
