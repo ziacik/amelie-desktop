@@ -1,7 +1,0 @@
-[Desktop Entry]
-Name=Amélie – Smithay
-Comment=Samostatná plocha s panelom a Focusom. Zamykanie obrazovky nie je k dispozícii.
-Type=Application
-TryExec=/usr/local/lib/amelie-smithay/amelie-compositor
-Exec=/usr/local/lib/amelie-smithay/amelie-compositor --smithay
-DesktopNames=Amelie;

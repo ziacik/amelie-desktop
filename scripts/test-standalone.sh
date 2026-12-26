@@ -4,59 +4,79 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export DESTDIR="$tmp/root"
-entry="$DESTDIR/usr/share/wayland-sessions/amelie-standalone.desktop"
-bin="$DESTDIR/usr/local/lib/amelie-standalone/amelie-compositor"
-fallback="${entry%/*}/amelie.desktop"
-mkdir -p "$tmp/target/release" "$tmp/scripts" "$tmp/session" "${entry%/*}"
+menu="$DESTDIR/usr/share/wayland-sessions"
+lib="$DESTDIR/usr/local/lib"
+entry="$menu/amelie.desktop"
+dir="$lib/amelie"
+mkdir -p "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$menu"
 cp scripts/standalone-session.sh "$tmp/scripts/"
-cp session/amelie-standalone.desktop "$tmp/session/"
-cp session/amelie.desktop "$fallback"
 cp session/amelie.desktop "$tmp/session/"
-ln -s "$PWD/target/debug/amelie-compositor" "$tmp/target/release/amelie-compositor"
-cp session/amelie-smithay.desktop "$tmp/session/"
-ln -s "$PWD/target/debug/amelie-desktop" "$tmp/target/release/amelie-desktop"
+for file in amelie-compositor amelie-desktop; do
+	ln -s "$PWD/target/debug/$file" "$tmp/target/release/$file"
+done
 cd "$tmp"
 run() { ./scripts/standalone-session.sh "$@"; }
+echo original > "$menu/gnome.desktop"
 echo existing > "$entry"
 if run install || run uninstall; then exit 1; fi
 grep -qx existing "$entry"
 rm "$entry"
-ln -s "$fallback" "$entry"
+ln -s "$menu/gnome.desktop" "$entry"
 if run install; then exit 1; fi
 rm "$entry"
-if run install '60 --other'; then exit 1; fi
-test ! -e "$entry"
+if run install 60; then exit 1; fi
+
+# Upgrade the original panel and terminal registrations in a private staging tree.
+previous="$lib/amelie-smithay"
+trial="$lib/amelie-standalone"
+retired="$lib/amelie-desktop"
+mkdir -p "$previous" "$trial" "$retired"
+touch "$previous/.amelie-smithay-v1" "$retired/.amelie-session-v1" "$retired/controls.sh"
+touch "$trial/amelie-compositor" "$retired/keep"
+echo 'Exec=/usr/local/lib/amelie-smithay/amelie-compositor --smithay' > "$menu/amelie-smithay.desktop"
+echo 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone --refresh 60' > "$menu/amelie-standalone.desktop"
+if run install; then exit 1; fi
+test -f "$menu/amelie-smithay.desktop"
+test ! -e "$dir"
+touch "$trial/.amelie-standalone-v1"
 run install
-cmp session/amelie-standalone.desktop "$entry"
-test -x "$bin"
-grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone' "$entry"
-run install 60
-grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone --refresh 60' "$entry"
-native="${entry%/*}/amelie-smithay.desktop"
-dir="$DESTDIR/usr/local/lib/amelie-smithay"
-if run install-smithay 60; then exit 1; fi
-run install-smithay
-cmp session/amelie-smithay.desktop "$native"
+test ! -e "$trial"
+test ! -e "$previous"
+test ! -e "$retired/controls.sh"
+test -f "$retired/keep"
+test ! -e "$menu/amelie-standalone.desktop"
+test ! -e "$menu/amelie-smithay.desktop"
+run install
+cmp session/amelie.desktop "$entry"
+grep -Fxq 'Name=Amélie' "$entry"
+grep -Fxq 'Exec=/usr/local/lib/amelie/amelie-compositor --desktop' "$entry"
 test -x "$dir/amelie-desktop"
 test -x "$dir/amelie-compositor"
-run install-smithay
-grep -Fxq 'Exec=/usr/local/lib/amelie-standalone/amelie-compositor --standalone --refresh 60' "$entry"
 sed '/^DesktopNames=/d' "$entry" > check.desktop
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate check.desktop; fi
+
 # Refuse to take the seat inside a desktop. Never connect to the host seat in a test.
 export LIBSEAT_BACKEND=seatd SEATD_SOCK="$tmp/absent" XDG_RUNTIME_DIR="$tmp"
 unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY
 for key in WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY; do
-	if env "$key=test" "$bin" --standalone --refresh 60 2> error; then exit 1; fi
-	grep -Fq 'GDM' error
+	for mode in --desktop --standalone; do
+		if env "$key=test" "$dir/amelie-compositor" "$mode" 2> error; then exit 1; fi
+		grep -Fq 'GDM' error
+	done
 done
-if WAYLAND_DISPLAY=test "$dir/amelie-compositor" --smithay 2> error; then exit 1; fi
-grep -Fq 'GDM' error
-run uninstall-smithay
-[[ ! -e $dir && ! -e $native && -x $bin ]]
-if "$bin" --standalone --refresh 0 2> error; then exit 1; fi
+if "$dir/amelie-compositor" --standalone --refresh 0 2> error; then exit 1; fi
 grep -Fq 'Hz' error
 run uninstall
 run uninstall
-[[ ! -e $entry && ! -e ${bin%/*} ]]
-cmp session/amelie.desktop "$fallback"
+[[ ! -e $dir && ! -e $entry ]]
+# Retry an interruption immediately after moving the running session.
+mkdir "$dir"
+touch "$dir/.amelie-smithay-v1"
+echo 'Exec=/usr/local/lib/amelie-smithay/amelie-compositor --smithay' > "$menu/amelie-smithay.desktop"
+run install
+test ! -e "$menu/amelie-smithay.desktop"
+test ! -e "$dir/.amelie-smithay-v1"
+run uninstall
+run install
+run uninstall
+grep -qx original "$menu/gnome.desktop"

@@ -312,13 +312,13 @@ fn main() -> Result<()> {
 			return Err("Samostatná relácia vyžaduje zostavenie s --features standalone.".into());
 		}
 		#[cfg(feature = "standalone")]
-		[arg] if arg == "--smithay" => standalone::run(&[], true),
+		[arg] if arg == "--desktop" => standalone::run(&[], true),
 		[] => nested(false, None),
 		[arg] if arg == "--virtual-outputs" => nested(true, None),
 		[arg] if arg == "--focus-fixture" => nested(false, Some("fixture")),
 		[arg] if arg == "--focus-codex" => nested(false, Some("codex")),
 		_ => Err(
-			"Použitie: amelie-compositor [--smithay | --standalone [--refresh Hz] | --virtual-outputs | --focus-fixture | --focus-codex]"
+			"Použitie: amelie-compositor [--desktop | --standalone [--refresh Hz] | --virtual-outputs | --focus-fixture | --focus-codex]"
 				.into(),
 		),
 	}

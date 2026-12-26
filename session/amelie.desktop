@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Amélie Desktop
-Comment=Amélie on Hyprland
+Name=Amélie
+Comment=Samostatná plocha s panelom a Focusom. Zamykanie obrazovky nie je k dispozícii.
 Type=Application
-TryExec=/usr/bin/start-hyprland
-Exec=/usr/bin/start-hyprland -- --config /usr/local/lib/amelie-desktop/hyprland.lua
-DesktopNames=Amelie;Hyprland;
+TryExec=/usr/local/lib/amelie/amelie-compositor
+Exec=/usr/local/lib/amelie/amelie-compositor --desktop
+DesktopNames=Amelie;

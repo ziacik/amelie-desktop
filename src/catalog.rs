@@ -157,13 +157,13 @@ mod tests {
 				entry("a", "A", "Hidden=true"),
 				entry("a", "A", ""),
 				entry("b", "B", "OnlyShowIn=GNOME;"),
-				entry("c", "C", "NotShowIn=Hyprland;"),
+				entry("c", "C", "NotShowIn=Amelie;"),
 				entry("d", "D", "NoDisplay=true"),
-				entry("e", "E", "OnlyShowIn=Hyprland;"),
+				entry("e", "E", "OnlyShowIn=Amelie;"),
 				entry("f", "F", "TryExec=/missing/amelie-test"),
 			],
 			&[],
-			"Hyprland",
+			"Amelie",
 		);
 		assert_eq!(apps.len(), 1);
 		assert_eq!(apps[0].name, "E");

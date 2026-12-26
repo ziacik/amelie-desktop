@@ -34,9 +34,9 @@ pub fn wallpaper() -> (Option<RgbImage>, Option<PathBuf>) {
 		let file = PathBuf::from(item[key].as_str()?);
 		(file.is_absolute() && file.is_file()).then_some(file)
 	};
-	let image = path("file")
-		.and_then(|p| image::open(p).ok())
-		.or_else(|| image::open("/usr/local/lib/amelie-desktop/montmartre.png").ok());
+	let image = path("file").and_then(|p| image::open(p).ok()).or_else(|| {
+		image::load_from_memory(include_bytes!("../../../../../assets/montmartre.png")).ok()
+	});
 	(image.map(|i| i.into_rgb8()), path("videoFile"))
 }
 

@@ -10,7 +10,7 @@
 ## Constraints
 
 - Never use Sway, i3 or their components, including in tests, CI and fallback scripts. Legacy references are tracked in [#3](https://github.com/ziacik/amelie-desktop/issues/3). Inspect scripts before running them.
-- Target native Wayland and Smithay. Keep legacy Hyprland integration isolated until cutover. Add no XWayland dependency.
+- Target native Wayland and Smithay only. Add no XWayland dependency.
 - Keep shell text in Slovak. Use shared Iced controls and approved tokens. Preserve immediate offline operation.
 - Keep model calls off the compositor thread. Validate proposals through the same desktop actions as manual controls. Never grant a model arbitrary command execution.
 - Follow project formatting and rustfmt. Use tabs where supported by the file format and formatter. Keep Cargo.lock and treat warnings as errors.

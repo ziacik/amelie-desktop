@@ -1,23 +1,10 @@
 #!/usr/bin/env bash
-# Keep the hardware test independent of the installed desktop and its rollback path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-usage() {
-	echo "Použitie: $0 install [Hz] | uninstall | install-smithay | uninstall-smithay" >&2
+if (( $# != 1 )) || [[ $1 != install && $1 != uninstall ]]; then
+	echo "Použitie: $0 install | uninstall" >&2
 	exit 2
-}
-session=amelie-standalone
-case ${1:-} in
-	install)
-		(( $# == 1 )) || { (( $# == 2 )) && [[ $2 =~ ^[1-9][0-9]{0,3}$ ]]; } || usage
-		;;
-	uninstall) (( $# == 1 )) || usage ;;
-	install-smithay|uninstall-smithay)
-		(( $# == 1 )) || usage
-		session=amelie-smithay
-		;;
-	*) usage ;;
-esac
+fi
 root=${DESTDIR:-}
 admin=()
 if [[ -n $root ]]; then
@@ -32,53 +19,99 @@ else
 	admin=(sudo)
 fi
 
-dir="$root/usr/local/lib/$session"
-entry="$root/usr/share/wayland-sessions/$session.desktop"
-marker="$dir/.$session-v1"
-bin="$dir/amelie-compositor"
-shell="$dir/amelie-desktop"
-if [[ -L $dir || -L $entry || -L $marker || -L $bin ]] ||
-	{ [[ -e $dir || -e $entry ]] && [[ ! -f $marker ]]; }; then
-	echo "Cieľ už existuje a nepatrí testovacej relácii." >&2
-	exit 1
-fi
+lib="$root/usr/local/lib"
+menu="$root/usr/share/wayland-sessions"
+dir="$lib/amelie"
+marker="$dir/.amelie-v1"
+entry="$menu/amelie.desktop"
 
-if [[ $session == amelie-smithay && -L $shell ]]; then
-	echo "Neplatný odkaz na súbor plochy." >&2
+refuse() {
+	echo "Cieľ nepatrí inštalátoru Amélie alebo bol upravený: $1" >&2
 	exit 1
-fi
+}
 
-if [[ $1 == uninstall || $1 == uninstall-smithay ]]; then
-	[[ -f $marker ]] || exit 0
-	if [[ $session == amelie-smithay ]]; then
-		"${admin[@]}" rm -f -- "$shell"
+check_dir() {
+	local path=$1 owner=$2 file
+	[[ ! -L $path && ! -L $owner ]] || refuse "$path"
+	[[ ! -e $path || -f $owner ]] || refuse "$path"
+	for file in "$path/amelie-compositor" "$path/amelie-desktop"; do
+		[[ ! -L $file && ( ! -e $file || -f $file ) ]] || refuse "$file"
+	done
+}
+
+[[ ! -L $entry && ( ! -e $entry || -f $entry ) ]] || refuse "$entry"
+if [[ $1 == uninstall ]]; then
+	check_dir "$dir" "$marker"
+	if [[ -e $entry ]]; then
+		[[ -f $marker ]] && cmp -s session/amelie.desktop "$entry" || refuse "$entry"
 	fi
-	"${admin[@]}" rm -f -- "$entry" "$bin" "$marker"
+	[[ -f $marker ]] || exit 0
+	"${admin[@]}" rm -f -- "$entry" "$dir/amelie-compositor" "$dir/amelie-desktop" "$marker"
 	"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$dir"
 	exit 0
 fi
 
-if [[ -z $root ]]; then
-	test -x /usr/bin/foot || { echo "Chýba /usr/bin/foot." >&2; exit 1; }
-	packages=(-p amelie-compositor)
-	if [[ $session == amelie-smithay ]]; then
-		test -x /usr/bin/gio || { echo "Chýba /usr/bin/gio." >&2; exit 1; }
-		packages+=(-p amelie-desktop)
+# Check all obsolete installations before changing any of them.
+previous="$lib/amelie-smithay"
+trial="$lib/amelie-standalone"
+retired="$lib/amelie-desktop"
+# Keep the old marker until both registrations have been retired. A retry
+# after the directory rename must still recognize the installation.
+panel_marker="$previous/.amelie-smithay-v1"
+if [[ -f $dir/.amelie-smithay-v1 ]]; then
+	panel_marker="$dir/.amelie-smithay-v1"
+	check_dir "$dir" "$panel_marker"
+else
+	check_dir "$dir" "$marker"
+fi
+check_dir "$previous" "$previous/.amelie-smithay-v1"
+if [[ -d $previous ]]; then
+	[[ ! -e $dir && ! -e $previous/.amelie-v1 && ! -L $previous/.amelie-v1 ]] || refuse "$dir"
+fi
+[[ ! -L $marker ]] || refuse "$marker"
+[[ ! -e $trial/.amelie-standalone-v1 ]] || check_dir "$trial" "$trial/.amelie-standalone-v1"
+[[ ! -e $retired/.amelie-session-v1 ]] || check_dir "$retired" "$retired/.amelie-session-v1"
+check_old_entry() {
+	local path=$1 owner=$2 command=$3
+	[[ ! -L $path ]] || refuse "$path"
+	[[ -e $path ]] || return 0
+	[[ -f $path && -f $owner ]] && grep -Eq "^Exec=$command$" "$path" || refuse "$path"
+}
+check_old_entry "$menu/amelie-smithay.desktop" "$panel_marker" \
+	'/usr/local/lib/amelie-smithay/amelie-compositor --smithay'
+check_old_entry "$menu/amelie-standalone.desktop" "$trial/.amelie-standalone-v1" \
+	'/usr/local/lib/amelie-standalone/amelie-compositor --standalone( --refresh [0-9]+)?'
+if [[ -e $entry ]]; then
+	if cmp -s session/amelie.desktop "$entry"; then
+		[[ -f $marker ]] || refuse "$entry"
+	else
+		# Only replace the exact v1 desktop file that originally held this ID.
+		v1=1a301535c9b0b32a6d4e294ff898cd0a5a4b49ddd0077b46cb795236a30f604b
+		[[ -f $retired/.amelie-session-v1 && $(sha256sum < "$entry") == "$v1  -" ]] || refuse "$entry"
 	fi
-	cargo build --locked --release --target-dir target "${packages[@]}" --features amelie-compositor/standalone
+fi
+
+if [[ -z $root ]]; then
+	test -x /usr/bin/gio || { echo "Chýba /usr/bin/gio." >&2; exit 1; }
+	cargo build --locked --release --target-dir target -p amelie-compositor -p amelie-desktop --features amelie-compositor/standalone
 fi
 test -x target/release/amelie-compositor
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-cp "session/$session.desktop" "$tmp/session.desktop"
-if (( $# == 2 )); then
-	sed -i "/^Exec=/s/$/ --refresh $2/" "$tmp/session.desktop"
+test -x target/release/amelie-desktop
+
+# Rename the running compositor's directory so it can still find its sibling shell.
+if [[ -d $previous ]]; then
+	"${admin[@]}" mv -T -- "$previous" "$dir"
 fi
-if [[ $session == amelie-smithay ]]; then test -x target/release/amelie-desktop; fi
 "${admin[@]}" install -Dm644 /dev/null "$marker"
-"${admin[@]}" install -m755 target/release/amelie-compositor "$bin"
-if [[ $session == amelie-smithay ]]; then
-	"${admin[@]}" install -m755 target/release/amelie-desktop "$shell"
+"${admin[@]}" install -m755 target/release/amelie-compositor target/release/amelie-desktop "$dir/"
+"${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
+"${admin[@]}" rm -f -- "$menu/amelie-smithay.desktop" "$menu/amelie-standalone.desktop" "$dir/.amelie-smithay-v1"
+if [[ -f $trial/.amelie-standalone-v1 ]]; then
+	"${admin[@]}" rm -f -- "$trial"/{amelie-compositor,.amelie-standalone-v1}
+	"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$trial"
 fi
-"${admin[@]}" install -Dm644 "$tmp/session.desktop" "$entry"
-printf 'Relácia je pripravená v %s\n' "$entry"
+if [[ -f $retired/.amelie-session-v1 ]]; then
+	"${admin[@]}" rm -f -- "$retired"/{amelie-desktop,amelie-lock,amelie-still,amelie-video,controls.sh,hyprland.lua,monitors.py,montmartre.png,wallpaper,.amelie-session-v1}
+	"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$retired"
+fi
+printf 'Relácia Amélie je pripravená v %s\n' "$entry"

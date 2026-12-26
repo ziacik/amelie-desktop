@@ -12,13 +12,6 @@ fn path() -> io::Result<PathBuf> {
 	Ok(PathBuf::from(runtime).join(format!("amelie-{}.feedback", display.replace('/', "_"))))
 }
 
-pub fn send(label: &str, value: &str) -> io::Result<()> {
-	let socket = UnixDatagram::unbound()?;
-	socket.set_nonblocking(true)?;
-	socket.send_to(format!("{label}\t{value}").as_bytes(), path()?)?;
-	Ok(())
-}
-
 fn parse(data: &[u8]) -> Option<Notice> {
 	let (label, value) = std::str::from_utf8(data).ok()?.split_once('\t')?;
 	if label.is_empty() || label.chars().count() > 40 || label.chars().any(char::is_control) {
