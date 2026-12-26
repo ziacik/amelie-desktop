@@ -60,6 +60,9 @@ dependencies = [
  "getrandom 0.3.4",
  "smithay",
  "tempfile",
+ "wayland-client",
+ "wayland-protocols",
+ "xcursor",
 ]
 
 [[package]]

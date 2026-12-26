@@ -70,24 +70,20 @@ impl Scanout {
 		desktop: &Desktop,
 		screen: &super::Screen,
 		renderer: &mut GlesRenderer,
+		theme: &mut super::cursor::Theme,
 	) -> Result<()> {
 		if self.pending || !self.dirty {
 			return Ok(());
 		}
 		let (mut buffer, _) = self.surface.next_buffer()?;
 		let mut target = renderer.bind(&mut buffer)?;
-		let point = desktop.seat.get_pointer().unwrap().current_location();
-		let cursor = screen
-			.rect
-			.contains(point.to_i32_floor())
-			.then(|| (point.to_i32_floor() - screen.rect.loc).to_physical(1));
 		let sync = render(
 			desktop,
 			renderer,
 			&mut target,
 			screen.rect,
 			Transform::Normal,
-			cursor,
+			Some(theme),
 		)?;
 		drop(target);
 		let frame = if desktop.front_to_back().any(|w| w.output == Some(screen.id))
@@ -112,6 +108,7 @@ struct Hardware {
 	scanouts: Vec<Scanout>,
 	allocator: GbmAllocator<DrmDeviceFd>,
 	renderer: GlesRenderer,
+	theme: super::cursor::Theme,
 	drm: DrmDevice,
 	input: Libinput,
 	controls: Option<controls::Controls>,
@@ -141,6 +138,7 @@ impl Hardware {
 			scanouts: Vec::new(),
 			allocator,
 			renderer,
+			theme: Default::default(),
 			drm,
 			input,
 			controls: None,
@@ -272,7 +270,7 @@ impl Hardware {
 		self.scanouts.retain_mut(|scanout| {
 			let screen = screens.next().expect("published scanout");
 			scanout.dirty |= redraw;
-			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer) {
+			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer, &mut self.theme) {
 				eprintln!("Výstup {} zlyhal: {error}", scanout.output.name());
 				return false;
 			}

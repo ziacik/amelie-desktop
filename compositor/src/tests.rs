@@ -218,7 +218,7 @@ fn map_terminal(
 #[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
 fn floating_client() {
 	use geometry::Rect;
-	use smithay::backend::input::ButtonState;
+	use smithay::{backend::input::ButtonState, input::pointer::CursorIcon};
 
 	let dir = tempfile::tempdir().unwrap();
 	let path = dir.path().join("display");
@@ -247,9 +247,17 @@ fn floating_client() {
 		desktop.key(super_key, Pressed, 1);
 		desktop.motion((300., 200.).into(), 2);
 		desktop.button(button, ButtonState::Pressed, 3);
+		let icon = if button == 0x110 {
+			CursorIcon::Grabbing
+		} else {
+			CursorIcon::SeResize
+		};
+		assert_eq!(desktop.cursor_status(), CursorImageStatus::Named(icon));
 		desktop.motion(end.into(), 4);
+		assert_eq!(desktop.cursor_status(), CursorImageStatus::Named(icon));
 		assert_eq!(desktop.preview(), preview);
 		desktop.button(button, ButtonState::Released, 5);
+		assert_eq!(desktop.cursor_status(), CursorImageStatus::default_named());
 		desktop.key(super_key, Released, 6);
 		assert!(!desktop.launch_focus);
 		assert!(desktop.preview().is_none());

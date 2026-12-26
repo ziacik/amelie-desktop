@@ -13,7 +13,7 @@ use smithay::{
 	input::{
 		Seat, SeatHandler, SeatState,
 		keyboard::{FilterResult, Keycode, Keysym},
-		pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent},
+		pointer::{AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent},
 	},
 	reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
 	utils::{Logical, Point, SERIAL_COUNTER},
@@ -64,6 +64,14 @@ enum Shortcut {
 }
 
 impl Desktop {
+	pub fn cursor_status(&self) -> CursorImageStatus {
+		match &self.drag {
+			Some(drag) if drag.button == LEFT => CursorImageStatus::Named(CursorIcon::Grabbing),
+			Some(_) => CursorImageStatus::Named(CursorIcon::SeResize),
+			None => self.cursor.clone(),
+		}
+	}
+
 	pub fn preview(&self) -> Option<Rect> {
 		let edge = self.drag.as_ref()?.snap?;
 		let window = self.front_to_back().next()?;
@@ -160,6 +168,7 @@ impl Desktop {
 					snap: None,
 				};
 				self.drag = Some(drag);
+				self.redraw = true;
 				return;
 			}
 		}
@@ -243,6 +252,11 @@ impl Desktop {
 
 	pub(super) fn motion(&mut self, location: Point<f64, Logical>, time: u32) {
 		let pointer = self.seat.get_pointer().unwrap();
+		if location != pointer.current_location()
+			&& matches!(self.cursor, CursorImageStatus::Surface(_))
+		{
+			self.redraw = true;
+		}
 		let focus = if self.drag.is_some() {
 			self.drag_motion(location);
 			None
@@ -484,7 +498,11 @@ impl SeatHandler for Desktop {
 	fn focus_changed(&mut self, seat: &Seat<Self>, focus: Option<&WlSurface>) {
 		set_data_device_focus(&self.clients, seat, focus.and_then(Resource::client));
 	}
-	fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
+	fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
+		// A repeated set_cursor on the same surface can change just its hotspot.
+		self.cursor = image;
+		self.redraw = true;
+	}
 }
 impl SelectionHandler for Desktop {
 	type SelectionUserData = ();
