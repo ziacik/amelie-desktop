@@ -49,6 +49,19 @@ enum Mode {
 	Fallback,
 }
 
+const VIDEO: &str = "color=red:s=1920x1080:r=30,drawbox=color=blue:t=fill:enable='gte(t,0.5)'";
+
+fn generate(root: &Path, filter: &str, file: &str) -> Result<()> {
+	let status = Command::new("ffmpeg")
+		.current_dir(root)
+		.args([
+			"-v", "error", "-f", "lavfi", "-i", filter, "-t", "1", "-threads", "1", file,
+		])
+		.status()?;
+	assert!(status.success());
+	Ok(())
+}
+
 fn playback(mode: Mode) -> Result<()> {
 	let accelerated = mode == Mode::Hardware;
 	let size = if accelerated { (3840, 720) } else { (384, 96) };
@@ -63,25 +76,17 @@ fn playback(mode: Mode) -> Result<()> {
 	] {
 		symlink(repo.join(source), root.join(file))?;
 	}
-	let generate = |filter: &str, file: &str| -> Result<()> {
-		let status = Command::new("ffmpeg")
-			.current_dir(root)
-			.args([
-				"-v", "error", "-f", "lavfi", "-i", filter, "-t", "1", "-threads", "1", file,
-			])
-			.status()?;
-		assert!(status.success());
-		Ok(())
-	};
 	generate(
+		root,
 		if accelerated {
-			"color=red:s=1920x1080:r=30,drawbox=color=blue:t=fill:enable='gte(t,0.5)'"
+			VIDEO
 		} else {
 			"color=red:s=160x90:r=12,drawbox=color=blue:t=fill:enable='gte(t,0.5)'"
 		},
 		"test.mp4",
 	)?;
 	generate(
+		root,
 		"color=red:s=640x80:r=1,drawbox=x=200:y=0:w=240:h=80:color=lime:t=fill",
 		"still.png",
 	)?;
@@ -224,5 +229,94 @@ fn playback(mode: Mode) -> Result<()> {
 	assert_eq!(desktop.front_to_back().count(), 1);
 	assert!(helper.wait()?.success());
 	assert!(!root.join("display.amelie-palette").exists());
+	Ok(())
+}
+
+#[cfg(feature = "standalone")]
+#[test]
+#[ignore = "requires built shell and player, GPU, ffmpeg and a private Wayland runtime"]
+fn video_visible_through_focus() -> Result<()> {
+	use crate::{Server, tests::TestClient};
+	use calloop::{
+		signals::Signals,
+		timer::{TimeoutAction, Timer},
+	};
+	use smithay::backend::egl::EGLDevice;
+
+	let dir = tempfile::tempdir()?;
+	let video = dir.path().join("colors.mp4");
+	generate(dir.path(), VIDEO, "colors.mp4")?;
+	let mut server = Server::new((), Signals::new(&[])?)?;
+	server
+		.events
+		.handle()
+		.insert_source(Timer::immediate(), |_, _, _| {
+			TimeoutAction::ToDuration(Duration::from_millis(20))
+		})
+		.unwrap();
+	let d = &mut server.state.desktop;
+	d.configure_nested((960, 600).into(), 1);
+	d.focus_mode = Some("smithay-focus");
+	// SAFETY: this test owns the surfaceless context on this thread.
+	let egl = unsafe { EGLDisplay::new(EGLSurfacelessDisplay)? };
+	let context = EGLContext::new(&egl)?;
+	let renderer = std::rc::Rc::new(std::cell::RefCell::new(unsafe {
+		GlesRenderer::new(context)?
+	}));
+	let node = EGLDevice::device_for_display(&egl)?
+		.try_get_render_node()?
+		.ok_or("no GPU")?;
+	d.enable_dmabuf(renderer.clone(), node.dev_id())?;
+	let player = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/amelie-video");
+	let _video = TestClient(
+		d.wallpaper_command(server.name.as_ref(), &player)?
+			.arg(video)
+			.spawn()?,
+	);
+	let size = d.screens[0].rect.size.to_buffer(1, Transform::Normal);
+	let mut target: GlesRenderbuffer = renderer
+		.borrow_mut()
+		.create_buffer(Fourcc::Abgr8888, size)?;
+	let mut requested = false;
+	let mut mapped = None;
+	let start = Instant::now();
+	let mut seen = Vec::new();
+	while seen.len() < 3 {
+		server.dispatch()?;
+		let d = &server.state.desktop;
+		let screen = &d.screens[0];
+		let mut renderer = renderer.borrow_mut();
+		let mut frame = renderer.bind(&mut target)?;
+		let _ = render(
+			d,
+			&mut renderer,
+			&mut frame,
+			screen.rect,
+			Transform::Normal,
+			None,
+		)?;
+		send_frames(d, screen);
+		let mapping = renderer.copy_framebuffer(
+			&frame,
+			Rectangle::new((60, 100).into(), (1, 1).into()),
+			Fourcc::Abgr8888,
+		)?;
+		let pixel = renderer.map_texture(&mapping)?;
+		assert!(
+			start.elapsed() < Duration::from_secs(10),
+			"requested {requested}, mapped {mapped:?}, channels {seen:?}, pixel {pixel:?}"
+		);
+		if !requested && pixel[0] > 180 {
+			chord(&mut server.state.desktop, &[133]);
+			requested = true;
+		} else if d.exclusive.is_some()
+			&& mapped.get_or_insert_with(Instant::now).elapsed() > Duration::from_millis(500)
+		{
+			let channel = [0, 2, 0][seen.len()];
+			if pixel[channel] > 100 && pixel[2 - channel] < 80 {
+				seen.push(channel);
+			}
+		}
+	}
 	Ok(())
 }

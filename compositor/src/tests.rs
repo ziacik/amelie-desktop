@@ -12,7 +12,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
-pub(super) struct TestClient(Child);
+pub(super) struct TestClient(pub(super) Child);
 
 impl Drop for TestClient {
 	fn drop(&mut self) {

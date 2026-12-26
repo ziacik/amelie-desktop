@@ -149,8 +149,11 @@ impl<B: 'static> Server<B> {
 		#[cfg(test)]
 		let executable =
 			std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/amelie-desktop");
-		if matches!(mode, "smithay-panel" | "smithay-focus") {
+		if mode == "smithay-panel" {
 			command.env("ICED_BACKEND", "tiny-skia");
+		} else if mode == "smithay-focus" {
+			// Softbuffer uses opaque XRGB on Wayland. Prefer alpha for the full-screen overlay.
+			command.env("ICED_BACKEND", "wgpu,tiny-skia");
 		}
 		#[cfg(not(test))]
 		let executable = std::env::current_exe()?.with_file_name("amelie-desktop");
