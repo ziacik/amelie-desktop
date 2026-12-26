@@ -1,16 +1,24 @@
-use super::Key;
 use std::{fs, io, path::Path, process::Command};
 
-fn target(key: Key, current: u32, max: u32) -> u32 {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Brightness {
+	Dim,
+	Brighten,
+	ToggleKeyboard,
+	DimKeyboard,
+	BrightenKeyboard,
+}
+
+fn target(key: Brightness, current: u32, max: u32) -> u32 {
 	// Keep the panel lit at the bottom of its range, even on coarse hardware.
 	let step = (f64::from(max) / 20.).round().max(1.) as u32;
 	match key {
-		Key::Dim => current.saturating_sub(step).max(1),
-		Key::Brighten => current.saturating_add(step).min(max),
-		Key::DimKeyboard => current.saturating_sub(1),
-		Key::BrightenKeyboard => current.saturating_add(1).min(max),
-		Key::ToggleKeyboard if current == 0 => max,
-		Key::ToggleKeyboard => 0,
+		Brightness::Dim => current.saturating_sub(step).max(1),
+		Brightness::Brighten => current.saturating_add(step).min(max),
+		Brightness::DimKeyboard => current.saturating_sub(1),
+		Brightness::BrightenKeyboard => current.saturating_add(1).min(max),
+		Brightness::ToggleKeyboard if current == 0 => max,
+		Brightness::ToggleKeyboard => 0,
 	}
 }
 
@@ -21,7 +29,7 @@ fn read(path: &Path) -> io::Result<u32> {
 		.map_err(io::Error::other)
 }
 
-pub(super) fn adjust(key: Key) -> io::Result<(&'static str, u32)> {
+pub(super) fn adjust(key: Brightness) -> io::Result<(&'static str, u32)> {
 	change(
 		key,
 		Path::new("/sys/class"),
@@ -29,9 +37,13 @@ pub(super) fn adjust(key: Key) -> io::Result<(&'static str, u32)> {
 	)
 }
 
-pub(super) fn change(key: Key, root: &Path, program: &Path) -> io::Result<(&'static str, u32)> {
+pub(super) fn change(
+	key: Brightness,
+	root: &Path,
+	program: &Path,
+) -> io::Result<(&'static str, u32)> {
 	let (class, label) = match key {
-		Key::Dim | Key::Brighten => ("backlight", "Jas"),
+		Brightness::Dim | Brightness::Brighten => ("backlight", "Jas"),
 		_ => ("leds", "Klávesnica"),
 	};
 	let name = fs::read_dir(root.join(class))?

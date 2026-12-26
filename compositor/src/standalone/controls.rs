@@ -12,26 +12,48 @@ use std::{
 	time::{Duration, Instant},
 };
 
+mod audio;
 mod brightness;
+
+use audio::Audio;
+use brightness::Brightness;
+type Feedback = (&'static str, Option<u32>);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Key {
-	Dim,
-	Brighten,
-	ToggleKeyboard,
-	DimKeyboard,
-	BrightenKeyboard,
+	Audio(Audio),
+	Brightness(Brightness),
 }
 
 impl Key {
+	fn adjust(self) -> io::Result<Feedback> {
+		match self {
+			Self::Audio(action) => audio::adjust(action),
+			Self::Brightness(action) => {
+				brightness::adjust(action).map(|(label, level)| (label, Some(level)))
+			}
+		}
+	}
+
+	fn repeats(self) -> bool {
+		match self {
+			Self::Audio(action) => matches!(action, Audio::Lower | Audio::Raise),
+			Self::Brightness(action) => action != Brightness::ToggleKeyboard,
+		}
+	}
+
 	fn from_code(code: Keycode) -> Option<Self> {
 		// Smithay adds the XKB offset to Linux input-event-codes.
 		match code.raw().checked_sub(8)? {
-			224 => Some(Self::Dim),
-			225 => Some(Self::Brighten),
-			228 => Some(Self::ToggleKeyboard),
-			229 => Some(Self::DimKeyboard),
-			230 => Some(Self::BrightenKeyboard),
+			113 => Some(Self::Audio(Audio::Mute)),
+			114 => Some(Self::Audio(Audio::Lower)),
+			115 => Some(Self::Audio(Audio::Raise)),
+			248 => Some(Self::Audio(Audio::MuteMic)),
+			224 => Some(Self::Brightness(Brightness::Dim)),
+			225 => Some(Self::Brightness(Brightness::Brighten)),
+			228 => Some(Self::Brightness(Brightness::ToggleKeyboard)),
+			229 => Some(Self::Brightness(Brightness::DimKeyboard)),
+			230 => Some(Self::Brightness(Brightness::BrightenKeyboard)),
 			_ => None,
 		}
 	}
@@ -58,7 +80,7 @@ impl Controls {
 		let (controls, rx) = Self::channel();
 		thread::Builder::new()
 			.name("controls".into())
-			.spawn(move || run(rx, &panel, brightness::adjust))?;
+			.spawn(move || run(rx, &panel, Key::adjust))?;
 		Ok(controls)
 	}
 
@@ -106,18 +128,15 @@ impl Controls {
 const DELAY: Duration = Duration::from_millis(400);
 const INTERVAL: Duration = Duration::from_millis(80);
 
-fn feedback(panel: &Path, label: &str, percent: u32) -> io::Result<()> {
+fn feedback(panel: &Path, label: &str, percent: Option<u32>) -> io::Result<()> {
 	let socket = UnixDatagram::unbound()?;
 	socket.set_nonblocking(true)?;
+	let percent = percent.map(|p| p.to_string()).unwrap_or_default();
 	socket.send_to(format!("{label}\t{percent}").as_bytes(), panel)?;
 	Ok(())
 }
 
-fn run(
-	rx: Receiver<Press>,
-	panel: &Path,
-	mut adjust: impl FnMut(Key) -> io::Result<(&'static str, u32)>,
-) {
+fn run(rx: Receiver<Press>, panel: &Path, mut adjust: impl FnMut(Key) -> io::Result<Feedback>) {
 	let mut repeats: Vec<(Instant, Press)> = Vec::new();
 	loop {
 		repeats.retain(|(_, press)| press.held.strong_count() > 0);
@@ -146,11 +165,11 @@ fn run(
 					// A restarting panel must not interrupt the hardware keys.
 					let _ = feedback(panel, label, percent);
 				}
-				if press.key != Key::ToggleKeyboard {
+				if press.key.repeats() {
 					repeats.push((Instant::now() + delay, press));
 				}
 			}
-			Err(error) => eprintln!("Ovládanie jasu zlyhalo: {error}"),
+			Err(error) => eprintln!("Ovládanie jasu alebo zvuku zlyhalo: {error}"),
 		}
 	}
 }

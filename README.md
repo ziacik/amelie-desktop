@@ -151,6 +151,16 @@ Install `brightnessctl` on Manjaro, rerun `./scripts/standalone-session.sh insta
 
 See [brightness handling](docs/decisions/0029-brightness.md) for device selection and limitations.
 
+### Test audio keys
+
+With WirePlumber running, rerun `./scripts/standalone-session.sh install-smithay` and sign in to **Amélie – Smithay**. For [#38](https://github.com/ziacik/amelie-desktop/issues/38), compare `wpctl get-volume @DEFAULT_AUDIO_SINK@` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@` before and after each step. Pause playback and close calls before checking limits and microphone mute.
+
+1. With a terminal focused, tap volume up and down. Expect **Hlasitosť** and steps of five percentage points within 0–100%. Hold each key. The panel updates until release, hides the indicator about 1.4 seconds later and leaves typing in the terminal.
+2. Hold speaker mute. Expect **Stíšené** once. Change volume while muted and check that mute stays on. Hold microphone mute and verify only the input changes. Press each key again and compare **Hlasitosť** and **Mikrofón zapnutý** with the reported states. A muted input shows **Mikrofón vypnutý**.
+3. Switch the default output and check that only the new output changes on the next step. Switch away from the session while holding volume down, release it and return. Verify that repeating stopped. If a device is absent, its key must leave the desktop responsive without showing a successful change. Restore the original devices, levels and mute states.
+
+See [audio handling](docs/decisions/0030-audio.md) for device selection and failure behavior.
+
 ### Test GNOME application activation
 
 On a fresh **Amélie – Smithay** login, open GNOME Terminal from Focus without importing any environment variables. Run `echo "$WAYLAND_DISPLAY"` and compare it with `systemctl --user show-environment | grep '^WAYLAND_DISPLAY='`. Both should name the current Amélie socket. Close the terminal and reopen it. Repeat after logout and login with a new socket, then verify that GNOME Terminal still opens in the fallback desktop. A nested trial must leave the host value unchanged. See [activation lifetime](docs/decisions/0028-activation.md).

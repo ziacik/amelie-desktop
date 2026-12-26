@@ -437,7 +437,7 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 		desktop.focus_mode = Some("smithay-focus");
 		match controls::Controls::start(&server.name) {
 			Ok(controls) => backend.controls = Some(controls),
-			Err(error) => eprintln!("Ovládanie jasu sa nepodarilo spustiť: {error}"),
+			Err(error) => eprintln!("Ovládanie jasu a zvuku sa nepodarilo spustiť: {error}"),
 		}
 	}
 	backend.configure(desktop, monitors);
