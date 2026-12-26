@@ -35,6 +35,7 @@ use std::{
 };
 
 mod monitors;
+mod touchpad;
 use monitors::Monitor;
 
 fn create_renderer(
@@ -312,11 +313,13 @@ impl Hardware {
 		Ok(())
 	}
 
-	fn input_event(&mut self, desktop: &mut Desktop, event: InputEvent<LibinputInputBackend>) {
+	fn input_event(&mut self, desktop: &mut Desktop, mut event: InputEvent<LibinputInputBackend>) {
 		if !self.drm.is_active() {
 			return;
 		}
-		match &event {
+		// Libinput rediscoveries after resume and reconnect also arrive here.
+		match &mut event {
+			InputEvent::DeviceAdded { device } => touchpad::configure(device),
 			InputEvent::Keyboard { event } => {
 				self.keyboard_used = true;
 				let mods = desktop.seat.get_keyboard().unwrap().modifier_state();

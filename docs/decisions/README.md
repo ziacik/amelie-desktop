@@ -26,3 +26,4 @@
 - [ADR 0024 — Give the Smithay desktop its own GDM entry](0024-smithay-session.md)
 - [ADR 0025 — Open Focus on a standalone Super tap](0025-super.md)
 - [ADR 0026 — Toggle Focus with Super](0026-toggle-focus.md)
+- [ADR 0027 — Configure standalone touchpads through libinput](0027-touchpad.md)

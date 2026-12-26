@@ -140,6 +140,14 @@ Check the shortcut with a terminal active. Hold Super and verify that Focus wait
 
 To remove only this entry and its binaries, run `./scripts/standalone-session.sh uninstall-smithay` from the fallback desktop. Record physical startup, input, logout and fallback results in [#18](https://github.com/ziacik/amelie-desktop/issues/18).
 
+### Test touchpad input
+
+In the updated **Amélie – Smithay** session, test [touchpad settings](docs/decisions/0027-touchpad.md) with a physical mouse connected.
+
+1. Tap a link with one, two and three fingers where supported. Expect left, right and middle click respectively. Double-tap text, hold the second tap and move to select. Lift and move again. Selection must stop changing.
+2. On a page larger than the viewport, move two fingers vertically and horizontally. Content should follow the fingers. Check physical buttons and the unchanged mouse wheel direction. Repeat after reconnecting a touchpad and after switching to a VT and back.
+3. For [#34](https://github.com/ziacik/amelie-desktop/issues/34), confirm Firefox reports Wayland in `about:support`. Repeat short and diagonal scrolls in Firefox and another native client. Change tabs, move between scrollable areas and Alt+Tab mid-gesture. Return and start a fresh gesture. If scrolling stalls, record the steps and whether the other client still scrolls. Compare pointer enter, leave, axis, axis_stop and frame events without sharing page content.
+
 ## Test Smithay on one monitor
 
 This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME or the existing Amélie Desktop available in GDM. Start with **one connected monitor**. For additional displays see [the hardware procedure](#test-three-physical-monitors).

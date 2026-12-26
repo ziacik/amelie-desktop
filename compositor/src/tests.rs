@@ -962,3 +962,51 @@ fn smithay_focus_requires_an_uninterrupted_super_tap() {
 	tap(&mut d, right);
 	assert!(d.launch_focus);
 }
+
+#[test]
+fn scroll_stops_only_present_finger_axes() {
+	use input::scroll_axis;
+	use smithay::{
+		backend::input::{
+			Axis::{Horizontal, Vertical},
+			AxisSource,
+		},
+		input::pointer::AxisFrame,
+	};
+	let finger = || AxisFrame::new(1).source(AxisSource::Finger);
+	let horizontal = scroll_axis(finger(), Horizontal, Some(0.), None);
+	assert_eq!(horizontal.stop, (true, false));
+	assert_eq!(
+		scroll_axis(horizontal, Vertical, Some(0.), None).stop,
+		(true, true)
+	);
+	let vertical = scroll_axis(finger(), Vertical, Some(0.), None);
+	assert_eq!(
+		scroll_axis(vertical, Horizontal, None, None).stop,
+		(false, true)
+	);
+	let mixed = scroll_axis(
+		scroll_axis(finger(), Horizontal, Some(-2.), None),
+		Vertical,
+		Some(0.),
+		None,
+	);
+	assert_eq!(mixed.axis, (-2., 0.));
+	assert_eq!(mixed.stop, (false, true));
+	let wheel = scroll_axis(
+		AxisFrame::new(2).source(AxisSource::Wheel),
+		Vertical,
+		Some(0.),
+		Some(120.),
+	);
+	assert_eq!(wheel.axis, (0., 15.));
+	assert_eq!(wheel.v120, Some((0, 120)));
+	assert_eq!(wheel.stop, (false, false));
+	let continuous = scroll_axis(
+		AxisFrame::new(3).source(AxisSource::Continuous),
+		Horizontal,
+		Some(0.),
+		None,
+	);
+	assert_eq!(continuous.stop, (false, false));
+}
