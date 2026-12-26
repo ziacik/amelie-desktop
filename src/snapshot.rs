@@ -56,6 +56,12 @@ mod tests {
 		let mut state = Desktop::new(Mode::Panel);
 		state.smithay = true;
 		render("target/smithay-panel.png".into(), &state).unwrap();
+		state.feedback = Some(crate::feedback::Notice {
+			label: "Klávesnica".into(),
+			percent: Some(67),
+		});
+		render("target/smithay-brightness.png".into(), &state).unwrap();
+		state.feedback = None;
 		state.confirm = Some(crate::Action::Logout);
 		render("target/smithay-logout.png".into(), &state).unwrap();
 	}

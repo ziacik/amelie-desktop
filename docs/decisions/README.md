@@ -28,3 +28,4 @@
 - [ADR 0026 — Toggle Focus with Super](0026-toggle-focus.md)
 - [ADR 0027 — Configure standalone touchpads through libinput](0027-touchpad.md)
 - [ADR 0028 — Publish the installed desktop socket before application activation](0028-activation.md)
+- [ADR 0029 — Handle brightness keys in the installed Smithay session](0029-brightness.md)
