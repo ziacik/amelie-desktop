@@ -61,6 +61,18 @@ mod tests {
 			percent: Some(67),
 		});
 		render("target/smithay-brightness.png".into(), &state).unwrap();
+		state.volume = Some("65 %".into());
+		for (name, label, percent) in [
+			("volume", "Hlasitosť", Some(65)),
+			("mic", "Mikrofón vypnutý", None),
+		] {
+			state.feedback = Some(crate::feedback::Notice {
+				label: label.into(),
+				percent,
+			});
+			render(format!("target/smithay-{name}.png"), &state).unwrap();
+		}
+		state.volume = None;
 		state.feedback = None;
 		state.confirm = Some(crate::Action::Logout);
 		render("target/smithay-logout.png".into(), &state).unwrap();
