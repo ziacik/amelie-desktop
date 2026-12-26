@@ -171,6 +171,10 @@ Sign in to the [updated session](#sign-in-to-amelie) for [#26](https://github.co
 
 Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) reads the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (by default `~/.config/ai-wallpaper/state.json`) at login and every two seconds. It only plays local files. The bundled picture works without ai-wallpaper.
 
+The installed desktop and lock screen use a still background if the player detects software rendering or decoding. During playback, check `cat "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.amelie-video"` for a hardware decoder such as `hwdec-current=vaapi` on each output. Check CPU use with `ps -C amelie-video -o pid,pcpu,comm`.
+
+To test GPU playback without logging out, run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor --features standalone accelerated_playback_on_smithay -- --ignored --nocapture`. This requires FFmpeg, foot and a GPU with H.264 decoding. It uses three virtual outputs on a private socket.
+
 1. For [#27](https://github.com/ziacik/amelie-desktop/issues/27), use `wallpaper history` and note the active entry. Choose an existing video with `wallpaper restore <id-prefix>`. Check that it loops silently and fills every display without stretching. Switch to a still and back without logging out. Restore the original selection afterwards.
 2. Open Focus from the panel, type in a terminal and move a window between displays. The background stays behind all three and never takes focus. Repeat the [Super+D checks](#test-show-desktop) with video and still images.
 3. Unplug and reconnect an external display. Check coverage on the remaining and returning outputs. Switch away to a VT and return. Check playback again after a physical suspend and resume once [safe suspend](https://github.com/ziacik/amelie-desktop/issues/23) is available.

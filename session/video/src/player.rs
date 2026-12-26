@@ -20,6 +20,7 @@ pub struct Display {
 	pub wake: OwnedFd,
 	palette: Option<std::path::PathBuf>,
 	sampled: Cell<Option<Instant>>,
+	require_gpu: bool,
 }
 
 impl Display {
@@ -60,6 +61,7 @@ impl Display {
 			wake,
 			palette: std::env::var_os("AMELIE_PALETTE").map(Into::into),
 			sampled: Cell::new(None),
+			require_gpu: std::env::var_os("AMELIE_REQUIRE_GPU").is_some(),
 		}))
 	}
 }
@@ -225,10 +227,19 @@ impl Player {
 			// Use a single-pass shader and skip direct decoder uploads there.
 			let renderer = self.gl.get_parameter_string(glow::RENDERER);
 			eprintln!("GL renderer: {renderer}");
-			if ["llvmpipe", "softpipe", "swrast"]
-				.iter()
-				.any(|name| renderer.contains(name))
+			if [
+				"llvmpipe",
+				"softpipe",
+				"swrast",
+				"Software Rasterizer",
+				"SwiftShader",
+			]
+			.iter()
+			.any(|name| renderer.contains(name))
 			{
+				if self.gpu.require_gpu {
+					return Err("Softvérové vykresľovanie videa je vypnuté.".into());
+				}
 				for (k, v) in [
 					(c"vd-lavc-dr", c"no"),
 					(c"gpu-dumb-mode", c"yes"),
@@ -341,6 +352,9 @@ impl Player {
 							continue;
 						}
 						let decoder = CStr::from_ptr(value).to_string_lossy();
+						if self.gpu.require_gpu && decoder == "no" {
+							return Err("Video nemá hardvérové dekódovanie.".into());
+						}
 						let _ = std::io::Write::write_fmt(
 							&mut std::io::stdout(),
 							format_args!(

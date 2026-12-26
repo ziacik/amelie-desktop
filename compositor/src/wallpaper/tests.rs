@@ -26,6 +26,32 @@ use std::{
 #[test]
 #[ignore = "requires built players, foot, ffmpeg and surfaceless EGL"]
 fn playback_on_smithay() -> Result<()> {
+	playback(Mode::Software)
+}
+
+#[cfg(feature = "standalone")]
+#[test]
+#[ignore = "requires a GPU with H.264 decoding, built players, foot and ffmpeg"]
+fn accelerated_playback_on_smithay() -> Result<()> {
+	playback(Mode::Hardware)
+}
+
+#[test]
+#[ignore = "requires built players, foot, ffmpeg and software EGL"]
+fn software_renderer_falls_back_to_still() -> Result<()> {
+	playback(Mode::Fallback)
+}
+
+#[derive(PartialEq)]
+enum Mode {
+	Software,
+	Hardware,
+	Fallback,
+}
+
+fn playback(mode: Mode) -> Result<()> {
+	let accelerated = mode == Mode::Hardware;
+	let size = if accelerated { (3840, 720) } else { (384, 96) };
 	let dir = tempfile::tempdir()?;
 	let root = dir.path();
 	let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -48,7 +74,11 @@ fn playback_on_smithay() -> Result<()> {
 		Ok(())
 	};
 	generate(
-		"color=red:s=160x90:r=12,drawbox=color=blue:t=fill:enable='gte(t,0.5)'",
+		if accelerated {
+			"color=red:s=1920x1080:r=30,drawbox=color=blue:t=fill:enable='gte(t,0.5)'"
+		} else {
+			"color=red:s=160x90:r=12,drawbox=color=blue:t=fill:enable='gte(t,0.5)'"
+		},
 		"test.mp4",
 	)?;
 	generate(
@@ -67,24 +97,42 @@ fn playback_on_smithay() -> Result<()> {
 		fs::rename(root.join("next"), root.join("ai-wallpaper/state.json"))?;
 		Ok(())
 	};
-	select("missing.mp4")?;
+	select(if mode == Mode::Fallback {
+		"test.mp4"
+	} else {
+		"missing.mp4"
+	})?;
 	let path = root.join("display");
 	let socket = ListeningSocket::bind_absolute(path.clone())?;
 	let mut display = Display::<Desktop>::new()?;
 	let mut desktop = new_desktop(display.handle())?;
 	desktop.focus_mode = Some("smithay-focus");
-	desktop.configure_nested((384, 96).into(), 3);
+	desktop.configure_nested(size.into(), 3);
 	let _terminal = map_terminal(&socket, &path, &mut display, &mut desktop);
 	chord(&mut desktop, &[133, 40]); // Keep Show Desktop active throughout playback.
-	let mut helper = desktop
-		.wallpaper_command(path.as_os_str(), &root.join("wallpaper"))?
-		.env("XDG_CONFIG_HOME", root)
-		.spawn()?;
+	let mut command = desktop.wallpaper_command(path.as_os_str(), &root.join("wallpaper"))?;
+	if mode == Mode::Fallback {
+		command.env("LIBGL_ALWAYS_SOFTWARE", "1");
+	}
+	if mode != Mode::Software {
+		command.env("AMELIE_REQUIRE_GPU", "1");
+	}
+	let mut helper = command.env("XDG_CONFIG_HOME", root).spawn()?;
 
 	// SAFETY: this test exclusively owns the surfaceless context on this thread.
 	let egl = unsafe { EGLDisplay::new(EGLSurfacelessDisplay)? };
 	let context = EGLContext::new(&egl)?;
-	let mut renderer = unsafe { GlesRenderer::new(context)? };
+	let renderer = std::rc::Rc::new(std::cell::RefCell::new(unsafe {
+		GlesRenderer::new(context)?
+	}));
+	#[cfg(feature = "standalone")]
+	if accelerated {
+		use smithay::backend::egl::EGLDevice;
+		let node = EGLDevice::device_for_display(&egl)?
+			.try_get_render_node()?
+			.ok_or("no GPU")?;
+		desktop.enable_dmabuf(renderer.clone(), node.dev_id())?;
+	}
 	let mut observe = |d: &mut Desktop, expected: &[usize]| -> Result<()> {
 		let start = Instant::now();
 		let mut colors = vec![vec![]; d.screens.len()];
@@ -99,6 +147,7 @@ fn playback_on_smithay() -> Result<()> {
 					.insert_client(stream, Arc::new(ClientState::default()))?;
 			}
 			d.dispatch_clients(&mut display)?;
+			let mut renderer = renderer.borrow_mut();
 			let redraw = std::mem::take(&mut d.redraw);
 			for (index, seen) in colors.iter_mut().enumerate() {
 				let dirty = std::mem::take(&mut d.screens[index].frame_dirty);
@@ -141,19 +190,32 @@ fn playback_on_smithay() -> Result<()> {
 		Ok(())
 	};
 	observe(&mut desktop, &[1])?;
+	if mode == Mode::Fallback {
+		assert!(!root.join("display.amelie-video").exists());
+		assert!(helper.wait()?.success());
+		return Ok(());
+	}
 	select("test.mp4")?;
 	observe(&mut desktop, &[0, 2, 0, 2, 0])?;
+	if accelerated {
+		let status = fs::read_to_string(root.join("display.amelie-video"))?;
+		println!("{status}");
+		for index in 0..3 {
+			assert!(status.contains(&format!("output={index} hwdec-current=")));
+		}
+		assert!(!status.contains("hwdec-current=no"));
+	}
 	// Withhold callbacks long enough for the decoder to pause, then resume.
 	desktop.host_focus(false);
 	thread::sleep(Duration::from_millis(2300));
 	desktop.host_focus(true);
 	observe(&mut desktop, &[2, 0])?;
-	desktop.configure_nested((384, 96).into(), 2);
+	desktop.configure_nested(size.into(), 2);
 	observe(&mut desktop, &[2, 0])?;
-	desktop.configure_nested((384, 96).into(), 3);
+	desktop.configure_nested(size.into(), 3);
 	observe(&mut desktop, &[0, 2])?;
 	desktop.set_outputs(vec![]);
-	desktop.configure_nested((384, 96).into(), 3);
+	desktop.configure_nested(size.into(), 3);
 	observe(&mut desktop, &[0, 2])?;
 	fs::write(root.join("bad.mp4"), b"broken")?;
 	select("bad.mp4")?;

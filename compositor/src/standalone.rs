@@ -36,7 +36,10 @@ use std::{
 };
 
 mod activation;
+mod buffers;
 mod controls;
+pub(super) use buffers::Buffers;
+use buffers::SharedRenderer;
 mod monitors;
 mod touchpad;
 use monitors::Monitor;
@@ -112,7 +115,7 @@ impl Scanout {
 struct Hardware {
 	scanouts: Vec<Scanout>,
 	allocator: GbmAllocator<DrmDeviceFd>,
-	renderer: GlesRenderer,
+	renderer: SharedRenderer,
 	theme: super::cursor::Theme,
 	drm: DrmDevice,
 	input: Libinput,
@@ -137,7 +140,7 @@ impl Hardware {
 			.udev_assign_seat(&seat)
 			.map_err(|_| "Nepodarilo sa pripojiť vstupné zariadenia.")?;
 		let gbm = GbmDevice::new(fd.clone())?;
-		let renderer = create_renderer(gbm.clone())?;
+		let renderer = SharedRenderer::new(create_renderer(gbm.clone())?.into());
 		let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
 		let (drm, flips) = DrmDevice::new(fd, true)?;
 		let hardware = Self {
@@ -159,8 +162,8 @@ impl Hardware {
 	}
 
 	fn attach(&mut self, monitor: Monitor, output: Output) -> Result<Scanout> {
-		let formats =
-			Bind::<Dmabuf>::supported_formats(&self.renderer).ok_or("Chýbajú formáty DMA-BUF.")?;
+		let formats = Bind::<Dmabuf>::supported_formats(&*self.renderer.borrow())
+			.ok_or("Chýbajú formáty DMA-BUF.")?;
 		let surface =
 			self.drm
 				.create_surface(monitor.crtc, monitor.mode, &[monitor.connector.handle()])?;
@@ -294,7 +297,12 @@ impl Hardware {
 		let mut screens = desktop.screens.iter();
 		self.scanouts.retain_mut(|scanout| {
 			let screen = screens.next().expect("published scanout");
-			if let Err(error) = scanout.draw(desktop, screen, &mut self.renderer, &mut self.theme) {
+			if let Err(error) = scanout.draw(
+				desktop,
+				screen,
+				&mut self.renderer.borrow_mut(),
+				&mut self.theme,
+			) {
 				eprintln!("Výstup {} zlyhal: {error}", scanout.output.name());
 				if desktop.locked() {
 					// Keep the failed output in the barrier until a probe confirms removal.
@@ -465,6 +473,9 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let devices = LibinputInputBackend::new(hardware.input.clone());
 	let mut server = Server::new(hardware, signals)?;
 	let State { desktop, backend } = &mut server.state;
+	if let Err(error) = desktop.enable_dmabuf(backend.renderer.clone(), backend.drm.device_id()) {
+		eprintln!("DMA-BUF nie je dostupné: {error}");
+	}
 	if smithay_shell {
 		desktop.focus_mode = Some("smithay-focus");
 		match controls::Controls::start(&server.name) {
@@ -527,6 +538,7 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 			.state
 			.desktop
 			.wallpaper_command(server.name.as_ref(), &helper)?;
+		command.env("AMELIE_REQUIRE_GPU", "1");
 		match command.spawn() {
 			Ok(child) => wallpaper = Some(child),
 			Err(error) => eprintln!("Tapetu sa nepodarilo spustiť: {error}"),

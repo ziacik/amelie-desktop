@@ -76,6 +76,8 @@ struct Mapped {
 struct Desktop {
 	compositor: CompositorState,
 	shm: ShmState,
+	#[cfg(feature = "standalone")]
+	dmabuf: standalone::Buffers,
 	shell: XdgShellState,
 	devices: DataDeviceState,
 	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
@@ -492,6 +494,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		visible_layers: vec![],
 		exclusive: None,
 		layer_targets: Default::default(),
+		#[cfg(feature = "standalone")]
+		dmabuf: Default::default(),
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),

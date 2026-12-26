@@ -36,3 +36,4 @@
 - [ADR 0034 — Keep wallpaper playback outside Smithay](0034-wallpaper.md)
 - [ADR 0035 — Hide the application stack with Super+D](0035-show-desktop.md)
 - [ADR 0036 — Keep the desktop locked across locker restarts](0036-session-lock.md)
+- [ADR 0037 — Require accelerated video in the installed session](0037-wallpaper-gpu.md)

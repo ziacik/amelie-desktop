@@ -2,6 +2,8 @@
 
 Accepted · [#22](https://github.com/ziacik/amelie-desktop/issues/22) · Amends [ADR 0024](0024-smithay-session.md), [ADR 0033](0033-login-menu.md) and [ADR 0034](0034-wallpaper.md)
 
+[ADR 0037](0037-wallpaper-gpu.md) updates the video acceleration and fallback policy.
+
 ## Rationale
 
 The owner wants the same animated wallpaper on the lock screen as on the desktop. An overlay over the normal scene could expose windows on startup, output changes or a client crash. The existing [Amélie Lock](../../session/video/src/bin/amelie-lock/main.rs) can draw its own opaque background, play video and authenticate through PAM independently of the compositor.

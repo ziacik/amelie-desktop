@@ -141,6 +141,7 @@ impl Desktop {
 			let mut command = Command::new("/usr/bin/env");
 			command
 				.arg("--default-signal=INT,TERM,CHLD")
+				.env("AMELIE_REQUIRE_GPU", "1")
 				.arg(std::env::current_exe()?.with_file_name("amelie-lock"));
 			Ok(command)
 		});
