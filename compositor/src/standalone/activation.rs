@@ -1,5 +1,7 @@
 use std::process::Command;
 
+const DESKTOP: [&str; 2] = ["XDG_CURRENT_DESKTOP=Amelie", "XDG_SESSION_DESKTOP=amelie"];
+
 pub(super) struct Display(String);
 
 impl Display {
@@ -7,15 +9,9 @@ impl Display {
 		let display = Self(format!("WAYLAND_DISPLAY={socket}"));
 		// Keep direct Wayland clients usable even if the session bus is unavailable.
 		let mut command = Command::new("dbus-update-activation-environment");
-		command.args(["--systemd", &display.0]);
+		command.args(["--systemd", &display.0]).args(DESKTOP);
 		run(command);
 		display
-	}
-
-	fn owns_display(&self, environment: &[u8]) -> bool {
-		environment
-			.split(|b| *b == b'\n')
-			.any(|line| line == self.0.as_bytes())
 	}
 }
 
@@ -28,15 +24,28 @@ impl Drop for Display {
 			eprintln!("Nepodarilo sa overiť prostredie používateľskej relácie.");
 			return;
 		};
-		if !manager.status.success() || !self.owns_display(&manager.stdout) {
+		let contains = |entry: &str| {
+			manager
+				.stdout
+				.split(|b| *b == b'\n')
+				.any(|line| line == entry.as_bytes())
+		};
+		if !manager.status.success() || !contains(&self.0) {
 			return;
 		}
 		// D-Bus can replace a value but cannot remove a variable.
 		let mut bus = Command::new("dbus-update-activation-environment");
-		bus.arg("WAYLAND_DISPLAY=");
-		run(bus);
 		let mut manager = Command::new("systemctl");
 		manager.args(["--user", "unset-environment", "WAYLAND_DISPLAY"]);
+		bus.arg("WAYLAND_DISPLAY=");
+		for entry in DESKTOP {
+			if contains(entry) {
+				let (name, _) = entry.split_once('=').unwrap();
+				bus.arg(format!("{name}="));
+				manager.arg(name);
+			}
+		}
+		run(bus);
 		run(manager);
 	}
 }
@@ -44,7 +53,7 @@ impl Drop for Display {
 fn run(mut command: Command) {
 	if !command.status().is_ok_and(|status| status.success()) {
 		eprintln!(
-			"Nepodarilo sa aktualizovať WAYLAND_DISPLAY cez {}.",
+			"Nepodarilo sa aktualizovať prostredie relácie cez {}.",
 			command.get_program().to_string_lossy()
 		);
 	}
@@ -69,6 +78,8 @@ fn activation_lifecycle() {
 echo "${0##*/} $*" >> calls
 if [ "$2" = show-environment ]; then
 	echo WAYLAND_DISPLAY=amelie-1234
+	echo XDG_CURRENT_DESKTOP=Amelie
+	echo XDG_SESSION_DESKTOP=amelie
 fi
 "#,
 		)
@@ -85,11 +96,11 @@ fi
 	assert!(status.success());
 	assert_eq!(
 		fs::read_to_string(dir.path().join("calls")).unwrap(),
-		"dbus-update-activation-environment --systemd WAYLAND_DISPLAY=amelie-123\n\
+		"dbus-update-activation-environment --systemd WAYLAND_DISPLAY=amelie-123 XDG_CURRENT_DESKTOP=Amelie XDG_SESSION_DESKTOP=amelie\n\
 		systemctl --user show-environment\n\
-		dbus-update-activation-environment --systemd WAYLAND_DISPLAY=amelie-1234\n\
+		dbus-update-activation-environment --systemd WAYLAND_DISPLAY=amelie-1234 XDG_CURRENT_DESKTOP=Amelie XDG_SESSION_DESKTOP=amelie\n\
 		systemctl --user show-environment\n\
-		dbus-update-activation-environment WAYLAND_DISPLAY=\n\
-		systemctl --user unset-environment WAYLAND_DISPLAY\n"
+		dbus-update-activation-environment WAYLAND_DISPLAY= XDG_CURRENT_DESKTOP= XDG_SESSION_DESKTOP=\n\
+		systemctl --user unset-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP\n"
 	);
 }

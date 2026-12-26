@@ -1,6 +1,6 @@
 # Publish the installed desktop socket before application activation
 
-Accepted · [#35](https://github.com/ziacik/amelie-desktop/issues/35) · Extends [ADR 0024](0024-smithay-session.md)
+Superseded by [ADR 0038](0038-activation-desktop.md) · [#35](https://github.com/ziacik/amelie-desktop/issues/35) · Extends [ADR 0024](0024-smithay-session.md)
 
 ## Rationale
 

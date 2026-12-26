@@ -37,3 +37,4 @@
 - [ADR 0035 — Hide the application stack with Super+D](0035-show-desktop.md)
 - [ADR 0036 — Keep the desktop locked across locker restarts](0036-session-lock.md)
 - [ADR 0037 — Require accelerated video in the installed session](0037-wallpaper-gpu.md)
+- [ADR 0038 — Publish the desktop identity with the Wayland socket](0038-activation-desktop.md)

@@ -222,7 +222,7 @@ See [audio handling](docs/decisions/0030-audio.md) for device selection and fail
 
 ### Test GNOME application activation
 
-On a fresh **Amélie** login, open GNOME Terminal from Focus without importing any environment variables. Run `echo "$WAYLAND_DISPLAY"` and compare it with `systemctl --user show-environment | grep '^WAYLAND_DISPLAY='`. Both should name the current Amélie socket. Close the terminal and reopen it. Repeat after logout and login with a new socket, then verify that GNOME Terminal still opens in the fallback desktop. A nested trial must leave the host value unchanged. See [activation lifetime](docs/decisions/0028-activation.md).
+On a fresh **Amélie** login, open GNOME Terminal from Focus without importing any environment variables. Run `echo "$WAYLAND_DISPLAY"` and compare it with `systemctl --user show-environment | grep '^WAYLAND_DISPLAY='`. Both should name the current Amélie socket. Close the terminal and reopen it. Repeat after logout and login with a new socket, then verify that GNOME Terminal still opens in the fallback desktop. A nested trial must leave the host value unchanged. Run `systemd-run --user --wait --pipe --collect printenv XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP WAYLAND_DISPLAY` in Amélie. Expect `Amelie`, `amelie` and the current socket. See [activation lifetime](docs/decisions/0038-activation-desktop.md).
 
 ### Test touchpad input
 
