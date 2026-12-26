@@ -5,8 +5,8 @@ use super::{
 use amelie_actions::{Action, WindowId};
 use smithay::{
 	backend::input::{
-		AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, KeyState,
-		KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+		AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+		KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 	},
 	delegate_data_device, delegate_seat,
 	desktop::{WindowSurfaceType, utils::under_from_surface_tree},
@@ -24,6 +24,23 @@ use smithay::{
 		},
 	},
 };
+
+pub(super) fn scroll_axis(
+	frame: AxisFrame,
+	axis: Axis,
+	amount: Option<f64>,
+	steps: Option<f64>,
+) -> AxisFrame {
+	match (steps, amount) {
+		(Some(steps), _) => frame
+			.v120(axis, steps as i32)
+			.value(axis, steps / 120.0 * 15.0),
+		// Only a present finger axis with zero delta ends a gesture.
+		(None, Some(0.0)) if frame.source == Some(AxisSource::Finger) => frame.stop(axis),
+		(None, Some(amount)) => frame.value(axis, amount),
+		(None, None) => frame,
+	}
+}
 
 const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
@@ -433,13 +450,8 @@ impl Desktop {
 			InputEvent::PointerAxis { event } => {
 				let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
 				for axis in [Axis::Horizontal, Axis::Vertical] {
-					if let Some(steps) = event.amount_v120(axis) {
-						frame = frame
-							.v120(axis, steps as i32)
-							.value(axis, steps / 120.0 * 15.0);
-					} else if let Some(amount) = event.amount(axis) {
-						frame = frame.value(axis, amount);
-					}
+					frame = scroll_axis(frame, axis, event.amount(axis), event.amount_v120(axis))
+						.relative_direction(axis, event.relative_direction(axis));
 				}
 				self.axis(frame);
 			}
