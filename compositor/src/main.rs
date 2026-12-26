@@ -78,6 +78,8 @@ struct Desktop {
 	shm: ShmState,
 	#[cfg(feature = "standalone")]
 	dmabuf: standalone::Buffers,
+	#[cfg(feature = "standalone")]
+	keyboard_leds: standalone::KeyboardLeds,
 	shell: XdgShellState,
 	devices: DataDeviceState,
 	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
@@ -496,6 +498,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		layer_targets: Default::default(),
 		#[cfg(feature = "standalone")]
 		dmabuf: Default::default(),
+		#[cfg(feature = "standalone")]
+		keyboard_leds: Default::default(),
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
 		devices: DataDeviceState::new::<Desktop>(&clients),

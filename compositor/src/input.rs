@@ -539,6 +539,13 @@ impl SeatHandler for Desktop {
 		let owner = focus.filter(|_| !self.locked()).and_then(Resource::client);
 		set_data_device_focus(&self.clients, seat, owner);
 	}
+	#[cfg(feature = "standalone")]
+	fn led_state_changed(&mut self, _: &Seat<Self>, state: smithay::input::keyboard::LedState) {
+		let leds = state.into();
+		for update in self.keyboard_leds.values_mut() {
+			update(leds);
+		}
+	}
 	fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
 		// A repeated set_cursor on the same surface can change just its hotspot.
 		self.cursor = image;

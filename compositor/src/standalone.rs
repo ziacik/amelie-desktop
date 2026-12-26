@@ -22,7 +22,7 @@ use smithay::{
 	output::{Mode, Output, PhysicalProperties, Subpixel},
 	reexports::{
 		drm::control::{self, Device, ModeTypeFlags, connector, crtc},
-		input::Libinput,
+		input::{DeviceCapability, Led, Libinput},
 		rustix::fs::OFlags,
 		wayland_server::backend::ClientId,
 	},
@@ -43,6 +43,15 @@ use buffers::SharedRenderer;
 mod monitors;
 mod touchpad;
 use monitors::Monitor;
+
+pub(super) type KeyboardLeds = std::collections::HashMap<String, Box<dyn FnMut(Led)>>;
+
+impl Desktop {
+	pub(super) fn add_keyboard_leds(&mut self, name: &str, mut update: impl FnMut(Led) + 'static) {
+		update(self.seat.get_keyboard().unwrap().led_state().into());
+		self.keyboard_leds.insert(name.to_owned(), Box::new(update));
+	}
+}
 
 fn create_renderer(
 	gbm: GbmDevice<impl std::os::fd::AsFd + Send + 'static>,
@@ -333,6 +342,8 @@ impl Hardware {
 				if let Some(controls) = &mut self.controls {
 					controls.reset();
 				}
+				// Removal events can arrive while the session is inactive.
+				desktop.keyboard_leds.clear();
 				self.input.suspend();
 				desktop.host_focus(false);
 				self.drm.pause();
@@ -364,8 +375,16 @@ impl Hardware {
 		}
 		// Libinput rediscoveries after resume and reconnect also arrive here.
 		match &mut event {
-			InputEvent::DeviceAdded { device } => touchpad::configure(device),
-			InputEvent::DeviceRemoved { .. } => {
+			InputEvent::DeviceAdded { device } => {
+				touchpad::configure(device);
+				if device.has_capability(DeviceCapability::Keyboard) {
+					let mut keyboard = device.clone();
+					desktop
+						.add_keyboard_leds(device.sysname(), move |leds| keyboard.led_update(leds));
+				}
+			}
+			InputEvent::DeviceRemoved { device } => {
+				desktop.keyboard_leds.remove(device.sysname());
 				if let Some(controls) = &mut self.controls {
 					controls.reset();
 				}

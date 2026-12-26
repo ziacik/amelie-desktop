@@ -214,6 +214,14 @@ After `./scripts/standalone-session.sh install`, sign in to **Amélie**. Open Fi
 2. Type `Čučoriedka` at the prompt, select the word and press Ctrl+Shift+C. Use Alt+Tab to return to Firefox. Open Focus with Super and dismiss it with Esc. Press Ctrl+L then Ctrl+V. Expect only the new word.
 3. Replace the sample and repeat with click and Alt+Tab exchanged. Close the source application. The desktop keeps no clipboard history. Report pass or failure without posting personal clipboard data.
 
+### Test keyboard LEDs
+
+After `./scripts/standalone-session.sh install`, sign in to **Amélie** and open a text editor. For [#39](https://github.com/ziacik/amelie-desktop/issues/39), record what each key types and whether its indicator lights and goes dark.
+
+1. Toggle Caps Lock twice. After each press, type A without Shift. Expect `A` with the LED on and `a` with it off.
+2. Toggle Num Lock twice. After each press, use keypad 1. Expect `1` with the LED on and End with it off. Check Scroll Lock too if the keyboard and layout support it.
+3. With Caps Lock on, reconnect a keyboard or switch to another VT and back. Check that the indicator matches typing immediately. If two keyboards are connected, toggle on one and check both.
+
 ### Test audio keys
 
 With WirePlumber running, rerun `./scripts/standalone-session.sh install` and sign in to **Amélie**. For [#38](https://github.com/ziacik/amelie-desktop/issues/38), compare `wpctl get-volume @DEFAULT_AUDIO_SINK@` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@` before and after each step. Pause playback and close calls before checking limits and microphone mute.

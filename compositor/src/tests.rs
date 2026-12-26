@@ -1355,3 +1355,43 @@ fn lock_cuts_off_desktop_immediately_across_output_changes() {
 	assert!(d.screens.iter().all(|s| d.paint_order(s).next().is_none()));
 	assert!(d.seat.get_keyboard().unwrap().current_focus().is_none());
 }
+
+#[cfg(feature = "standalone")]
+#[test]
+fn keyboard_leds_follow_xkb_on_both_edges() {
+	use smithay::reexports::input::Led;
+	use std::{cell::Cell, rc::Rc};
+
+	let display = Display::<Desktop>::new().unwrap();
+	let mut desktop = new_desktop(display.handle()).unwrap();
+	let first = Rc::new(Cell::new(Led::all()));
+	let second = Rc::new(Cell::new(Led::all()));
+	desktop.add_keyboard_leds("first", {
+		let first = first.clone();
+		move |leds| first.set(leds)
+	});
+	assert_eq!(first.get(), Led::empty());
+	let toggle = |desktop: &mut Desktop, code| {
+		desktop.key(Keycode::new(code), Pressed, 1);
+		desktop.key(Keycode::new(code), Released, 2);
+	};
+	toggle(&mut desktop, 66); // Caps Lock
+	assert_eq!(first.get(), Led::CAPSLOCK);
+	desktop.add_keyboard_leds("second", {
+		let second = second.clone();
+		move |leds| second.set(leds)
+	});
+	assert_eq!(second.get(), Led::CAPSLOCK);
+	for (code, expected) in [
+		(77, Led::CAPSLOCK | Led::NUMLOCK),
+		(66, Led::NUMLOCK),
+		(77, Led::empty()),
+	] {
+		toggle(&mut desktop, code);
+		let mods = desktop.seat.get_keyboard().unwrap().modifier_state();
+		assert_eq!(mods.caps_lock, expected.contains(Led::CAPSLOCK));
+		assert_eq!(mods.num_lock, expected.contains(Led::NUMLOCK));
+		assert_eq!(first.get(), expected);
+		assert_eq!(second.get(), expected);
+	}
+}
