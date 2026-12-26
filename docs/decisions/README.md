@@ -34,3 +34,4 @@
 - [ADR 0032 — Render the Wayland pointer above the desktop](0032-cursor.md)
 - [ADR 0033 — Ship one Amélie login session](0033-login-menu.md)
 - [ADR 0034 — Keep wallpaper playback outside Smithay](0034-wallpaper.md)
+- [ADR 0035 — Hide the application stack with Super+D](0035-show-desktop.md)

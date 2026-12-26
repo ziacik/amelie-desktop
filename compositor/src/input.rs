@@ -56,6 +56,7 @@ pub struct Drag {
 }
 
 enum Shortcut {
+	ShowDesktop,
 	Cycle(bool),
 	Move(bool),
 	Minimize,
@@ -321,7 +322,7 @@ impl Desktop {
 				if !mods.alt {
 					desktop.cycle.clear();
 				}
-				// Consume the matching release even if Alt was released first.
+				// Consume repeats and the matching release even after modifier release.
 				if desktop.consumed.contains(&code) {
 					if state == KeyState::Released {
 						desktop.consumed.retain(|key| *key != code);
@@ -342,6 +343,17 @@ impl Desktop {
 						desktop.launch_focus = true;
 					}
 					return FilterResult::Intercept(None);
+				}
+				if desktop.exclusive.is_none()
+					&& state == KeyState::Pressed
+					&& mods.logo
+					&& !mods.alt
+					&& !mods.ctrl
+					&& !mods.shift
+					&& key.raw_latin_sym_or_raw_current_sym() == Some(Keysym::d)
+				{
+					desktop.consumed.push(code);
+					return FilterResult::Intercept(Some(Shortcut::ShowDesktop));
 				}
 				if desktop.exclusive.is_none()
 					&& state == KeyState::Pressed
@@ -373,6 +385,13 @@ impl Desktop {
 			.next()
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
+			Shortcut::ShowDesktop => {
+				// An implicit grab keeps sending motion to the pressed surface.
+				if !self.seat.get_pointer().unwrap().is_grabbed() && !keyboard.is_grabbed() {
+					self.showing_desktop = !self.showing_desktop;
+					self.layout();
+				}
+			}
 			Shortcut::Cycle(reverse) => self.switch(reverse),
 			Shortcut::Move(right) => {
 				let Some(window) = self.front_to_back().next() else {

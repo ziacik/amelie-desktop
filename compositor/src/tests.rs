@@ -12,7 +12,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
-struct TestClient(Child);
+pub(super) struct TestClient(Child);
 
 impl Drop for TestClient {
 	fn drop(&mut self) {
@@ -183,7 +183,7 @@ fn settle(display: &mut Display<Desktop>, desktop: &mut Desktop) {
 	}
 }
 
-fn map_terminal(
+pub(super) fn map_terminal(
 	socket: &ListeningSocket,
 	path: &std::path::Path,
 	display: &mut Display<Desktop>,
@@ -763,6 +763,133 @@ fn actual_output_refresh_and_pointer_bounds() {
 	assert_eq!(pointer.current_location(), (1919., 0.).into());
 }
 
+pub(super) fn chord(desktop: &mut Desktop, keys: &[u32]) {
+	for &key in keys {
+		desktop.key(Keycode::new(key), Pressed, 1);
+	}
+	for &key in keys.iter().rev() {
+		desktop.key(Keycode::new(key), Released, 2);
+	}
+}
+
+#[test]
+fn show_desktop_consumes_one_chord_even_when_super_is_released_first() {
+	let display = Display::<Desktop>::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	d.focus_mode = Some("smithay-focus");
+	let logo = Keycode::new(133);
+	let key = Keycode::new(40);
+	d.key(logo, Pressed, 1);
+	d.key(key, Pressed, 2);
+	assert!(d.showing_desktop);
+	d.key(key, Pressed, 3);
+	d.key(logo, Released, 4);
+	assert_eq!(d.consumed, [key]);
+	d.key(key, Released, 5);
+	assert!(d.consumed.is_empty());
+	assert!(d.showing_desktop);
+	assert!(!d.launch_focus);
+	for modifier in [37, 50, 64] {
+		// Ctrl, Shift, Alt
+		chord(&mut d, &[133, modifier, 40]);
+		assert!(d.showing_desktop);
+		assert!(!d.launch_focus);
+	}
+}
+
+#[test]
+#[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
+fn show_desktop_preserves_the_live_stack_across_outputs() {
+	use smithay::backend::input::ButtonState;
+	let dir = tempfile::tempdir().unwrap();
+	let (mut d, mut display) = TestDisplay::new(dir.path());
+	d.focus_mode = Some("smithay-focus");
+	d.configure_nested((1920, 600).into(), 2);
+	let launch = || {
+		TestClient(
+			Command::new("foot")
+				.env_remove("WAYLAND_SOCKET")
+				.env("WAYLAND_DISPLAY", dir.path().join("display"))
+				.args(["-c", "/dev/null", "sleep", "60"])
+				.spawn()
+				.unwrap(),
+		)
+	};
+	let _first = launch();
+	display.wait(&mut d, |d| d.windows.len() == 1);
+	let _minimized = launch();
+	display.wait(&mut d, |d| d.windows.len() == 2);
+	chord(&mut d, &[64, 75]); // Alt+F9
+	d.pointer_motion((1440., 300.).into(), 1);
+	let last = launch();
+	display.wait(&mut d, |d| d.windows.len() == 3);
+	chord(&mut d, &[64, 76]); // Alt+F10
+	let keyboard = d.seat.get_keyboard().unwrap();
+	let pointer = d.seat.get_pointer().unwrap();
+	let top = d.windows[2].surface.wl_surface().clone();
+	assert_eq!(pointer.current_focus().as_ref(), Some(&top));
+	let stack = |d: &Desktop| {
+		d.windows
+			.iter()
+			.map(|w| (w.id, w.output, w.floating, w.placement, w.minimized))
+			.collect::<Vec<_>>()
+	};
+	let before = stack(&d);
+	assert_ne!(before[0].1, before[2].1);
+	assert!(d.windows[1].minimized);
+	d.button(0x110, ButtonState::Pressed, 1);
+	chord(&mut d, &[133, 40]); // Preserve the implicit pointer grab.
+	assert_eq!(keyboard.current_focus().as_ref(), Some(&top));
+	d.button(0x110, ButtonState::Released, 2);
+	chord(&mut d, &[133, 40]); // Super+D
+	assert!(!d.launch_focus);
+	assert!(pointer.current_focus().is_none());
+	assert!(keyboard.current_focus().is_none());
+	for screen in &d.screens {
+		assert_eq!(d.paint_order(screen).count(), 0);
+	}
+	d.pointer_motion((480., 300.).into(), 2);
+	d.button(0x110, ButtonState::Pressed, 3);
+	d.button(0x110, ButtonState::Released, 4);
+	chord(&mut d, &[64, 23]); // Alt+Tab
+	d.host_focus(false);
+	d.host_focus(true);
+	assert!(d.hit((480., 300.).into()).is_none());
+	assert!(pointer.current_focus().is_none());
+	assert!(keyboard.current_focus().is_none());
+	chord(&mut d, &[134, 40]);
+	assert!(!d.launch_focus);
+	assert_eq!(stack(&d), before);
+	assert_eq!(keyboard.current_focus().as_ref(), Some(&top));
+	assert_eq!(
+		pointer.current_focus().as_ref(),
+		Some(d.windows[0].surface.wl_surface())
+	);
+
+	chord(&mut d, &[133, 40]);
+	d.configure_nested((960, 600).into(), 1);
+	assert!(keyboard.current_focus().is_none());
+	assert_eq!(d.windows[2].output, Some(d.screens[0].id));
+	chord(&mut d, &[133, 40]);
+	assert_active(&d, d.windows[2].id);
+	chord(&mut d, &[133, 40]);
+	drop(last);
+	display.wait(&mut d, |d| d.windows.len() == 2);
+	assert!(keyboard.current_focus().is_none());
+	chord(&mut d, &[133, 40]);
+	assert_active(&d, d.windows[0].id);
+	chord(&mut d, &[133, 40]);
+	let _new = launch();
+	display.wait(&mut d, |d| d.windows.len() == 3);
+	assert_active(&d, d.windows[2].id);
+	assert!(d.windows[1].minimized);
+	chord(&mut d, &[133, 40]);
+	let window = d.windows[0].id;
+	d.manual(Action::ActivateWindow { window }).unwrap();
+	assert_active(&d, window);
+}
+
 #[test]
 #[ignore = "requires foot, exercised by scripts/test-compositor.sh"]
 fn three_outputs_move_disconnect_restore_and_reconnect() {
@@ -800,14 +927,6 @@ fn three_outputs_move_disconnect_restore_and_reconnect() {
 		desktop.screens[1].output.current_mode().unwrap().refresh,
 		59_940
 	);
-	let chord = |desktop: &mut Desktop, keys: &[u32]| {
-		for &key in keys {
-			desktop.key(Keycode::new(key), Pressed, 1);
-		}
-		for &key in keys.iter().rev() {
-			desktop.key(Keycode::new(key), Released, 2);
-		}
-	};
 	chord(&mut desktop, &[64, 50, 114]); // Alt+Shift+Right
 	assert_eq!(desktop.windows[0].output, Some(second));
 	assert!(desktop.hit((100., 100.).into()).is_none());
@@ -994,12 +1113,35 @@ fn smithay_session_panel_opens_focus_and_confirms_logout() {
 			screen.wallpaper.as_ref().unwrap().wl_surface()
 		]
 	);
+	chord(&mut server.state.desktop, &[133, 40]);
+	let d = &server.state.desktop;
+	let screen = &d.screens[0];
+	assert_eq!(
+		d.paint_order(screen)
+			.map(|(root, _)| root)
+			.collect::<Vec<_>>(),
+		[
+			&d.visible_layers[0].1,
+			screen.wallpaper.as_ref().unwrap().wl_surface()
+		]
+	);
 	click(&mut server, 50.);
 	wait(&mut server, &|d| d.exclusive.is_some());
 	tap(&mut server, 9);
 	wait(&mut server, &|d| {
 		d.launcher.is_none() && d.exclusive.is_none()
 	});
+	assert!(
+		server
+			.state
+			.desktop
+			.seat
+			.get_keyboard()
+			.unwrap()
+			.current_focus()
+			.is_none()
+	);
+	chord(&mut server.state.desktop, &[133, 40]);
 	assert_active(&server.state.desktop, id);
 	tap(&mut server, 133);
 	wait(&mut server, &|d| d.exclusive.is_some());

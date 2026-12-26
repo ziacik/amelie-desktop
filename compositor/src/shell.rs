@@ -48,7 +48,10 @@ impl Desktop {
 	}
 
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
-		self.windows.iter().rev().filter(|w| !w.minimized)
+		self.windows
+			.iter()
+			.rev()
+			.filter(|w| !self.showing_desktop && !w.minimized)
 	}
 
 	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -112,6 +115,7 @@ impl Desktop {
 			return Err(ActionError::Denied);
 		}
 		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
+		self.showing_desktop = false;
 		self.windows[index].minimized = false;
 		self.windows[index..].rotate_left(1);
 		self.layout();
@@ -217,6 +221,8 @@ impl Desktop {
 			} else {
 				Placement::Floating
 			};
+			// A newly opened application must be reachable immediately.
+			self.showing_desktop = false;
 			self.windows.push(Mapped {
 				output,
 				placement,

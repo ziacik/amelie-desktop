@@ -54,6 +54,7 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 | Super + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
 | Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
+| Super+D | [Show Desktop](#test-show-desktop) on every output. Press again to restore the windows. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
 | Alt+F8 | Restore the topmost minimized window with its previous placement. |
@@ -145,12 +146,22 @@ Check the shortcut with a terminal active. Hold Super and verify that Focus wait
 
 After an upgrade, choose **Amélie** in GDM once. Check that the menu has just one Amélie entry and that `echo "$XDG_SESSION_DESKTOP"` prints `amelie` after login. Rerun the install command to update. To remove the desktop, run `./scripts/standalone-session.sh uninstall` from GNOME.
 
+### Test Show Desktop
+
+Sign in to the [updated session](#sign-in-to-amelie) for [#26](https://github.com/ziacik/amelie-desktop/issues/26). Finish any drag and close Focus first.
+
+1. Arrange overlapping windows across two monitors. Minimize one with Alt+F9. Leave a terminal active and the pointer over it.
+2. Press Super+D and hold D briefly. All application windows disappear together. The panel stays usable and the [wallpaper](#test-the-wallpaper) keeps playing. Release Super first. Focus should stay closed. Click and scroll over the former terminal position and type a few letters without pressing Enter.
+3. Press Super+D again. Check the original stacking, placement, monitors and keyboard focus. The terminal should contain no extra letters or scroll changes. The minimized window stays minimized until Alt+F8.
+4. Run `foot sleep 15 &` in a terminal. Once the new window is visible, press Super+D and wait for it to close. The desktop should stay visible. Unplug an external monitor and press Super+D. Its windows should be reachable on the first remaining monitor.
+5. Press Super+D, open Focus from the panel and press Esc. The windows stay hidden. Open Focus again and launch a new terminal. It should appear in front of the restored windows. Explicit window activation also ends Show Desktop.
+
 ### Test the wallpaper
 
 Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) reads the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (by default `~/.config/ai-wallpaper/state.json`) at login and every two seconds. It only plays local files. The bundled picture works without ai-wallpaper.
 
 1. For [#27](https://github.com/ziacik/amelie-desktop/issues/27), use `wallpaper history` and note the active entry. Choose an existing video with `wallpaper restore <id-prefix>`. Check that it loops silently and fills every display without stretching. Switch to a still and back without logging out. Restore the original selection afterwards.
-2. Open Focus from the panel, type in a terminal and move a window between displays. The background stays behind all three and never takes focus. Repeat with Super+D once [#26](https://github.com/ziacik/amelie-desktop/issues/26) lands.
+2. Open Focus from the panel, type in a terminal and move a window between displays. The background stays behind all three and never takes focus. Repeat the [Super+D checks](#test-show-desktop) with video and still images.
 3. Unplug and reconnect an external display. Check coverage on the remaining and returning outputs. Switch away to a VT and return. Check playback again after a physical suspend and resume once [safe suspend](https://github.com/ziacik/amelie-desktop/issues/23) is available.
 4. Save work and log out. From another session check that the old session’s `amelie-video` or `amelie-still` process has exited. Keep personal paths and wallpaper history out of reports.
 
@@ -234,7 +245,7 @@ Use the [same console diagnostic](#test-smithay-on-one-monitor). This trial supp
 
 ## Wayland helper tests
 
-The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private socket, synthetic media and surfaceless EGL. It checks pixels across three outputs, two loops, a pause in frame callbacks, output changes, decoder failure and logout. Run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor playback_on_smithay -- --ignored` with FFmpeg installed. CI also runs the [native clients](session/video) on a virtual output. The lock client uses a test PAM configuration and remains outside the installed desktop.
+The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private socket, synthetic media and surfaceless EGL. With a terminal hidden by Super+D it checks pixels across three outputs, two loops, a pause in frame callbacks, output changes, decoder failure and logout. Run `./scripts/build-video.sh` then `cargo test --locked -p amelie-compositor playback_on_smithay -- --ignored` with FFmpeg and `foot` installed. CI also runs the [native clients](session/video) on a virtual output. The lock client uses a test PAM configuration and remains outside the installed desktop.
 
 ## Development
 

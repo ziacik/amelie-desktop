@@ -90,6 +90,7 @@ struct Desktop {
 	exclusive: Option<WlSurface>,
 	// Back to front, with geometry relative to the work area.
 	windows: Vec<Mapped>,
+	showing_desktop: bool,
 	ids: SessionIds,
 	dispatcher: Arc<Dispatcher>,
 	cycle: Vec<WindowId>,
@@ -486,6 +487,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		screens: Vec::new(),
 		size: Size::default(),
 		windows: Vec::new(),
+		showing_desktop: false,
 		ids: SessionIds::new(u128::from_ne_bytes(session)),
 		dispatcher: Arc::default(),
 		cycle: Vec::new(),

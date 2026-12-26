@@ -1,5 +1,8 @@
 use super::*;
-use crate::{ClientState, new_desktop, render, send_frames};
+use crate::{
+	ClientState, new_desktop, render, send_frames,
+	tests::{chord, map_terminal},
+};
 use smithay::{
 	backend::{
 		allocator::Fourcc,
@@ -21,7 +24,7 @@ use std::{
 };
 
 #[test]
-#[ignore = "requires built players, ffmpeg and surfaceless EGL"]
+#[ignore = "requires built players, foot, ffmpeg and surfaceless EGL"]
 fn playback_on_smithay() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	let root = dir.path();
@@ -71,6 +74,8 @@ fn playback_on_smithay() -> Result<()> {
 	let mut desktop = new_desktop(display.handle())?;
 	desktop.focus_mode = Some("smithay-focus");
 	desktop.configure_nested((384, 96).into(), 3);
+	let _terminal = map_terminal(&socket, &path, &mut display, &mut desktop);
+	chord(&mut desktop, &[133, 40]); // Keep Show Desktop active throughout playback.
 	let mut helper = desktop
 		.wallpaper_command(path.as_os_str(), &root.join("wallpaper"))?
 		.env("XDG_CONFIG_HOME", root)
@@ -153,6 +158,8 @@ fn playback_on_smithay() -> Result<()> {
 	fs::write(root.join("bad.mp4"), b"broken")?;
 	select("bad.mp4")?;
 	observe(&mut desktop, &[1])?;
+	chord(&mut desktop, &[133, 40]);
+	assert_eq!(desktop.front_to_back().count(), 1);
 	assert!(helper.wait()?.success());
 	assert!(!root.join("display.amelie-palette").exists());
 	Ok(())
