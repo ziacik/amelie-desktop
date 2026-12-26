@@ -35,6 +35,7 @@ use std::{
 };
 
 mod activation;
+mod controls;
 mod monitors;
 mod touchpad;
 use monitors::Monitor;
@@ -113,6 +114,7 @@ struct Hardware {
 	renderer: GlesRenderer,
 	drm: DrmDevice,
 	input: Libinput,
+	controls: Option<controls::Controls>,
 	hz: Option<u16>,
 	rescan: bool,
 	presented: Option<Frame>,
@@ -141,6 +143,7 @@ impl Hardware {
 			renderer,
 			drm,
 			input,
+			controls: None,
 			hz,
 			rescan: false,
 			presented: None,
@@ -290,6 +293,9 @@ impl Hardware {
 	fn session_event(&mut self, desktop: &mut Desktop, event: Event) -> Result<()> {
 		match event {
 			Event::PauseSession => {
+				if let Some(controls) = &mut self.controls {
+					controls.reset();
+				}
 				self.input.suspend();
 				desktop.host_focus(false);
 				self.drm.pause();
@@ -321,8 +327,19 @@ impl Hardware {
 		// Libinput rediscoveries after resume and reconnect also arrive here.
 		match &mut event {
 			InputEvent::DeviceAdded { device } => touchpad::configure(device),
+			InputEvent::DeviceRemoved { .. } => {
+				if let Some(controls) = &mut self.controls {
+					controls.reset();
+				}
+			}
 			InputEvent::Keyboard { event } => {
 				self.keyboard_used = true;
+				if let Some(controls) = &mut self.controls
+					&& controls.input(event.key_code(), event.state())
+				{
+					desktop.super_tap = None;
+					return;
+				}
 				let mods = desktop.seat.get_keyboard().unwrap().modifier_state();
 				// Emergency exit even during a grab or when no client has focus.
 				if mods.ctrl
@@ -418,6 +435,10 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let State { desktop, backend } = &mut server.state;
 	if smithay_shell {
 		desktop.focus_mode = Some("smithay-focus");
+		match controls::Controls::start(&server.name) {
+			Ok(controls) => backend.controls = Some(controls),
+			Err(error) => eprintln!("Ovládanie jasu sa nepodarilo spustiť: {error}"),
+		}
 	}
 	backend.configure(desktop, monitors);
 	let first = desktop

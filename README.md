@@ -140,6 +140,17 @@ Check the shortcut with a terminal active. Hold Super and verify that Focus wait
 
 To remove only this entry and its binaries, run `./scripts/standalone-session.sh uninstall-smithay` from the fallback desktop. Record physical startup, input, logout and fallback results in [#18](https://github.com/ziacik/amelie-desktop/issues/18).
 
+### Test brightness keys
+
+Install `brightnessctl` on Manjaro, rerun `./scripts/standalone-session.sh install-smithay` and sign in to **Amélie – Smithay**. Check [#37](https://github.com/ziacik/amelie-desktop/issues/37) with a terminal focused. Run `brightnessctl -m -c backlight info` and `brightnessctl -m -c leds -d '*kbd_backlight*' info` before and after each test.
+
+1. Tap display brightness down and up. Check the physical display, the raw value and **Jas** in the panel. Each press changes 5% of the maximum rounded to a hardware step, clamped to 1 through maximum.
+2. On supported hardware, use the keyboard light keys. Expect one raw step, **Klávesnica** and no change to the display. Hold the toggle and check that it switches only once. Press again to switch between off and maximum.
+3. Hold each adjustment key. Check that the same indicator updates until release, disappears about 1.4 seconds later and leaves typing in the terminal. Try Super with a brightness key. Focus must stay closed.
+4. Switch away from the session while holding an adjustment key, release it and return. Verify no further changes. On hardware without a keyboard light, or without write access, check that input stays responsive and no unconfirmed level appears. Restore the original levels.
+
+See [brightness handling](docs/decisions/0029-brightness.md) for device selection and limitations.
+
 ### Test GNOME application activation
 
 On a fresh **Amélie – Smithay** login, open GNOME Terminal from Focus without importing any environment variables. Run `echo "$WAYLAND_DISPLAY"` and compare it with `systemctl --user show-environment | grep '^WAYLAND_DISPLAY='`. Both should name the current Amélie socket. Close the terminal and reopen it. Repeat after logout and login with a new socket, then verify that GNOME Terminal still opens in the fallback desktop. A nested trial must leave the host value unchanged. See [activation lifetime](docs/decisions/0028-activation.md).
