@@ -169,6 +169,8 @@ Sign in to the [updated session](#sign-in-to-amelie) for [#26](https://github.co
 
 ### Test the wallpaper
 
+Open a maximized terminal and tap Super. The [wallpaper behind Focus](docs/decisions/0039-focus-wallpaper.md) should remain visible and video should keep moving. Check that windows on other monitors stay visible. Press Esc and verify the terminal returns with its original size and keyboard focus. Repeat with a still image.
+
 Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) reads the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (by default `~/.config/ai-wallpaper/state.json`) at login and every two seconds. It only plays local files. The bundled picture works without ai-wallpaper.
 
 The installed desktop and lock screen use a still background if the player detects software rendering or decoding. During playback, check `cat "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.amelie-video"` for a hardware decoder such as `hwdec-current=vaapi` on each output. Check CPU use with `ps -C amelie-video -o pid,pcpu,comm`.

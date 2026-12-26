@@ -38,3 +38,4 @@
 - [ADR 0036 — Keep the desktop locked across locker restarts](0036-session-lock.md)
 - [ADR 0037 — Require accelerated video in the installed session](0037-wallpaper-gpu.md)
 - [ADR 0038 — Publish the desktop identity with the Wayland socket](0038-activation-desktop.md)
+- [ADR 0039 — Show the live wallpaper behind Focus](0039-focus-wallpaper.md)

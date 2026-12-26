@@ -230,7 +230,7 @@ impl Desktop {
 		}) {
 			return None;
 		}
-		for window in self.front_to_back().filter(|w| w.output == Some(screen.id)) {
+		for window in self.scene_windows(screen) {
 			let root = window.surface.wl_surface();
 			if let Some((surface, origin)) =
 				under_from_surface_tree(root, point, self.origin(window), WindowSurfaceType::ALL)

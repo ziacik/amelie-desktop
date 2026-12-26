@@ -1146,7 +1146,19 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	assert_active(&server.state.desktop, id);
 	tap(&mut server, 133);
 	wait(&mut server, &|d| d.exclusive.is_some());
-	let pid = server.state.desktop.launcher.as_ref().unwrap().pid;
+	let d = &server.state.desktop;
+	let screen = &d.screens[0];
+	assert_eq!(
+		d.paint_order(screen)
+			.map(|(root, _)| root)
+			.collect::<Vec<_>>(),
+		[
+			d.exclusive.as_ref().unwrap(),
+			&d.visible_layers[1].1,
+			screen.wallpaper.as_ref().unwrap().wl_surface()
+		]
+	);
+	let pid = d.launcher.as_ref().unwrap().pid;
 	let d = &mut server.state.desktop;
 	d.key(Keycode::new(133), Pressed, 6);
 	tap(&mut server, 38);
@@ -1162,6 +1174,11 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 		d.launcher.is_none() && d.exclusive.is_none()
 	});
 	assert_active(&server.state.desktop, id);
+	let d = &server.state.desktop;
+	assert_eq!(
+		d.paint_order(&d.screens[0]).nth(1).unwrap().0,
+		d.windows[0].surface.wl_surface()
+	);
 	click(&mut server, 50.);
 	wait(&mut server, &|d| d.exclusive.is_some());
 	tap(&mut server, 133);

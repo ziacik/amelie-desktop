@@ -1,4 +1,4 @@
-use super::{Desktop, Screen, geometry::Position};
+use super::{Desktop, Mapped, Screen, geometry::Position};
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_layer_shell,
@@ -224,6 +224,20 @@ impl Desktop {
 			.chain(root.map(|root| (root, screen.rect.loc)))
 	}
 
+	pub fn scene_windows(&self, screen: &Screen) -> impl Iterator<Item = &Mapped> {
+		let id = screen.id;
+		// Reveal the live wallpaper only on the Focus output. Keep the stack
+		// intact for window discovery and activation while Focus is open.
+		let reveal_wallpaper = screen.wallpaper.is_some()
+			&& self
+				.exclusive
+				.as_ref()
+				.and_then(|root| self.layer_targets.get(root))
+				== Some(&id);
+		self.front_to_back()
+			.filter(move |w| !reveal_wallpaper && w.output == Some(id))
+	}
+
 	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
 		let id = screen.id;
 		self.visible_layers
@@ -231,8 +245,7 @@ impl Desktop {
 			.filter(move |(output, _, _)| !self.locked() && *output == id)
 			.map(|(_, root, loc)| (root, *loc))
 			.chain(
-				self.front_to_back()
-					.filter(move |w| w.output == Some(id))
+				self.scene_windows(screen)
 					.map(|w| (w.surface.wl_surface(), self.origin(w))),
 			)
 	}
