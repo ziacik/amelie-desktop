@@ -37,6 +37,7 @@ pub(super) fn manager(display: &DisplayHandle) -> SessionLockManagerState {
 pub(super) struct Guard {
 	locker: Option<Locker>,
 	attempts: u8,
+	desktop_group: u32,
 }
 
 struct Locker {
@@ -83,13 +84,16 @@ impl Desktop {
 			}
 			return;
 		}
-		self.guard = Some(Guard::default());
+		let keyboard = self.seat.get_keyboard().unwrap();
+		self.guard = Some(Guard {
+			desktop_group: keyboard.modifier_state().serialized.layout_effective,
+			..Guard::default()
+		});
 		self.launch_focus = false;
 		self.super_tap = None;
 		self.cycle.clear();
 		self.drag = None;
 		self.cancel_focus();
-		let keyboard = self.seat.get_keyboard().unwrap();
 		keyboard.unset_grab(self);
 		let pointer = self.seat.get_pointer().unwrap();
 		pointer.unset_grab(
@@ -98,6 +102,9 @@ impl Desktop {
 			self.clock.now().as_millis(),
 		);
 		self.layout();
+		keyboard.with_xkb_state(self, |mut state| {
+			state.set_layout(smithay::input::keyboard::Layout(0))
+		});
 		// Clear implicit button grabs with no application under the pointer.
 		for button in std::mem::take(&mut self.pressed_buttons) {
 			self.button(
@@ -293,7 +300,12 @@ impl SessionLockHandler for Desktop {
 			self.key(code, KeyState::Released, self.clock.now().as_millis());
 			self.consumed.push(code);
 		}
-		let mut locker = self.guard.take().unwrap().locker.unwrap();
+		let guard = self.guard.take().unwrap();
+		keyboard.with_xkb_state(self, |mut state| {
+			state.set_layout(smithay::input::keyboard::Layout(guard.desktop_group))
+		});
+		self.publish_layout();
+		let mut locker = guard.locker.unwrap();
 		std::thread::spawn(move || {
 			let _ = locker.child.wait();
 		});

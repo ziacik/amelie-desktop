@@ -562,6 +562,8 @@ fn panel_and_focus() {
 	});
 	assert_eq!(desktop.screens[0].area.size, (900, 498).into());
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
+	chord(&mut desktop, &[133, 65]); // Switch to Slovak inside Focus.
+	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 1);
 	tap(&mut desktop, 53); // X belongs to Focus
 	tap(&mut desktop, 9); // Escape
 	wait(&mut desktop, &|d| d.exclusive.is_none());
@@ -572,6 +574,16 @@ fn panel_and_focus() {
 	wait(&mut desktop, &|_| std::fs::read(&typed).unwrap().len() >= 2);
 	assert_eq!(std::fs::read(&typed).unwrap(), b"ab");
 	desktop.focus_mode = Some("smithay-focus");
+	for code in [11, 12, 13, 14, 15, 29, 52] {
+		tap(&mut desktop, code);
+	}
+	chord(&mut desktop, &[133, 65]);
+	tap(&mut desktop, 11);
+	let expected = "abľščťžyz2".as_bytes();
+	wait(&mut desktop, &|_| {
+		std::fs::read(&typed).unwrap().len() >= expected.len()
+	});
+	assert_eq!(std::fs::read(&typed).unwrap(), expected);
 	tap(&mut desktop, 73); // F7 reaches foot.
 	wait(&mut desktop, &|_| {
 		std::fs::read(&typed).unwrap().ends_with(b"\x1b[18~")
@@ -1527,4 +1539,32 @@ fn native_fullscreen() {
 	assert!(d.paint_order(&d.screens[0]).next().is_none());
 	assert!(d.hit((100., 20.).into()).is_none());
 	assert!(d.seat.get_keyboard().unwrap().current_focus().is_none());
+}
+
+#[test]
+fn super_space_switches_once_and_reports_the_current_group() {
+	use std::{io::Read, os::unix::net::UnixStream};
+	let display = Display::<Desktop>::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	d.focus_mode = Some("smithay-focus");
+	let (output, mut panel) = UnixStream::pair().unwrap();
+	panel.set_nonblocking(true).unwrap();
+	d.panel_layout = Some(output);
+	d.publish_layout();
+	let (logo, space) = (Keycode::new(133), Keycode::new(65));
+	d.key(logo, Pressed, 1);
+	d.key(space, Pressed, 2);
+	d.key(space, Pressed, 3);
+	d.key(logo, Released, 4);
+	d.key(space, Released, 5);
+	assert!(!d.launch_focus && d.consumed.is_empty());
+	d.publish_layout(); // Panel reconnects.
+	chord(&mut d, &[134, 65]);
+	let mut groups = [0; 4];
+	panel.read_exact(&mut groups).unwrap();
+	assert_eq!(groups, [0, 1, 1, 0]);
+	assert!(!d.launch_focus);
+	chord(&mut d, &[133]);
+	assert!(d.launch_focus);
 }

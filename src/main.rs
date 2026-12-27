@@ -2,6 +2,7 @@ mod provider;
 use provider::{Intent, Plan, Planner};
 mod proposal;
 use proposal::{Proposal, Reply};
+mod battery;
 mod catalog;
 mod feedback;
 mod palette;
@@ -57,6 +58,8 @@ enum Msg {
 	CancelLogout,
 	Run,
 	Volume(Option<String>),
+	Battery(Option<battery::Battery>),
+	Layout(&'static str),
 	Feedback(Option<feedback::Notice>),
 	Mute,
 }
@@ -77,6 +80,8 @@ struct Desktop {
 	wheel: f32,
 	now: DateTime<Local>,
 	volume: Option<String>,
+	battery: Option<battery::Battery>,
+	layout: Option<&'static str>,
 	feedback: Option<feedback::Notice>,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
@@ -111,6 +116,36 @@ fn read_volume() -> Option<String> {
 	}
 	let volume = raw.split_whitespace().nth(1)?.parse::<f32>().ok()?;
 	Some(format!("{:.0} %", volume * 100.))
+}
+
+fn panel_sample() -> Task<Msg> {
+	Task::batch([
+		sound_task(false),
+		Task::perform(
+			async { battery::read(std::path::Path::new("/sys/class/power_supply")) },
+			Msg::Battery,
+		),
+	])
+}
+
+fn panel_layout() -> Task<Msg> {
+	use std::io::Read;
+	let (tx, rx) = futures::channel::mpsc::unbounded();
+	std::thread::spawn(move || {
+		let mut input = std::io::stdin().lock();
+		let mut byte = [0];
+		while input.read_exact(&mut byte).is_ok() {
+			let label = match byte[0] {
+				0 => "US",
+				1 => "SK",
+				_ => continue,
+			};
+			if tx.unbounded_send(label).is_err() {
+				break;
+			}
+		}
+	});
+	Task::stream(rx).map(Msg::Layout)
 }
 
 fn sound_task(toggle: bool) -> Task<Msg> {
@@ -162,6 +197,8 @@ impl Desktop {
 			wheel: 0.,
 			now: Local::now(),
 			volume: None,
+			battery: None,
+			layout: None,
 			feedback: None,
 			results: (0..apps.len()).collect(),
 			apps,
@@ -181,7 +218,7 @@ impl Desktop {
 					eprintln!("Panel feedback: {error}");
 				}
 			});
-			Task::batch([sound_task(false), Task::stream(rx).map(Msg::Feedback)])
+			Task::batch([panel_sample(), Task::stream(rx).map(Msg::Feedback)])
 		} else {
 			desktop.update(Msg::Focus)
 		};
@@ -295,9 +332,11 @@ impl Desktop {
 			Msg::Tick => {
 				self.now = Local::now();
 				if self.mode == Mode::Panel {
-					return sound_task(false);
+					return panel_sample();
 				}
 			}
+			Msg::Layout(label) => self.layout = Some(label),
+			Msg::Battery(value) => self.battery = value,
 			Msg::Volume(v) => self.volume = v,
 			Msg::Feedback(notice) => {
 				if let Some(value) = &notice {
@@ -551,6 +590,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 			let (mut d, t) = Desktop::boot(mode);
 			d.panel_channel = panel_channel;
 			d.planner = planner;
+			if panel_channel {
+				return (d, Task::batch([t, panel_layout()]));
+			}
 			if focus_channel {
 				return (d, Task::batch([t, focus_dismissal()]));
 			}

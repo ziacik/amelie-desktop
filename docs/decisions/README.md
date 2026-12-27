@@ -44,3 +44,5 @@
 - [ADR 0042 — Keep native popups with their parent window](0042-popups.md)
 - [ADR 0043 — Share move and resize between application controls and Super](0043-client-drags.md)
 - [ADR 0044 — Let the application decide whether to close](0044-close.md)
+- [ADR 0045 — Read battery state in the panel](0045-battery.md)
+- [ADR 0046 — Switch US and Slovak QWERTY on the seat](0046-layouts.md)

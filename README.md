@@ -56,6 +56,7 @@ Try these controls in a floating window. For a borderless terminal, add `-o csd.
 | Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
 | Super+D | [Show Desktop](#test-show-desktop) on every output. Press again to restore the windows. |
+| Super+Space | Switch between US and Slovak QWERTY. The installed panel shows US or SK. |
 | Alt+F4 | Ask the active application window to close. The application can prompt or decline. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
@@ -177,6 +178,21 @@ Run `cargo test --locked -p amelie-compositor tests::native::drag -- --include-i
 4. Repeat a Super + left move and Super + right resize. Toggle Firefox fullscreen with F11 and verify that Super drags leave the fullscreen window in place. Exit fullscreen and confirm that the title bar works again.
 
 Report the application, failing gesture and display arrangement on [#42](https://github.com/ziacik/amelie-desktop/issues/42).
+
+### Test battery status
+
+[Update Amélie and sign in again](#sign-in-to-amelie). Check [#24](https://github.com/ziacik/amelie-desktop/issues/24) against the first present system battery in `/sys/class/power_supply`. Compare the panel with `cat /sys/class/power_supply/BAT0/{capacity,status}` if your battery is BAT0.
+
+1. Unplug the charger. Within one three-second panel refresh after the system reports discharging, expect a down arrow and the current percentage. Reconnect and look for a bolt while charging, a check when full or a dash when idle. Repeat after resume when available.
+2. At 15% or below while discharging, expect one persistent “Slabá batéria” label. It clears when charging starts or the level rises above 15%. A missing level shows “—”. A computer without a battery shows no battery indicator.
+
+### Test Slovak input
+
+For [#47](https://github.com/ziacik/amelie-desktop/issues/47), start in the [updated session](#sign-in-to-amelie). The panel starts at US.
+
+1. Press Super+Space and hold Space briefly. Expect SK, no extra spaces and no launcher. Type the keys marked 23456YZ without Shift in a terminal. Expect `ľščťžyz`.
+2. Tap Super to open Focus. Check Slovak typing there. Switch back with Super+Space, close Focus and verify US digits in the terminal. The selected group follows you across windows.
+3. After verifying the [screen lock](#test-the-screen-lock), lock with SK selected. Enter the password using US. Expect SK again on unlock.
 
 ### Test Alt+F4
 

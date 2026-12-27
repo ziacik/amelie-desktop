@@ -174,6 +174,7 @@ impl<B: 'static> Server<B> {
 	#[cfg(any(feature = "standalone", test))]
 	pub fn launch_panel(&mut self) -> super::Result<()> {
 		let (channel, pid) = self.shell_child("smithay-panel")?;
+		let output = channel.try_clone()?;
 		self.events.handle().insert_source(
 			Generic::new(channel, Interest::READ, Mode::Level),
 			move |_, source, state| {
@@ -193,6 +194,7 @@ impl<B: 'static> Server<B> {
 					Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
 					_ => {
 						desktop.panel_pid = None;
+						desktop.panel_layout = None;
 						return Ok(PostAction::Remove);
 					}
 				}
@@ -200,6 +202,8 @@ impl<B: 'static> Server<B> {
 			},
 		)?;
 		self.state.desktop.panel_pid = Some(pid);
+		self.state.desktop.panel_layout = Some(output);
+		self.state.desktop.publish_layout();
 		Ok(())
 	}
 

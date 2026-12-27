@@ -62,8 +62,12 @@ fn lock_on_smithay() -> Result<()> {
 	let _terminal = map_terminal(&socket, &path, &mut display, &mut d);
 	let keyboard = d.seat.get_keyboard().unwrap();
 	let saved = keyboard.current_focus().unwrap();
+	chord(&mut d, &[133, 65]);
+	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 1);
 	d.pointer_motion((200., 220.).into(), 0);
 	chord(&mut d, &[133, 46]);
+	chord(&mut d, &[133, 65]);
+	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 0);
 	assert!(d.locked() && keyboard.current_focus().is_none());
 	assert!(d.screens.iter().all(|s| d.paint_order(s).next().is_none()));
 	assert!(d.seat.get_pointer().unwrap().current_focus().is_none());
@@ -206,6 +210,7 @@ fn lock_on_smithay() -> Result<()> {
 	}
 	d.key(Keycode::new(36), KeyState::Pressed, 3);
 	wait(&mut d, &mut dispatch, &|d| !d.locked())?;
+	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 1);
 	assert_eq!(keyboard.current_focus(), Some(saved));
 	assert!(keyboard.pressed_keys().is_empty());
 	d.key(Keycode::new(36), KeyState::Released, 4);

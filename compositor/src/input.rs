@@ -93,6 +93,7 @@ impl Drag {
 enum Shortcut {
 	Lock,
 	ShowDesktop,
+	SwitchLayout,
 	Cycle(bool),
 	Move(bool),
 	Close,
@@ -462,6 +463,20 @@ impl Desktop {
 		}
 	}
 
+	pub(super) fn publish_layout(&self) {
+		use std::io::Write;
+		if let Some(mut channel) = self.panel_layout.as_ref() {
+			let group = self
+				.seat
+				.get_keyboard()
+				.unwrap()
+				.modifier_state()
+				.serialized
+				.layout_effective;
+			let _ = channel.write_all(&[group as u8]);
+		}
+	}
+
 	pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
 		let keyboard = self.seat.get_keyboard().unwrap();
 		// Observe the state before Smithay adds this key. Forward both halves
@@ -531,16 +546,15 @@ impl Desktop {
 					}
 					return FilterResult::Intercept(None);
 				}
-				if desktop.exclusive.is_none()
-					&& state == KeyState::Pressed
-					&& mods.logo
-					&& !mods.alt
-					&& !mods.ctrl
-					&& !mods.shift
-					&& key.raw_latin_sym_or_raw_current_sym() == Some(Keysym::d)
+				if state == KeyState::Pressed && mods.logo && !mods.alt && !mods.ctrl && !mods.shift
 				{
+					let action = match key.raw_latin_sym_or_raw_current_sym() {
+						Some(Keysym::space) => Shortcut::SwitchLayout,
+						Some(Keysym::d) if desktop.exclusive.is_none() => Shortcut::ShowDesktop,
+						_ => return FilterResult::Forward,
+					};
 					desktop.consumed.push(code);
-					return FilterResult::Intercept(Some(Shortcut::ShowDesktop));
+					return FilterResult::Intercept(Some(action));
 				}
 				if state == KeyState::Pressed && mods.alt && !mods.ctrl && !mods.logo {
 					let action = match key.modified_sym() {
@@ -577,6 +591,10 @@ impl Desktop {
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
 			Shortcut::Lock => self.request_lock(),
+			Shortcut::SwitchLayout => {
+				keyboard.with_xkb_state(self, |mut state| state.cycle_next_layout());
+				self.publish_layout();
+			}
 			Shortcut::ShowDesktop => {
 				// An implicit grab keeps sending motion to the pressed surface.
 				if !self.seat.get_pointer().unwrap().is_grabbed() && !keyboard.is_grabbed() {

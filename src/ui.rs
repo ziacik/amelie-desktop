@@ -145,6 +145,32 @@ fn indicator(d: &Desktop) -> Ui<'_> {
 	.into()
 }
 
+fn battery_status(battery: crate::battery::Battery) -> Ui<'static> {
+	use crate::battery::State;
+	let mark = match battery.state {
+		State::Charging => "M11 8l-3 5h4l-2 4 5-6h-4l2-3",
+		State::Discharging => "M10 8v8m-3-3 3 3 3-3",
+		State::Full => "M6 12l3 3 5-6",
+		State::Idle => "M7 12h6",
+		State::Unknown => "",
+	};
+	let icon = glyph(
+		&format!("M4 5h12q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M21 10v4 {mark}"),
+		22,
+	);
+	let level = battery
+		.percent
+		.map_or_else(|| "—".into(), |p| format!("{p} %"));
+	let label = if battery.low() {
+		text(format!("Slabá batéria · {level}"))
+			.color(color!(0xffaba3))
+			.font(SEMI)
+	} else {
+		text(level).color(WHITE)
+	};
+	row![icon, label.size(14)].spacing(6).align_y(Center).into()
+}
+
 fn panel(d: &Desktop) -> Ui<'_> {
 	let logo = svg(svg::Handle::from_memory(
 		&include_bytes!("../assets/mark.svg")[..],
@@ -168,6 +194,12 @@ fn panel(d: &Desktop) -> Ui<'_> {
 		"jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec",
 	][d.now.month0() as usize];
 	let mut status = row![].align_y(Center).spacing(14);
+	if let Some(layout) = d.layout {
+		status = status.push(text(layout).size(14).font(SEMI).color(d.palette.accent));
+	}
+	if let Some(battery) = d.battery {
+		status = status.push(battery_status(battery));
+	}
 	if let Some(volume) = &d.volume {
 		let sound = if volume == "Stíšené" {
 			"M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6"

@@ -55,6 +55,8 @@ mod tests {
 	fn render_smithay_panel() {
 		let mut state = Desktop::new(Mode::Panel);
 		state.panel_channel = true;
+		state.layout = Some("SK");
+		state.battery = crate::battery::read(std::path::Path::new("/sys/class/power_supply"));
 		render("target/smithay-panel.png".into(), &state).unwrap();
 		state.feedback = Some(crate::feedback::Notice {
 			label: "Klávesnica".into(),

@@ -122,6 +122,7 @@ struct Desktop {
 	restart_panel: bool,
 	wallpaper_namespace: Option<String>,
 	panel_pid: Option<u32>,
+	panel_layout: Option<std::os::unix::net::UnixStream>,
 	launcher: Option<focus::Launcher>,
 	launch_focus: bool,
 }
@@ -493,7 +494,13 @@ fn draw_nested(
 fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 	let mut seats = SeatState::new();
 	let mut seat = seats.new_wl_seat(&clients, "Amélie");
-	seat.add_keyboard(Default::default(), 400, 25)?;
+	let keymap = smithay::input::keyboard::XkbConfig {
+		layout: "us,sk",
+		variant: ",qwerty",
+		options: Some(String::new()),
+		..Default::default()
+	};
+	seat.add_keyboard(keymap, 400, 25)?;
 	seat.add_pointer();
 	smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Desktop>(&clients);
 	let mut session = [0; 16];
@@ -542,6 +549,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		restart_panel: false,
 		wallpaper_namespace: None,
 		panel_pid: None,
+		panel_layout: None,
 		launcher: None,
 		launch_focus: false,
 	})
