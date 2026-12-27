@@ -56,6 +56,7 @@ Try these controls in a floating window. For a borderless terminal, add `-o csd.
 | Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
 | Super+D | [Show Desktop](#test-show-desktop) on every output. Press again to restore the windows. |
+| Alt+F4 | Ask the active application window to close. The application can prompt or decline. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
 | Alt+F8 | Restore the topmost minimized window with its previous placement. |
@@ -176,6 +177,15 @@ Run `cargo test --locked -p amelie-compositor tests::native::drag -- --include-i
 4. Repeat a Super + left move and Super + right resize. Toggle Firefox fullscreen with F11 and verify that Super drags leave the fullscreen window in place. Exit fullscreen and confirm that the title bar works again.
 
 Report the application, failing gesture and display arrangement on [#42](https://github.com/ziacik/amelie-desktop/issues/42).
+
+### Test Alt+F4
+
+1. [Update Amélie and sign in again](#sign-in-to-amelie). Open a terminal, then a native Wayland editor that prompts before discarding changes. Type disposable text in a new document.
+2. Press Alt+F4. Cancel the prompt and continue typing. Check that the original text remains and the terminal stays open.
+3. Press Alt+F4 again and confirm discarding the test document. Type in the terminal without clicking. It should receive input immediately.
+4. Open Focus with Super and press Alt+F4. Check that Focus stays open. Press Escape and verify the terminal still accepts input. Repeat with the desktop hidden by Super+D, then restore it with Super+D.
+
+Report the editor and results on [#43](https://github.com/ziacik/amelie-desktop/issues/43). A host desktop may intercept Alt+F4 when running nested.
 
 ### Test the screen lock
 

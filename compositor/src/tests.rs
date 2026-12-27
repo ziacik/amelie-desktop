@@ -131,9 +131,17 @@ fn overlapping_clients() {
 	desktop.key(shift, Released, 11);
 	assert_active(&desktop, front);
 	assert!(desktop.consumed.is_empty());
-	drop(editor);
+	let f4 = Keycode::new(70);
+	desktop.key(alt, Pressed, 12);
+	desktop.key(f4, Pressed, 13);
 	wait(&mut desktop, 2);
 	assert_active(&desktop, back);
+	// A held F4 must not close the newly focused terminal.
+	desktop.key(f4, Pressed, 14);
+	desktop.key(alt, Released, 15);
+	desktop.key(f4, Released, 16);
+	assert!(desktop.consumed.is_empty());
+	drop(editor);
 	assert!(matches!(
 		desktop.manual(select_editor),
 		Err(ActionError::StaleWindow)
@@ -528,6 +536,7 @@ fn panel_and_focus() {
 	let mut focus = launch(shell, &["launcher"]);
 	wait(&mut desktop, &|d| d.exclusive.is_some());
 	let keyboard = desktop.seat.get_keyboard().unwrap();
+	chord(&mut desktop, &[64, 70]);
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
 	assert_eq!(
 		desktop.scene(&desktop.screens[0]).next().unwrap().0,

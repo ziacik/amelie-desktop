@@ -95,6 +95,7 @@ enum Shortcut {
 	ShowDesktop,
 	Cycle(bool),
 	Move(bool),
+	Close,
 	Minimize,
 	Restore,
 	Maximize,
@@ -541,13 +542,10 @@ impl Desktop {
 					desktop.consumed.push(code);
 					return FilterResult::Intercept(Some(Shortcut::ShowDesktop));
 				}
-				if desktop.exclusive.is_none()
-					&& state == KeyState::Pressed
-					&& mods.alt
-					&& !mods.ctrl
-					&& !mods.logo
-				{
+				if state == KeyState::Pressed && mods.alt && !mods.ctrl && !mods.logo {
 					let action = match key.modified_sym() {
+						Keysym::F4 if !mods.shift => Shortcut::Close,
+						_ if desktop.exclusive.is_some() => return FilterResult::Forward,
 						Keysym::Tab | Keysym::ISO_Left_Tab => Shortcut::Cycle(mods.shift),
 						Keysym::Left if mods.shift => Shortcut::Move(false),
 						Keysym::Right if mods.shift => Shortcut::Move(true),
@@ -618,6 +616,15 @@ impl Desktop {
 				{
 					self.cycle.clear();
 					let _ = self.manual(Action::ActivateWindow { window });
+				}
+			}
+			Shortcut::Close => {
+				if let Some((surface, _)) = active
+					&& self.exclusive.is_none()
+					&& !keyboard.is_grabbed()
+					&& keyboard.current_focus().as_ref() == Some(surface.wl_surface())
+				{
+					surface.send_close();
 				}
 			}
 			Shortcut::Minimize => {

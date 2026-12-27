@@ -25,6 +25,8 @@ struct Client {
 	pointer: Option<wl_surface::WlSurface>,
 	keyboard: Option<wl_surface::WlSurface>,
 	keys: Vec<u32>,
+	releases: Vec<u32>,
+	closes: usize,
 	key_serial: u32,
 	configured: Vec<(i32, i32)>,
 	token: Option<u32>,
@@ -77,6 +79,9 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
 		_: &Connection,
 		_: &QueueHandle<Self>,
 	) {
+		if matches!(e, xdg_toplevel::Event::Close) {
+			c.closes += 1;
+		}
 		if let xdg_toplevel::Event::Configure {
 			width,
 			height,
@@ -144,6 +149,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
 				c.key_serial = serial;
 				c.keys.push(key);
 			}
+			wl_keyboard::Event::Key {
+				key,
+				state: WEnum::Value(wl_keyboard::KeyState::Released),
+				..
+			} => c.releases.push(key),
 			_ => {}
 		}
 	}
@@ -312,11 +322,13 @@ fn native_popups() {
 	sync(&mut d, &mut c);
 	assert_eq!(origin(&d), (192, 132).into());
 	click(&mut d, 210., 150.);
+	chord(&mut d, &[64, 70]);
 	chord(&mut d, &[9]);
 	sync(&mut d, &mut c);
 	assert_eq!(c.keyboard, Some(child));
 	assert_eq!(c.pointer, c.keyboard);
-	assert_eq!(c.keys, [1]); // A client handles Escape by destroying the top menu.
+	assert_eq!(c.closes, 0);
+	assert_eq!(c.keys, [56, 1]); // A client handles Escape by destroying the top menu.
 	submenu.destroy();
 	sync(&mut d, &mut c);
 	assert_eq!(c.keyboard, Some(root));
@@ -390,4 +402,53 @@ fn native_popups() {
 	assert!(c.keyboard.is_none());
 	assert!(!d.seat.get_keyboard().unwrap().is_grabbed());
 	assert!(!d.seat.get_pointer().unwrap().is_grabbed());
+}
+
+#[test]
+fn alt_f4_allows_declining_and_retrying_close() {
+	let mut display = Display::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	chord(&mut d, &[64, 70]);
+	let (q, mut sync) = connect(&mut display);
+	let mut c = Client::default();
+	sync(&mut d, &mut c);
+	let root = c.compositor.as_ref().unwrap().create_surface(&q, ());
+	let xdg = c.wm.as_ref().unwrap().get_xdg_surface(&root, &q, ());
+	let _role = xdg.get_toplevel(&q, ());
+	root.commit();
+	sync(&mut d, &mut c);
+	buffer_mapper(&c, &q)(&root, &xdg, 400, 300);
+	sync(&mut d, &mut c);
+
+	chord(&mut d, &[133, 40]); // Show Desktop
+	chord(&mut d, &[64, 70]);
+	chord(&mut d, &[133, 40]);
+	sync(&mut d, &mut c);
+	assert_eq!(c.closes, 0);
+	c.keys.clear();
+	c.releases.clear();
+
+	let (alt, f4) = (Keycode::new(64), Keycode::new(70));
+	d.key(alt, Pressed, 1);
+	d.key(f4, Pressed, 2);
+	d.key(f4, Pressed, 3);
+	d.key(alt, Released, 4);
+	d.key(f4, Released, 5);
+	// Ignore close and keep typing in the same window.
+	chord(&mut d, &[38]);
+	sync(&mut d, &mut c);
+	assert_eq!(c.closes, 1);
+	assert_eq!(c.keyboard.as_ref(), Some(&root));
+	assert_eq!(c.keys, [56, 30]);
+	assert_eq!(c.releases, [56, 30]);
+	chord(&mut d, &[64, 70]);
+	sync(&mut d, &mut c);
+	assert_eq!(c.closes, 2);
+
+	d.focus_mode = Some("smithay-focus");
+	d.request_lock();
+	chord(&mut d, &[64, 70]);
+	sync(&mut d, &mut c);
+	assert_eq!(c.closes, 2);
 }
