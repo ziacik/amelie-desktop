@@ -1124,6 +1124,16 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 			.unwrap(),
 	);
 	wait(&mut server, &|d| d.windows.len() == 1);
+	let keyboard = server.state.desktop.seat.get_keyboard().unwrap();
+	let terminal = keyboard.current_focus().unwrap();
+	// The layout button stays at the right edge regardless of battery and audio status.
+	for group in [1, 0] {
+		click(&mut server, 916.);
+		wait(&mut server, &|_| {
+			keyboard.modifier_state().serialized.layout_effective == group
+		});
+		assert_eq!(keyboard.current_focus().as_ref(), Some(&terminal));
+	}
 	let d = &server.state.desktop;
 	let id = d.windows[0].id;
 	let screen = &d.screens[0];

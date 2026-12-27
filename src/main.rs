@@ -60,6 +60,7 @@ enum Msg {
 	Volume(Option<String>),
 	Battery(Option<battery::Battery>),
 	Layout(&'static str),
+	SwitchLayout,
 	Feedback(Option<feedback::Notice>),
 	Mute,
 }
@@ -334,6 +335,9 @@ impl Desktop {
 				if self.mode == Mode::Panel {
 					return panel_sample();
 				}
+			}
+			Msg::SwitchLayout if self.panel_channel && self.mode == Mode::Panel => {
+				panel_request(b'K')
 			}
 			Msg::Layout(label) => self.layout = Some(label),
 			Msg::Battery(value) => self.battery = value,

@@ -5,7 +5,7 @@ use iced::{
 	Background, Border, Color, ContentFit, Element, Fill, Font, Shadow, Vector, color, font, mouse,
 	widget::{
 		button, column, container, image, mouse_area, opaque, row, space, stack, svg, text,
-		text_input,
+		text_input, tooltip,
 	},
 };
 use std::path::PathBuf;
@@ -194,9 +194,6 @@ fn panel(d: &Desktop) -> Ui<'_> {
 		"jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec",
 	][d.now.month0() as usize];
 	let mut status = row![].align_y(Center).spacing(14);
-	if let Some(layout) = d.layout {
-		status = status.push(text(layout).size(14).font(SEMI).color(d.palette.accent));
-	}
 	if let Some(battery) = d.battery {
 		status = status.push(battery_status(battery));
 	}
@@ -224,6 +221,31 @@ fn panel(d: &Desktop) -> Ui<'_> {
 			.font(SEMI)
 			.color(WHITE),
 	);
+	if let Some(layout) = d.layout {
+		let switch = button(
+			text(layout)
+				.size(14)
+				.font(SEMI)
+				.color(d.palette.accent)
+				.center(),
+		)
+		.width(44)
+		.padding([6, 0])
+		.style(action)
+		.on_press(Msg::SwitchLayout);
+		status = status.push(
+			tooltip(
+				switch,
+				text("Prepnúť klávesnicu · Super + medzerník")
+					.size(14)
+					.color(WHITE),
+				tooltip::Position::Left,
+			)
+			.gap(6)
+			.padding(8)
+			.style(|_| fill(color!(0x25414a)).border(Border::default().rounded(8))),
+		);
+	}
 	let session: Ui = if d.panel_channel {
 		let control = |label: &'static str, msg| {
 			button(text(label).size(14))

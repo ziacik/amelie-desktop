@@ -184,6 +184,9 @@ impl<B: 'static> Server<B> {
 				match stream.read(&mut byte) {
 					Ok(1) if desktop.locked() => {}
 					Ok(1) => match byte[0] {
+						b'K' if desktop.focused && desktop.drag.is_none() => {
+							desktop.switch_layout()
+						}
 						b'L' => desktop.request_lock(),
 						b'F' => desktop.launch_focus = true,
 						b'Q' if desktop.focused && desktop.exclusive.is_none() => {

@@ -56,7 +56,7 @@ Try these controls in a floating window. For a borderless terminal, add `-o csd.
 | Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
 | Super+D | [Show Desktop](#test-show-desktop) on every output. Press again to restore the windows. |
-| Super+Space | Switch between US and Slovak QWERTY. The installed panel shows US or SK. |
+| Super+Space | Switch between US and Slovak QWERTY. Click US or SK on the installed panel to do the same. |
 | Alt+F4 | Ask the active application window to close. The application can prompt or decline. |
 | Alt+F10 | Maximize a floating window or return a maximized or snapped window to its saved rectangle. |
 | Alt+F9 | Minimize and focus the next visible window. |
@@ -188,7 +188,7 @@ Report the application, failing gesture and display arrangement on [#42](https:/
 
 ### Test Slovak input
 
-For [#47](https://github.com/ziacik/amelie-desktop/issues/47), start in the [updated session](#sign-in-to-amelie). The panel starts at US.
+For [#47](https://github.com/ziacik/amelie-desktop/issues/47), start in the [updated session](#sign-in-to-amelie). The panel starts at US. Hover over US to the right of the clock. Expect a highlight and the Super+Space hint. With a terminal focused, click US and type 23456 without Shift. Expect SK and `ľščťž` without refocusing the terminal. Click SK to return to US.
 
 1. Press Super+Space and hold Space briefly. Expect SK, no extra spaces and no launcher. Type the keys marked 23456YZ without Shift in a terminal. Expect `ľščťžyz`.
 2. Tap Super to open Focus. Check Slovak typing there. Switch back with Super+Space, close Focus and verify US digits in the terminal. The selected group follows you across windows.

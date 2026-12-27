@@ -463,6 +463,12 @@ impl Desktop {
 		}
 	}
 
+	pub(super) fn switch_layout(&mut self) {
+		let keyboard = self.seat.get_keyboard().unwrap();
+		keyboard.with_xkb_state(self, |mut state| state.cycle_next_layout());
+		self.publish_layout();
+	}
+
 	pub(super) fn publish_layout(&self) {
 		use std::io::Write;
 		if let Some(mut channel) = self.panel_layout.as_ref() {
@@ -591,10 +597,7 @@ impl Desktop {
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
 			Shortcut::Lock => self.request_lock(),
-			Shortcut::SwitchLayout => {
-				keyboard.with_xkb_state(self, |mut state| state.cycle_next_layout());
-				self.publish_layout();
-			}
+			Shortcut::SwitchLayout => self.switch_layout(),
 			Shortcut::ShowDesktop => {
 				// An implicit grab keeps sending motion to the pressed surface.
 				if !self.seat.get_pointer().unwrap().is_grabbed() && !keyboard.is_grabbed() {
