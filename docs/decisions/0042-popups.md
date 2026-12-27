@@ -12,4 +12,4 @@ Firefox extension panels and context menus use temporary Wayland surfaces. They 
 - Apply the client's allowed adjustments within the owning work area, or the whole output in fullscreen. Answer reposition requests with their token. Use the new location after the client acknowledges and commits the configure.
 - Check grab requests against the seat, recent input and the focused parent. The top grabbing menu gets the keyboard while its toplevel remains activated. Escape goes to the client. An outside press dismisses the grab. Losing the parent removes its tree, and Focus and session lock retain priority.
 
-See the [protocol regression](../../compositor/src/tests/popups.rs) and [installed Firefox checks](../../README.md#test-native-popups).
+See the [protocol regression](../../compositor/src/tests/native.rs) and [installed Firefox checks](../../README.md#test-native-popups).

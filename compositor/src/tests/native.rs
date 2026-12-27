@@ -1,4 +1,5 @@
 use super::*;
+mod drag;
 use smithay::backend::input::ButtonState;
 use std::os::unix::net::UnixStream;
 use wayland_client::{
@@ -19,6 +20,8 @@ struct Client {
 	shm: Option<wl_shm::WlShm>,
 	seat: Option<wl_seat::WlSeat>,
 	serial: u32,
+	size: (i32, i32),
+	resizing: bool,
 	pointer: Option<wl_surface::WlSurface>,
 	keyboard: Option<wl_surface::WlSurface>,
 	keys: Vec<u32>,
@@ -65,7 +68,29 @@ delegate_noop!(Client: ignore wl_seat::WlSeat);
 delegate_noop!(Client: ignore wl_surface::WlSurface);
 delegate_noop!(Client: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
-delegate_noop!(Client: ignore xdg_toplevel::XdgToplevel);
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
+	fn event(
+		c: &mut Self,
+		_: &xdg_toplevel::XdgToplevel,
+		e: xdg_toplevel::Event,
+		_: &(),
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		if let xdg_toplevel::Event::Configure {
+			width,
+			height,
+			states,
+		} = e
+		{
+			c.size = (width, height);
+			c.resizing = states
+				.as_chunks::<4>()
+				.0
+				.contains(&(xdg_toplevel::State::Resizing as u32).to_ne_bytes());
+		}
+	}
+}
 
 impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
 	fn event(
@@ -145,12 +170,13 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
 	}
 }
 
-#[test]
-fn native_popups() {
+fn connect(
+	display: &mut Display<Desktop>,
+) -> (
+	QueueHandle<Client>,
+	impl FnMut(&mut Desktop, &mut Client) + '_,
+) {
 	let (server, socket) = UnixStream::pair().unwrap();
-	let mut display = Display::new().unwrap();
-	let mut d = new_desktop(display.handle()).unwrap();
-	d.configure_nested((960, 600).into(), 1);
 	display
 		.handle()
 		.insert_client(server, Arc::new(ClientState::default()))
@@ -158,11 +184,11 @@ fn native_popups() {
 	let conn = Connection::from_socket(socket).unwrap();
 	let mut queue = conn.new_event_queue();
 	let q = queue.handle();
-	let mut c = Client::default();
+
 	conn.display().get_registry(&q, ());
-	let mut sync = |d: &mut Desktop, c: &mut Client| {
+	let sync = move |d: &mut Desktop, c: &mut Client| {
 		conn.flush().unwrap();
-		d.dispatch_clients(&mut display).unwrap();
+		d.dispatch_clients(display).unwrap();
 		display.flush_clients().unwrap();
 		if let Err(err) = queue.prepare_read().unwrap().read() {
 			assert!(
@@ -172,10 +198,15 @@ fn native_popups() {
 		}
 		queue.dispatch_pending(c).unwrap();
 	};
-	sync(&mut d, &mut c);
-	let compositor = c.compositor.clone().unwrap();
-	let wm = c.wm.clone().unwrap();
-	let seat = c.seat.clone().unwrap();
+
+	(q, sync)
+}
+
+fn buffer_mapper(
+	c: &Client,
+	q: &QueueHandle<Client>,
+) -> impl Fn(&wl_surface::WlSurface, &xdg_surface::XdgSurface, i32, i32) + use<> {
+	let q = q.clone();
 	let file = tempfile::tempfile().unwrap();
 	file.set_len(1024 * 640 * 4).unwrap();
 	let pool = c
@@ -183,12 +214,7 @@ fn native_popups() {
 		.as_ref()
 		.unwrap()
 		.create_pool(file.as_fd(), 1024 * 640 * 4, &q, ());
-	let surface = || {
-		let root = compositor.create_surface(&q, ());
-		let xdg = wm.get_xdg_surface(&root, &q, ());
-		(root, xdg)
-	};
-	let map = |root: &wl_surface::WlSurface, xdg: &xdg_surface::XdgSurface, w, h| {
+	move |root: &wl_surface::WlSurface, xdg: &xdg_surface::XdgSurface, w, h| {
 		let buffer = pool.create_buffer(
 			0,
 			w + 16,
@@ -201,9 +227,28 @@ fn native_popups() {
 		xdg.set_window_geometry(8, 8, w, h);
 		root.attach(Some(&buffer), 0, 0);
 		root.commit();
+	}
+}
+
+#[test]
+fn native_popups() {
+	let mut display = Display::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	let (q, mut sync) = connect(&mut display);
+	let mut c = Client::default();
+	sync(&mut d, &mut c);
+	let compositor = c.compositor.clone().unwrap();
+	let wm = c.wm.clone().unwrap();
+	let seat = c.seat.clone().unwrap();
+	let surface = || {
+		let root = compositor.create_surface(&q, ());
+		let xdg = wm.get_xdg_surface(&root, &q, ());
+		(root, xdg)
 	};
+	let map = buffer_mapper(&c, &q);
 	let (main, top) = surface();
-	let _role = top.get_toplevel(&q, ());
+	let role = top.get_toplevel(&q, ());
 	main.commit();
 	sync(&mut d, &mut c);
 	map(&main, &top, 960, 600);
@@ -250,7 +295,14 @@ fn native_popups() {
 	root.commit();
 	sync(&mut d, &mut c);
 	assert_eq!(origin(&d), (112, 92).into());
-	click(&mut d, 150., 140.);
+	d.motion((150., 140.).into(), 1);
+	d.button(0x110, ButtonState::Pressed, 2);
+	sync(&mut d, &mut c);
+	role._move(&seat, c.serial);
+	sync(&mut d, &mut c);
+	assert!(d.drag.is_none());
+	assert!(d.seat.get_keyboard().unwrap().is_grabbed());
+	d.button(0x110, ButtonState::Released, 3);
 	sync(&mut d, &mut c);
 	assert_eq!(c.pointer.as_ref(), Some(&root));
 	assert_eq!(c.keyboard.as_ref(), Some(&root));
@@ -300,7 +352,14 @@ fn native_popups() {
 	panel.commit();
 	sync(&mut d, &mut c);
 	assert_eq!(origin(&d), (472, 22).into());
-	click(&mut d, 510., 55.);
+	// Even a passive popup from the same client is a separate surface tree.
+	d.motion((510., 55.).into(), 1);
+	d.button(0x110, ButtonState::Pressed, 2);
+	sync(&mut d, &mut c);
+	role._move(&seat, c.serial);
+	sync(&mut d, &mut c);
+	assert!(d.drag.is_none());
+	d.button(0x110, ButtonState::Released, 3);
 	sync(&mut d, &mut c);
 	assert_eq!(c.pointer, Some(panel));
 	assert_eq!(c.keyboard, Some(main.clone()));

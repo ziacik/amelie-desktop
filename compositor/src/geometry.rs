@@ -1,3 +1,4 @@
+pub use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::{
 	utils::{Logical, Point, Rectangle, Size},
 	wayland::shell::xdg::SurfaceCachedState,
@@ -45,14 +46,6 @@ impl Placement {
 			Self::Bottom => rect.size.h -= area.h / 2,
 		}
 		// Prefer a reachable top left corner even if the client cannot fit.
-		let limit = |value: i32, available: i32, min: i32, max: i32| {
-			let upper = if max > 0 {
-				max.min(available)
-			} else {
-				available
-			};
-			value.min(upper).max(min).max(1)
-		};
 		rect.size.w = limit(rect.size.w, area.w, hints.min_size.w, hints.max_size.w);
 		rect.size.h = limit(rect.size.h, area.h, hints.min_size.h, hints.max_size.h);
 		let x = (area.w - rect.size.w).max(0);
@@ -69,6 +62,78 @@ impl Placement {
 		};
 		rect
 	}
+}
+
+fn limit(value: i32, available: i32, min: i32, max: i32) -> i32 {
+	let upper = if max > 0 {
+		max.min(available)
+	} else {
+		available
+	};
+	value.min(upper).max(min).max(1)
+}
+
+// Preserve the opposite edge even when a client rounds the requested size.
+pub fn anchored(mut rect: Rect, edge: ResizeEdge, size: Extent) -> Rect {
+	use ResizeEdge::*;
+	if matches!(edge, Left | TopLeft | BottomLeft) {
+		rect.loc.x = (rect.loc.x + rect.size.w - size.w).max(0);
+	}
+	if matches!(edge, Top | TopLeft | TopRight) {
+		rect.loc.y = (rect.loc.y + rect.size.h - size.h).max(0);
+	}
+	rect.size = size;
+	rect
+}
+
+pub fn resize(
+	rect: Rect,
+	edge: ResizeEdge,
+	delta: Position,
+	area: Extent,
+	hints: SurfaceCachedState,
+) -> Rect {
+	use ResizeEdge::*;
+	let mut size = rect.size;
+	match edge {
+		Left | TopLeft | BottomLeft => {
+			size.w = limit(
+				size.w - delta.x,
+				rect.loc.x + size.w,
+				hints.min_size.w,
+				hints.max_size.w,
+			)
+		}
+		Right | TopRight | BottomRight => {
+			size.w = limit(
+				size.w + delta.x,
+				area.w - rect.loc.x,
+				hints.min_size.w,
+				hints.max_size.w,
+			)
+		}
+		_ => {}
+	}
+	match edge {
+		Top | TopLeft | TopRight => {
+			size.h = limit(
+				size.h - delta.y,
+				rect.loc.y + size.h,
+				hints.min_size.h,
+				hints.max_size.h,
+			)
+		}
+		Bottom | BottomLeft | BottomRight => {
+			size.h = limit(
+				size.h + delta.y,
+				area.h - rect.loc.y,
+				hints.min_size.h,
+				hints.max_size.h,
+			)
+		}
+		_ => {}
+	}
+	anchored(rect, edge, size)
 }
 
 pub fn initial(area: Extent, slot: usize) -> Rect {

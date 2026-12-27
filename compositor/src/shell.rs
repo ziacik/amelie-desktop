@@ -1,6 +1,7 @@
 use super::{
 	Desktop, Mapped, Screen,
-	geometry::{self, Extent, Placement, Rect},
+	geometry::{self, Extent, Placement, Rect, ResizeEdge},
+	input::Operation,
 };
 use amelie_actions::{Action, ActionError, Outcome, OutputId};
 use smithay::{
@@ -19,19 +20,42 @@ use smithay::{
 		output::OutputHandler,
 		shell::xdg::{
 			PopupSurface, PositionerState, SurfaceCachedState, ToplevelState, ToplevelSurface,
-			XdgShellHandler, XdgShellState,
+			XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 		},
 		shm::{ShmHandler, ShmState},
 	},
 };
 
-fn hints(surface: &ToplevelSurface) -> SurfaceCachedState {
+pub struct Resize {
+	pub edge: ResizeEdge,
+	pub finished: Option<Serial>,
+}
+
+pub(super) fn hints(surface: &ToplevelSurface) -> SurfaceCachedState {
 	with_states(surface.wl_surface(), |states| {
 		*states.cached_state.get::<SurfaceCachedState>().current()
 	})
 }
 
 impl Mapped {
+	pub fn committed_bounds(&self, area: Extent) -> Rect {
+		let bounds = self.bounds(area);
+		let size = hints(&self.surface)
+			.geometry
+			.unwrap_or_else(|| {
+				smithay::desktop::utils::bbox_from_surface_tree(self.surface.wl_surface(), (0, 0))
+			})
+			.size;
+		if size.is_empty() {
+			return bounds;
+		}
+		if let Some(resize) = &self.resize {
+			geometry::anchored(bounds, resize.edge, size)
+		} else {
+			Rect::new(bounds.loc, size)
+		}
+	}
+
 	pub fn bounds(&self, area: Extent) -> Rect {
 		self.bounds_for(self.placement, area)
 	}
@@ -78,7 +102,7 @@ impl Desktop {
 						with_states(w.surface.wl_surface(), |states| {
 							let attributes = states
 								.data_map
-								.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?
+								.get::<XdgToplevelSurfaceData>()?
 								.lock()
 								.ok()?;
 							Some(amelie_actions::Window {
@@ -210,11 +234,17 @@ impl Desktop {
 		}
 		let offset = geometry.map(|g| g.loc).unwrap_or_default();
 		let area = self.area(window);
-		window.bounds(area.size).loc + area.loc - offset
+		let bounds = if window.resize.is_some() {
+			window.committed_bounds(area.size)
+		} else {
+			window.bounds(area.size)
+		};
+		bounds.loc + area.loc - offset
 	}
 
 	pub fn maximize(&mut self, surface: ToplevelSurface, enabled: bool) {
 		if let Some(w) = self.windows.iter_mut().find(|w| w.surface == surface) {
+			w.resize = None;
 			w.placement = if enabled {
 				Placement::Maximized
 			} else {
@@ -258,15 +288,46 @@ impl Desktop {
 			self.move_to_output(index, output);
 		}
 		if changed || moved {
+			self.windows[index].resize = None;
 			if self
 				.drag
 				.as_ref()
 				.is_some_and(|drag| drag.id == self.windows[index].id)
 			{
 				self.drag = None;
+				self.layout();
+				return;
 			}
 			self.refresh_pointer();
 		}
+	}
+
+	// The release can precede both the last interactive buffer and the
+	// final non-resizing configure. Keep the anchor through both commits.
+	fn commit_resize(&mut self, index: usize) {
+		let w = &self.windows[index];
+		let Some(end) = w.resize.as_ref().and_then(|r| r.finished) else {
+			return;
+		};
+		let serial = with_states(w.surface.wl_surface(), |states| {
+			states
+				.data_map
+				.get::<XdgToplevelSurfaceData>()
+				.unwrap()
+				.lock()
+				.unwrap()
+				.current_serial
+		});
+		if serial.is_some_and(|s| s >= end) {
+			let actual = w.committed_bounds(self.area(w).size);
+			// Keep the requested floating size for cell-based clients unless
+			// rounding also moved the origin and we must preserve the far edge.
+			if actual.loc != w.floating.loc {
+				self.windows[index].floating = actual;
+			}
+			self.windows[index].resize = None;
+		}
+		self.refresh_pointer();
 	}
 
 	pub fn committed(&mut self, surface: &WlSurface) {
@@ -288,6 +349,7 @@ impl Desktop {
 				return;
 			}
 			self.commit_fullscreen(index, &state);
+			self.commit_resize(index);
 			// Size limits can change while a newer configure is still in flight.
 			self.configure_size(&window, Some(&self.windows[index]));
 			window.send_pending_configure();
@@ -328,6 +390,7 @@ impl Desktop {
 					fullscreen: state.states.contains(State::Fullscreen),
 					restore_output: None,
 					floating: geometry::initial(size, slot),
+					resize: None,
 					minimized: false,
 					id: self.ids.window(),
 					surface: window,
@@ -380,10 +443,20 @@ impl Desktop {
 		if keyboard.current_focus() != target {
 			keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
 		}
-		for mapped in &self.windows {
+		for index in 0..self.windows.len() {
+			let mapped = &self.windows[index];
+			let resizing = self
+				.drag
+				.as_ref()
+				.is_some_and(|drag| drag.resizing(mapped.id));
 			let window = &mapped.surface;
 			self.configure_size(window, Some(mapped));
 			window.with_pending_state(|state| {
+				if resizing {
+					state.states.set(State::Resizing);
+				} else {
+					state.states.unset(State::Resizing);
+				}
 				// Without a tiled edge, terminals may round the preview to a cell grid.
 				for (placement, edge) in [
 					(Placement::Left, State::TiledLeft),
@@ -408,7 +481,13 @@ impl Desktop {
 					state.states.unset(State::Activated);
 				}
 			});
-			window.send_pending_configure();
+			let serial = window.send_pending_configure();
+			if !resizing
+				&& let Some(resize) = &mut self.windows[index].resize
+				&& resize.finished.is_none()
+			{
+				resize.finished = serial;
+			}
 		}
 		self.arrange_popups();
 		self.refresh_pointer();
@@ -419,6 +498,20 @@ impl Desktop {
 impl XdgShellHandler for Desktop {
 	fn xdg_shell_state(&mut self) -> &mut XdgShellState {
 		&mut self.shell
+	}
+	fn move_request(&mut self, surface: ToplevelSurface, seat: WlSeat, serial: Serial) {
+		self.client_drag(surface, seat, serial, Operation::Move);
+	}
+	fn resize_request(
+		&mut self,
+		surface: ToplevelSurface,
+		seat: WlSeat,
+		serial: Serial,
+		edges: ResizeEdge,
+	) {
+		if edges != ResizeEdge::None {
+			self.client_drag(surface, seat, serial, Operation::Resize(edges));
+		}
 	}
 	fn maximize_request(&mut self, surface: ToplevelSurface) {
 		self.maximize(surface, true);

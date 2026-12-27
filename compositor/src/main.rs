@@ -70,6 +70,7 @@ struct Mapped {
 	surface: ToplevelSurface,
 	slot: usize,
 	floating: geometry::Rect,
+	resize: Option<shell::Resize>,
 	placement: geometry::Placement,
 	// The committed fullscreen state is independent of the normal placement.
 	fullscreen: bool,
@@ -109,6 +110,7 @@ struct Desktop {
 	consumed: Vec<Keycode>,
 	super_tap: Option<Keycode>,
 	pressed_buttons: Vec<u32>,
+	drag_buttons: Vec<u32>,
 	drag: Option<input::Drag>,
 	focused: bool,
 	clock: Clock<Monotonic>,
@@ -527,6 +529,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		consumed: Vec::new(),
 		super_tap: None,
 		pressed_buttons: Vec::new(),
+		drag_buttons: Vec::new(),
 		drag: None,
 		focused: true,
 		clock: Clock::new(),

@@ -47,10 +47,11 @@ WAYLAND_DISPLAY=amelie-12345 foot &
 3. Open a third terminal. Hold Alt and press Tab twice to visit both older windows. While holding Alt, press Shift+Tab to go back one step. Release Alt and type `exit`. The window immediately underneath should receive the next keystrokes.
 4. Resize the host and check `stty size` in each survivor. Close both and check that the dark background returns.
 
-Try these controls anywhere inside a window. For a borderless terminal, add `-o csd.preferred=none` to the second command above.
+Try these controls in a floating window. For a borderless terminal, add `-o csd.preferred=none` to the second command above.
 
 | Control | Expected result |
 | --- | --- |
+| Drag an application title bar, edge or corner | Move or resize where the application offers a handle. |
 | Super + left drag | Move the window. When the window reaches an edge, preview the corresponding half. The pointer can stay inside the desktop. Move away to cancel or release to snap. |
 | Alt+Shift+Left or Right | Move the active window to the adjacent output. |
 | Super + right drag | Resize from the bottom right, respecting client limits. |
@@ -157,13 +158,24 @@ After an upgrade, choose **Amélie** in GDM once. Check that the menu has just o
 
 ### Test native popups
 
-Run `cargo test --locked -p amelie-compositor native_popups` for the [native client test](compositor/src/tests/popups.rs). It uses a private socket pair and virtual outputs.
+Run `cargo test --locked -p amelie-compositor native_popups` for the [native client test](compositor/src/tests/native.rs). It uses a private socket pair and virtual outputs.
 
 1. After [installing and signing in](#sign-in-to-amelie), check that Firefox reports Wayland in `about:support`. Click a pinned extension with a panel. Expect the panel near its toolbar button and try a control inside it.
 2. Reopen the panel, press Escape, reopen it again and click the page. Check that the panel disappears each time. Click another tab and type in the address bar.
 3. Right-click near the bottom right of the display. Check that the menu stays reachable. Open a submenu if available. Try Escape, then reopen and click outside. Close the parent window with a menu open. Check that the next window accepts typing and clicks.
 
 For [#41](https://github.com/ziacik/amelie-desktop/issues/41), report any failing step, Firefox version and window placement. Keep page content and full protocol traces private.
+
+### Test native move and resize
+
+Run `cargo test --locked -p amelie-compositor tests::native::drag -- --include-ignored` with GTK 3 and PyGObject for the [private Wayland tests](compositor/src/tests/native/drag.rs).
+
+1. [Update Amélie and sign in again](#sign-in-to-amelie). Check that Firefox reports Wayland in `about:support`. Open a GTK application with a header bar, such as GNOME Files. Start with both windows floating.
+2. In each application, drag empty title bar space without Super. Move across displays if available. Touch a work area edge, pull back to cancel the preview, then repeat and release to snap. Drag away to restore.
+3. Drag each available edge and corner inward and outward. Check that the opposite side stays fixed and the window stops at its size limits. After release, immediately click a visible control near the resized edge. Check that the click lands where drawn and further pointer motion leaves the window in place.
+4. Repeat a Super + left move and Super + right resize. Toggle Firefox fullscreen with F11 and verify that Super drags leave the fullscreen window in place. Exit fullscreen and confirm that the title bar works again.
+
+Report the application, failing gesture and display arrangement on [#42](https://github.com/ziacik/amelie-desktop/issues/42).
 
 ### Test the screen lock
 

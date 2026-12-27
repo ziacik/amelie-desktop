@@ -1,4 +1,4 @@
-mod popups;
+mod native;
 use super::*;
 use amelie_actions::{Action, ActionError, Outcome};
 use smithay::{

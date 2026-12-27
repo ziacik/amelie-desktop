@@ -250,6 +250,7 @@ impl Desktop {
 		let pointer = self.seat.get_pointer().unwrap();
 		let keyboard = self.seat.get_keyboard().unwrap();
 		if !self.seat.owns(&seat)
+			|| self.drag.is_some()
 			|| !self.popups.valid_serial(&root, serial)
 			|| self.locked()
 			|| !self.focused

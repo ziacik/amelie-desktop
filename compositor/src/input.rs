@@ -1,6 +1,7 @@
 use super::{
 	Desktop,
-	geometry::{Placement, Position, Rect},
+	geometry::{self, Placement, Position, Rect, ResizeEdge},
+	shell::{Resize, hints},
 };
 use amelie_actions::{Action, WindowId};
 use smithay::{
@@ -13,10 +14,13 @@ use smithay::{
 	input::{
 		Seat, SeatHandler, SeatState,
 		keyboard::{FilterResult, Keycode, Keysym},
-		pointer::{AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent},
+		pointer::{AxisFrame, ButtonEvent, ClickGrab, CursorIcon, CursorImageStatus, MotionEvent},
 	},
-	reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-	utils::{Logical, Point, SERIAL_COUNTER},
+	reexports::wayland_server::{
+		Resource,
+		protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
+	},
+	utils::{Logical, Point, SERIAL_COUNTER, Serial},
 	wayland::selection::{
 		SelectionHandler, SelectionSource, SelectionTarget,
 		data_device::{
@@ -24,6 +28,7 @@ use smithay::{
 			clear_data_device_selection, set_data_device_focus,
 		},
 	},
+	wayland::{compositor::get_parent, shell::xdg::ToplevelSurface},
 };
 
 pub(super) fn scroll_axis(
@@ -46,13 +51,43 @@ pub(super) fn scroll_axis(
 const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Operation {
+	Move,
+	Resize(ResizeEdge),
+}
+
 pub struct Drag {
 	pub id: WindowId,
 	button: u32,
+	operation: Operation,
 	start: Position,
 	initial: Rect,
 	saved: Rect,
 	snap: Option<Placement>,
+}
+
+impl Drag {
+	pub fn resizing(&self, id: WindowId) -> bool {
+		self.id == id && matches!(self.operation, Operation::Resize(_))
+	}
+
+	fn cursor(&self) -> CursorIcon {
+		let Operation::Resize(edge) = self.operation else {
+			return CursorIcon::Grabbing;
+		};
+		match edge {
+			ResizeEdge::Top => CursorIcon::NResize,
+			ResizeEdge::Bottom => CursorIcon::SResize,
+			ResizeEdge::Left => CursorIcon::WResize,
+			ResizeEdge::Right => CursorIcon::EResize,
+			ResizeEdge::TopLeft => CursorIcon::NwResize,
+			ResizeEdge::TopRight => CursorIcon::NeResize,
+			ResizeEdge::BottomLeft => CursorIcon::SwResize,
+			ResizeEdge::BottomRight => CursorIcon::SeResize,
+			_ => CursorIcon::Default,
+		}
+	}
 }
 
 enum Shortcut {
@@ -71,8 +106,7 @@ impl Desktop {
 			return CursorImageStatus::Hidden;
 		}
 		match &self.drag {
-			Some(drag) if drag.button == LEFT => CursorImageStatus::Named(CursorIcon::Grabbing),
-			Some(_) => CursorImageStatus::Named(CursorIcon::SeResize),
+			Some(drag) => CursorImageStatus::Named(drag.cursor()),
 			None => self.cursor.clone(),
 		}
 	}
@@ -86,10 +120,124 @@ impl Desktop {
 		Some(target)
 	}
 
+	pub fn client_drag(
+		&mut self,
+		surface: ToplevelSurface,
+		seat: WlSeat,
+		serial: Serial,
+		operation: Operation,
+	) {
+		let pointer = self.seat.get_pointer().unwrap();
+		let keyboard = self.seat.get_keyboard().unwrap();
+		if !self.seat.owns(&seat)
+			|| !self.focused
+			|| self.exclusive.is_some()
+			|| self.drag.is_some()
+			|| keyboard.is_grabbed()
+			|| keyboard.current_focus().as_ref() != Some(surface.wl_surface())
+			|| self.locked()
+			|| self.showing_desktop
+			|| self
+				.windows
+				.last()
+				.is_none_or(|w| w.surface != surface || w.fullscreen || w.minimized)
+			|| self.screens.is_empty()
+		{
+			return;
+		}
+		// Only the original implicit press can be handed over. A popup or DnD
+		// grab can carry the same serial but owns a different interaction.
+		let Some(press) = pointer
+			.with_grab(|s, grab| {
+				(s == serial && grab.is::<ClickGrab<Desktop>>()).then(|| grab.start_data().clone())
+			})
+			.flatten()
+		else {
+			return;
+		};
+		let Some((mut root, _)) = press.focus else {
+			return;
+		};
+		if !root.is_alive() || self.pressed_buttons != [press.button] {
+			return;
+		}
+		while let Some(parent) = get_parent(&root) {
+			root = parent;
+		}
+		if &root != surface.wl_surface() {
+			return;
+		}
+
+		self.popups.clear_input();
+		let location = pointer.current_location();
+		let time = self.clock.now().as_millis();
+		// Clear pending focus before dropping the implicit grab. Balance Smithay's
+		// button bookkeeping while no client has focus, even if the drag is cancelled.
+		pointer.motion(
+			self,
+			None,
+			&MotionEvent {
+				location,
+				serial: SERIAL_COUNTER.next_serial(),
+				time,
+			},
+		);
+		pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+		pointer.button(
+			self,
+			&ButtonEvent {
+				button: press.button,
+				state: ButtonState::Released,
+				serial: SERIAL_COUNTER.next_serial(),
+				time,
+			},
+		);
+		pointer.frame(self);
+		let w = self.windows.last().unwrap();
+		self.start_drag(
+			operation,
+			press.button,
+			press.location.to_i32_round(),
+			w.committed_bounds(self.area(w).size),
+		);
+		if location != press.location || matches!(operation, Operation::Resize(_)) {
+			self.drag_motion(location);
+		}
+	}
+
+	fn start_drag(
+		&mut self,
+		operation: Operation,
+		button: u32,
+		start: Position,
+		mut initial: Rect,
+	) {
+		let w = self.windows.last().unwrap();
+		let area = self.area(w);
+		initial.loc += area.loc;
+		if operation == Operation::Move && w.placement != Placement::Floating {
+			let size = w.bounds_for(Placement::Floating, area.size).size;
+			initial.loc.x = start.x - (start.x - initial.loc.x) * size.w / initial.size.w;
+			initial.loc.y = start.y - (start.y - initial.loc.y) * size.h / initial.size.h;
+			initial.size = size;
+		}
+		self.drag = Some(Drag {
+			id: w.id,
+			button,
+			operation,
+			start,
+			initial,
+			saved: w.floating,
+			snap: None,
+		});
+		self.drag_buttons.push(button);
+		self.redraw = true;
+	}
+
 	fn drag_motion(&mut self, location: Point<f64, Logical>) {
 		let drag = self.drag.as_ref().unwrap();
 		let id = drag.id;
-		if drag.button == LEFT
+		if drag.operation == Operation::Move
 			&& let Some(screen) = self.screen_at(location)
 			&& self
 				.windows
@@ -111,17 +259,25 @@ impl Desktop {
 		let delta = location.to_i32_round() - drag.start;
 		let mut rect = drag.initial;
 		rect.loc -= area.loc;
-		if drag.button == LEFT {
-			rect.loc += delta;
-			drag.snap = Placement::edge(rect, delta, area.size);
-		} else {
-			rect.size.w = (rect.size.w + delta.x).min(area.size.w - rect.loc.x);
-			rect.size.h = (rect.size.h + delta.y).min(area.size.h - rect.loc.y);
-		}
 		let window = self.windows.last_mut().unwrap();
 		window.placement = Placement::Floating;
-		window.floating = rect;
-		window.floating = window.bounds(area.size);
+		match drag.operation {
+			Operation::Move => {
+				rect.loc += delta;
+				drag.snap = Placement::edge(rect, delta, area.size);
+				window.resize = None;
+				window.floating =
+					Placement::Floating.bounds(rect, area.size, hints(&window.surface));
+			}
+			Operation::Resize(edge) => {
+				window.resize = Some(Resize {
+					edge,
+					finished: None,
+				});
+				window.floating =
+					geometry::resize(rect, edge, delta, area.size, hints(&window.surface));
+			}
+		}
 		self.layout();
 	}
 
@@ -132,8 +288,12 @@ impl Desktop {
 			ButtonState::Released => self.pressed_buttons.retain(|b| *b != button),
 		}
 		let pointer = self.seat.get_pointer().unwrap();
-		if let Some(drag) = &self.drag {
-			if button == drag.button && state == ButtonState::Released {
+		// Consume matching releases even if the window vanished mid-drag.
+		if state == ButtonState::Released && self.drag_buttons.contains(&button) {
+			self.drag_buttons.retain(|b| *b != button);
+			if let Some(drag) = &self.drag
+				&& button == drag.button
+			{
 				if let Some(edge) = drag.snap {
 					let window = self.windows.iter_mut().find(|w| w.id == drag.id).unwrap();
 					window.placement = edge;
@@ -141,6 +301,12 @@ impl Desktop {
 				}
 				self.drag = None;
 				self.layout();
+			}
+			return;
+		}
+		if self.drag.is_some() {
+			if state == ButtonState::Pressed {
+				self.drag_buttons.push(button);
 			}
 			return;
 		}
@@ -155,26 +321,22 @@ impl Desktop {
 				&& let Some((_, _, id)) = self.hit(location)
 				&& let Some(w) = self.windows.last().filter(|w| w.id == id && !w.fullscreen)
 			{
-				let start = location.to_i32_round();
-				let area = self.area(w);
-				let mut initial = w.bounds(area.size);
-				initial.loc += area.loc;
-				if button == LEFT && w.placement != Placement::Floating {
-					let size = w.bounds_for(Placement::Floating, area.size).size;
-					initial.loc.x = start.x - (start.x - initial.loc.x) * size.w / initial.size.w;
-					initial.loc.y = start.y - (start.y - initial.loc.y) * size.h / initial.size.h;
-					initial.size = size;
-				}
-				let drag = Drag {
-					id,
-					button,
-					start,
-					initial,
-					saved: w.floating,
-					snap: None,
+				let operation = if button == LEFT {
+					Operation::Move
+				} else {
+					Operation::Resize(ResizeEdge::BottomRight)
 				};
-				self.drag = Some(drag);
-				self.redraw = true;
+				// Super acts on the saved desktop rectangle, including any
+				// fraction of a terminal cell the client did not draw.
+				self.start_drag(
+					operation,
+					button,
+					location.to_i32_round(),
+					w.bounds(self.area(w).size),
+				);
+				if button == RIGHT {
+					self.layout();
+				}
 				return;
 			}
 		}
