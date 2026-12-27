@@ -277,3 +277,54 @@ fn gtk_header_and_corner() {
 	);
 	assert!(!d.seat.get_pointer().unwrap().is_grabbed());
 }
+
+#[test]
+fn restored_client_can_commit_a_larger_floating_size() {
+	let mut display = Display::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	let (q, mut sync) = connect(&mut display);
+	let mut c = Client::default();
+	sync(&mut d, &mut c);
+	let seat = c.seat.clone().unwrap();
+	let root = c.compositor.as_ref().unwrap().create_surface(&q, ());
+	let xdg = c.wm.as_ref().unwrap().get_xdg_surface(&root, &q, ());
+	let top = xdg.get_toplevel(&q, ());
+	let map = buffer_mapper(&c, &q);
+	top.set_maximized();
+	root.commit();
+	sync(&mut d, &mut c);
+	map(&root, &xdg, 960, 600);
+	sync(&mut d, &mut c);
+	d.motion((400., 20.).into(), 1);
+	d.button(0x110, ButtonState::Pressed, 2);
+	sync(&mut d, &mut c);
+	top._move(&seat, c.serial);
+	sync(&mut d, &mut c);
+	d.motion((500., 120.).into(), 3);
+	d.button(0x110, ButtonState::Released, 4);
+	sync(&mut d, &mut c);
+	assert_eq!(c.size, (720, 450));
+	// Firefox can restore its own larger size on leaving maximized mode.
+	map(&root, &xdg, 900, 560);
+	sync(&mut d, &mut c);
+	assert_eq!(d.origin(&d.windows[0]), (52, 32).into());
+	d.key(Keycode::new(133), Pressed, 5);
+	d.button(0x110, ButtonState::Pressed, 6);
+	d.motion((490., 110.).into(), 7);
+	d.button(0x110, ButtonState::Released, 8);
+	d.key(Keycode::new(133), Released, 9);
+	assert_eq!(d.origin(&d.windows[0]), (42, 22).into());
+	d.motion((48., 28.).into(), 10);
+	d.button(0x110, ButtonState::Pressed, 11);
+	sync(&mut d, &mut c);
+	top.resize(&seat, c.serial, TopLeft);
+	sync(&mut d, &mut c);
+	d.motion((98., 68.).into(), 12);
+	sync(&mut d, &mut c);
+	assert_eq!(c.size, (850, 520));
+	map(&root, &xdg, 850, 520);
+	sync(&mut d, &mut c);
+	assert_eq!(d.origin(&d.windows[0]), (92, 62).into());
+	d.button(0x110, ButtonState::Released, 13);
+}

@@ -326,14 +326,17 @@ impl Desktop {
 				} else {
 					Operation::Resize(ResizeEdge::BottomRight)
 				};
-				// Super acts on the saved desktop rectangle, including any
-				// fraction of a terminal cell the client did not draw.
-				self.start_drag(
-					operation,
-					button,
-					location.to_i32_round(),
-					w.bounds(self.area(w).size),
-				);
+				// Keep terminal cell rounding out of Super drags. If a larger
+				// client moved the visible origin, start there to avoid a jump.
+				let area = self.area(w).size;
+				let saved = w.bounds(area);
+				let visible = w.committed_bounds(area);
+				let initial = if visible.loc == saved.loc {
+					saved
+				} else {
+					visible
+				};
+				self.start_drag(operation, button, location.to_i32_round(), initial);
 				if button == RIGHT {
 					self.layout();
 				}

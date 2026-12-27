@@ -70,6 +70,7 @@ struct Mapped {
 	surface: ToplevelSurface,
 	slot: usize,
 	floating: geometry::Rect,
+	committed_geometry: geometry::Rect,
 	resize: Option<shell::Resize>,
 	placement: geometry::Placement,
 	// The committed fullscreen state is independent of the normal placement.

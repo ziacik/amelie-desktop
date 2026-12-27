@@ -37,22 +37,31 @@ pub(super) fn hints(surface: &ToplevelSurface) -> SurfaceCachedState {
 	})
 }
 
+fn committed_geometry(surface: &ToplevelSurface) -> Rect {
+	hints(surface).geometry.unwrap_or_else(|| {
+		let bbox = smithay::desktop::utils::bbox_from_surface_tree(surface.wl_surface(), (0, 0));
+		Rect::from_size(bbox.size)
+	})
+}
+
 impl Mapped {
 	pub fn committed_bounds(&self, area: Extent) -> Rect {
 		let bounds = self.bounds(area);
-		let size = hints(&self.surface)
-			.geometry
-			.unwrap_or_else(|| {
-				smithay::desktop::utils::bbox_from_surface_tree(self.surface.wl_surface(), (0, 0))
-			})
-			.size;
+		let size = self.committed_geometry.size;
 		if size.is_empty() {
 			return bounds;
 		}
 		if let Some(resize) = &self.resize {
 			geometry::anchored(bounds, resize.edge, size)
 		} else {
-			Rect::new(bounds.loc, size)
+			// A client restoring from maximized can choose a larger floating
+			// size. Keep it reachable without overwriting the saved rectangle.
+			let mut loc = bounds.loc;
+			if self.placement == Placement::Floating {
+				loc.x = loc.x.min((area.w - size.w).max(0));
+				loc.y = loc.y.min((area.h - size.h).max(0));
+			}
+			Rect::new(loc, size)
 		}
 	}
 
@@ -222,24 +231,17 @@ impl Desktop {
 
 	// Client-side decorations can extend above or to the left of the root buffer.
 	pub fn origin(&self, window: &Mapped) -> Point<i32, Logical> {
-		let geometry = hints(&window.surface).geometry;
 		if window.fullscreen
 			&& let Some(screen) = window.output.and_then(|id| self.screen(id))
 		{
-			let rect = geometry.unwrap_or_else(|| {
+			let rect = hints(&window.surface).geometry.unwrap_or_else(|| {
 				smithay::desktop::utils::bbox_from_surface_tree(window.surface.wl_surface(), (0, 0))
 			});
 			let gap = screen.rect.size - rect.size;
 			return screen.rect.loc + Point::from((gap.w / 2, gap.h / 2)) - rect.loc;
 		}
-		let offset = geometry.map(|g| g.loc).unwrap_or_default();
 		let area = self.area(window);
-		let bounds = if window.resize.is_some() {
-			window.committed_bounds(area.size)
-		} else {
-			window.bounds(area.size)
-		};
-		bounds.loc + area.loc - offset
+		window.committed_bounds(area.size).loc + area.loc - window.committed_geometry.loc
 	}
 
 	pub fn maximize(&mut self, surface: ToplevelSurface, enabled: bool) {
@@ -327,7 +329,6 @@ impl Desktop {
 			}
 			self.windows[index].resize = None;
 		}
-		self.refresh_pointer();
 	}
 
 	pub fn committed(&mut self, surface: &WlSurface) {
@@ -348,8 +349,14 @@ impl Desktop {
 				self.remove(&window);
 				return;
 			}
+			let geometry = committed_geometry(&window);
+			let changed = self.windows[index].committed_geometry != geometry;
+			self.windows[index].committed_geometry = geometry;
 			self.commit_fullscreen(index, &state);
 			self.commit_resize(index);
+			if changed {
+				self.refresh_pointer();
+			}
 			// Size limits can change while a newer configure is still in flight.
 			self.configure_size(&window, Some(&self.windows[index]));
 			window.send_pending_configure();
@@ -390,6 +397,7 @@ impl Desktop {
 					fullscreen: state.states.contains(State::Fullscreen),
 					restore_output: None,
 					floating: geometry::initial(size, slot),
+					committed_geometry: committed_geometry(&window),
 					resize: None,
 					minimized: false,
 					id: self.ids.window(),
