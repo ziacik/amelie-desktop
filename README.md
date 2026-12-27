@@ -59,7 +59,7 @@ Try these controls anywhere inside a window. For a borderless terminal, add `-o 
 | Alt+F9 | Minimize and focus the next visible window. |
 | Alt+F8 | Restore the topmost minimized window with its previous placement. |
 
-GNOME may intercept Super drags to manage the host window. The host can also reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Host clipboard sharing and popups are unavailable.
+GNOME may intercept Super drags to manage the host window. The host can also reserve Alt shortcuts. Use a host that passes them through or run the automated test below. The nested seat uses the default XKB keymap. Native [application popups](docs/decisions/0042-popups.md) work inside the nested display. Host clipboard sharing is unavailable.
 
 ### Try three virtual outputs
 
@@ -154,6 +154,16 @@ After an upgrade, choose **Amélie** in GDM once. Check that the menu has just o
 2. Click the player's fullscreen control. The video should fill the display, with no panel or browser toolbar. Move the pointer and check that the controls respond where drawn.
 3. Press Escape. Check the original window position and size, the panel and continued playback. Switch tabs by clicking and type in the address bar. Repeat twice, then repeat from a maximized window.
 4. Separately toggle F11 twice to enter and leave browser fullscreen. Check the panel, tab clicks and typing again. If input stops, record which transition failed and whether the pointer, Escape and Alt+Tab still work.
+
+### Test native popups
+
+Run `cargo test --locked -p amelie-compositor native_popups` for the [native client test](compositor/src/tests/popups.rs). It uses a private socket pair and virtual outputs.
+
+1. After [installing and signing in](#sign-in-to-amelie), check that Firefox reports Wayland in `about:support`. Click a pinned extension with a panel. Expect the panel near its toolbar button and try a control inside it.
+2. Reopen the panel, press Escape, reopen it again and click the page. Check that the panel disappears each time. Click another tab and type in the address bar.
+3. Right-click near the bottom right of the display. Check that the menu stays reachable. Open a submenu if available. Try Escape, then reopen and click outside. Close the parent window with a menu open. Check that the next window accepts typing and clicks.
+
+For [#41](https://github.com/ziacik/amelie-desktop/issues/41), report any failing step, Firefox version and window placement. Keep page content and full protocol traces private.
 
 ### Test the screen lock
 

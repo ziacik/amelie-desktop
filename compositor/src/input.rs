@@ -145,6 +145,7 @@ impl Desktop {
 			return;
 		}
 		if state == ButtonState::Pressed {
+			self.dismiss_outside_popup();
 			self.click();
 			let location = pointer.current_location();
 			if matches!(button, LEFT | RIGHT)
@@ -177,12 +178,18 @@ impl Desktop {
 				return;
 			}
 		}
+		let serial = SERIAL_COUNTER.next_serial();
+		self.popups.record_input(
+			serial,
+			pointer.current_focus(),
+			state == ButtonState::Pressed,
+		);
 		pointer.button(
 			self,
 			&ButtonEvent {
 				button,
 				state,
-				serial: SERIAL_COUNTER.next_serial(),
+				serial,
 				time,
 			},
 		);
@@ -228,10 +235,7 @@ impl Desktop {
 			if let Some((surface, origin)) =
 				under_from_surface_tree(root, point, location, WindowSurfaceType::ALL)
 			{
-				let window = self
-					.windows
-					.iter()
-					.find(|w| w.surface.wl_surface() == root)?;
+				let window = self.popup_owner(root)?;
 				return Some((surface, origin.to_f64(), window.id));
 			}
 		}
@@ -314,11 +318,12 @@ impl Desktop {
 				_ => {}
 			}
 		}
+		let keyboard_serial = SERIAL_COUNTER.next_serial();
 		let shortcut = keyboard.input(
 			self,
 			code,
 			state,
-			SERIAL_COUNTER.next_serial(),
+			keyboard_serial,
 			time,
 			|desktop, mods, key| {
 				if !mods.alt {
@@ -392,6 +397,13 @@ impl Desktop {
 				FilterResult::Forward
 			},
 		);
+		if shortcut.is_none() {
+			self.popups.record_input(
+				keyboard_serial,
+				keyboard.current_focus(),
+				state == KeyState::Pressed,
+			);
+		}
 		let Some(Some(action)) = shortcut else { return };
 		if !self.focused || (self.drag.is_some() && !matches!(action, Shortcut::Lock)) {
 			return;
@@ -533,6 +545,7 @@ impl SeatHandler for Desktop {
 		&mut self.seats
 	}
 	fn focus_changed(&mut self, seat: &Seat<Self>, focus: Option<&WlSurface>) {
+		self.popups.clear_input();
 		let owner = focus.filter(|_| !self.locked()).and_then(Resource::client);
 		set_data_device_focus(&self.clients, seat, owner);
 	}

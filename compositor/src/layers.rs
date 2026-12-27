@@ -271,7 +271,7 @@ impl Desktop {
 	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
 		self.scene_layers(screen).chain(
 			self.scene_windows(screen)
-				.map(|w| (w.surface.wl_surface(), self.origin(w))),
+				.flat_map(|w| self.window_scene(w)),
 		)
 	}
 }

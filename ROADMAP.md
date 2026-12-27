@@ -12,7 +12,7 @@ The [installed session](README.md#sign-in-to-amelie) supports Super, [touchpad i
 
 ## Proposed implementation order
 
-Verify [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) with [embedded YouTube playback and F11](README.md#test-native-fullscreen) in the installed session. Before resuming the numbered list, implement [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) and verify Firefox extension panels.
+The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) in the installed session. Verify [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) with [Firefox extension panels and context menus](README.md#test-native-popups) after signing in to the updated session.
 
 Prioritize daily use in Amélie across milestone boundaries. Check each change in the installed session. Use [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) for background and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
 

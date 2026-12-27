@@ -1,0 +1,334 @@
+use super::*;
+use smithay::backend::input::ButtonState;
+use std::os::unix::net::UnixStream;
+use wayland_client::{
+	Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
+	protocol::{
+		wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+		wl_shm_pool, wl_surface,
+	},
+};
+use wayland_protocols::xdg::shell::client::{
+	xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
+
+#[derive(Default)]
+struct Client {
+	wm: Option<xdg_wm_base::XdgWmBase>,
+	compositor: Option<wl_compositor::WlCompositor>,
+	shm: Option<wl_shm::WlShm>,
+	seat: Option<wl_seat::WlSeat>,
+	serial: u32,
+	pointer: Option<wl_surface::WlSurface>,
+	keyboard: Option<wl_surface::WlSurface>,
+	keys: Vec<u32>,
+	key_serial: u32,
+	configured: Vec<(i32, i32)>,
+	token: Option<u32>,
+	done: Vec<xdg_popup::XdgPopup>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for Client {
+	fn event(
+		c: &mut Self,
+		registry: &wl_registry::WlRegistry,
+		event: wl_registry::Event,
+		_: &(),
+		_: &Connection,
+		q: &QueueHandle<Self>,
+	) {
+		if let wl_registry::Event::Global {
+			name, interface, ..
+		} = event
+		{
+			match interface.as_str() {
+				"wl_compositor" => c.compositor = Some(registry.bind(name, 4, q, ())),
+				"wl_shm" => c.shm = Some(registry.bind(name, 1, q, ())),
+				"wl_seat" => {
+					let seat: wl_seat::WlSeat = registry.bind(name, 5, q, ());
+					seat.get_keyboard(q, ());
+					seat.get_pointer(q, ());
+					c.seat = Some(seat);
+				}
+				"xdg_wm_base" => c.wm = Some(registry.bind(name, 3, q, ())),
+				_ => {}
+			}
+		}
+	}
+}
+
+delegate_noop!(Client: ignore wl_compositor::WlCompositor);
+delegate_noop!(Client: ignore wl_shm::WlShm);
+delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(Client: ignore wl_buffer::WlBuffer);
+delegate_noop!(Client: ignore wl_seat::WlSeat);
+delegate_noop!(Client: ignore wl_surface::WlSurface);
+delegate_noop!(Client: ignore xdg_wm_base::XdgWmBase);
+delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
+delegate_noop!(Client: ignore xdg_toplevel::XdgToplevel);
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
+	fn event(
+		_: &mut Self,
+		s: &xdg_surface::XdgSurface,
+		e: xdg_surface::Event,
+		_: &(),
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		if let xdg_surface::Event::Configure { serial } = e {
+			s.ack_configure(serial);
+		}
+	}
+}
+impl Dispatch<xdg_popup::XdgPopup, ()> for Client {
+	fn event(
+		c: &mut Self,
+		p: &xdg_popup::XdgPopup,
+		e: xdg_popup::Event,
+		_: &(),
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		match e {
+			xdg_popup::Event::Configure { x, y, .. } => c.configured.push((x, y)),
+			xdg_popup::Event::Repositioned { token } => c.token = Some(token),
+			xdg_popup::Event::PopupDone => c.done.push(p.clone()),
+			_ => {}
+		}
+	}
+}
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+	fn event(
+		c: &mut Self,
+		_: &wl_keyboard::WlKeyboard,
+		e: wl_keyboard::Event,
+		_: &(),
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		match e {
+			wl_keyboard::Event::Enter { surface, .. } => c.keyboard = Some(surface),
+			wl_keyboard::Event::Leave { .. } => c.keyboard = None,
+			wl_keyboard::Event::Key {
+				key,
+				serial,
+				state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+				..
+			} => {
+				c.key_serial = serial;
+				c.keys.push(key);
+			}
+			_ => {}
+		}
+	}
+}
+impl Dispatch<wl_pointer::WlPointer, ()> for Client {
+	fn event(
+		c: &mut Self,
+		_: &wl_pointer::WlPointer,
+		e: wl_pointer::Event,
+		_: &(),
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		match e {
+			wl_pointer::Event::Enter { surface, .. } => c.pointer = Some(surface),
+			wl_pointer::Event::Leave { .. } => c.pointer = None,
+			wl_pointer::Event::Button {
+				serial,
+				state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+				..
+			} => c.serial = serial,
+			_ => {}
+		}
+	}
+}
+
+#[test]
+fn native_popups() {
+	let (server, socket) = UnixStream::pair().unwrap();
+	let mut display = Display::new().unwrap();
+	let mut d = new_desktop(display.handle()).unwrap();
+	d.configure_nested((960, 600).into(), 1);
+	display
+		.handle()
+		.insert_client(server, Arc::new(ClientState::default()))
+		.unwrap();
+	let conn = Connection::from_socket(socket).unwrap();
+	let mut queue = conn.new_event_queue();
+	let q = queue.handle();
+	let mut c = Client::default();
+	conn.display().get_registry(&q, ());
+	let mut sync = |d: &mut Desktop, c: &mut Client| {
+		conn.flush().unwrap();
+		d.dispatch_clients(&mut display).unwrap();
+		display.flush_clients().unwrap();
+		if let Err(err) = queue.prepare_read().unwrap().read() {
+			assert!(
+				matches!(err, wayland_client::backend::WaylandError::Io(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
+				"{err}"
+			);
+		}
+		queue.dispatch_pending(c).unwrap();
+	};
+	sync(&mut d, &mut c);
+	let compositor = c.compositor.clone().unwrap();
+	let wm = c.wm.clone().unwrap();
+	let seat = c.seat.clone().unwrap();
+	let file = tempfile::tempfile().unwrap();
+	file.set_len(1024 * 640 * 4).unwrap();
+	let pool = c
+		.shm
+		.as_ref()
+		.unwrap()
+		.create_pool(file.as_fd(), 1024 * 640 * 4, &q, ());
+	let surface = || {
+		let root = compositor.create_surface(&q, ());
+		let xdg = wm.get_xdg_surface(&root, &q, ());
+		(root, xdg)
+	};
+	let map = |root: &wl_surface::WlSurface, xdg: &xdg_surface::XdgSurface, w, h| {
+		let buffer = pool.create_buffer(
+			0,
+			w + 16,
+			h + 16,
+			(w + 16) * 4,
+			wl_shm::Format::Xrgb8888,
+			&q,
+			(),
+		);
+		xdg.set_window_geometry(8, 8, w, h);
+		root.attach(Some(&buffer), 0, 0);
+		root.commit();
+	};
+	let (main, top) = surface();
+	let _role = top.get_toplevel(&q, ());
+	main.commit();
+	sync(&mut d, &mut c);
+	map(&main, &top, 960, 600);
+	sync(&mut d, &mut c);
+	let click = |d: &mut Desktop, x, y| {
+		d.motion((x, y).into(), 1);
+		d.button(0x110, ButtonState::Pressed, 2);
+		d.button(0x110, ButtonState::Released, 3);
+	};
+	click(&mut d, 940., 580.);
+	sync(&mut d, &mut c);
+	assert_ne!(c.serial, 0);
+	let position = |x, y| {
+		let p = wm.create_positioner(&q, ());
+		p.set_size(120, 80);
+		p.set_anchor_rect(x, y, 10, 10);
+		p.set_anchor(xdg_positioner::Anchor::BottomRight);
+		p.set_gravity(xdg_positioner::Gravity::BottomRight);
+		p.set_constraint_adjustment(
+			xdg_positioner::ConstraintAdjustment::FlipX
+				| xdg_positioner::ConstraintAdjustment::FlipY,
+		);
+		p
+	};
+	let open = |parent: &xdg_surface::XdgSurface, x, y, serial| {
+		let (root, xdg) = surface();
+		let menu = xdg.get_popup(Some(parent), &position(x, y), &q, ());
+		menu.grab(&seat, serial);
+		root.commit();
+		(root, xdg, menu)
+	};
+	let (root, xdg, menu) = open(&top, 930, 570, c.serial);
+	sync(&mut d, &mut c);
+	assert_eq!(c.configured, [(810, 490)]);
+	map(&root, &xdg, 120, 80);
+	sync(&mut d, &mut c);
+	let origin = |d: &Desktop| d.paint_order(&d.screens[0]).next().unwrap().1;
+	assert_eq!(origin(&d), (802, 482).into());
+	menu.reposition(&position(110, 90), 42);
+	sync(&mut d, &mut c);
+	assert_eq!(c.token, Some(42));
+	assert_eq!(c.configured.last(), Some(&(120, 100)));
+	assert_eq!(origin(&d), (802, 482).into());
+	root.commit();
+	sync(&mut d, &mut c);
+	assert_eq!(origin(&d), (112, 92).into());
+	click(&mut d, 150., 140.);
+	sync(&mut d, &mut c);
+	assert_eq!(c.pointer.as_ref(), Some(&root));
+	assert_eq!(c.keyboard.as_ref(), Some(&root));
+	let (child, sub, submenu) = open(&xdg, 70, 30, c.serial);
+	sync(&mut d, &mut c);
+	map(&child, &sub, 120, 80);
+	sync(&mut d, &mut c);
+	assert_eq!(origin(&d), (192, 132).into());
+	click(&mut d, 210., 150.);
+	chord(&mut d, &[9]);
+	sync(&mut d, &mut c);
+	assert_eq!(c.keyboard, Some(child));
+	assert_eq!(c.pointer, c.keyboard);
+	assert_eq!(c.keys, [1]); // A client handles Escape by destroying the top menu.
+	submenu.destroy();
+	sync(&mut d, &mut c);
+	assert_eq!(c.keyboard, Some(root));
+	click(&mut d, 30., 30.);
+	sync(&mut d, &mut c);
+	assert_eq!(c.done, std::slice::from_ref(&menu));
+	assert_eq!(c.keyboard, Some(main.clone()));
+	menu.destroy();
+	sync(&mut d, &mut c);
+
+	// A guessed serial cannot redirect input.
+	let (_, _, denied) = open(&top, 40, 40, 0);
+	sync(&mut d, &mut c);
+	assert_eq!(c.done.last(), Some(&denied));
+	assert_eq!(c.keyboard.as_ref(), Some(&main));
+	assert!(!d.seat.get_keyboard().unwrap().is_grabbed());
+	denied.destroy();
+	sync(&mut d, &mut c);
+
+	// Firefox-style panels accept clicks without a keyboard grab.
+	let (panel, base) = surface();
+	let anchor = position(600, 20);
+	anchor.set_reactive();
+	let passive = base.get_popup(Some(&top), &anchor, &q, ());
+	panel.commit();
+	sync(&mut d, &mut c);
+	map(&panel, &base, 120, 80);
+	sync(&mut d, &mut c);
+	assert_eq!(origin(&d), (602, 22).into());
+	d.configure_nested((1360, 600).into(), 2);
+	sync(&mut d, &mut c);
+	assert_eq!(c.configured.last(), Some(&(480, 30)));
+	panel.commit();
+	sync(&mut d, &mut c);
+	assert_eq!(origin(&d), (472, 22).into());
+	click(&mut d, 510., 55.);
+	sync(&mut d, &mut c);
+	assert_eq!(c.pointer, Some(panel));
+	assert_eq!(c.keyboard, Some(main.clone()));
+	assert_eq!(d.windows.len(), 1);
+	passive.destroy();
+	sync(&mut d, &mut c);
+	assert_eq!(c.pointer.as_ref(), Some(&main));
+	// Open with the keyboard and reuse its serial for a hover submenu.
+	chord(&mut d, &[135]);
+	sync(&mut d, &mut c);
+	assert_ne!(c.key_serial, 0);
+	let (root, xdg, menu) = open(&top, 30, 30, c.key_serial);
+	sync(&mut d, &mut c);
+	map(&root, &xdg, 120, 80);
+	sync(&mut d, &mut c);
+	assert_eq!(c.keyboard, Some(root));
+	// Parent unmap also tears down an active nested grab, child first.
+	let (child, sub, submenu) = open(&xdg, 70, 30, c.key_serial);
+	sync(&mut d, &mut c);
+	map(&child, &sub, 120, 80);
+	sync(&mut d, &mut c);
+	assert_eq!(c.keyboard, Some(child));
+	main.attach(None, 0, 0);
+	main.commit();
+	sync(&mut d, &mut c);
+	assert!(c.done.ends_with(&[submenu, menu]));
+	assert!(d.paint_order(&d.screens[0]).next().is_none());
+	assert!(c.keyboard.is_none());
+	assert!(!d.seat.get_keyboard().unwrap().is_grabbed());
+	assert!(!d.seat.get_pointer().unwrap().is_grabbed());
+}

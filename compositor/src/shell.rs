@@ -346,6 +346,7 @@ impl Desktop {
 		let Some(index) = self.windows.iter().position(|w| &w.surface == window) else {
 			return;
 		};
+		self.dismiss_popups(window.wl_surface());
 		let removed = self.windows.remove(index);
 		if let Some(screen) = removed.output.and_then(|id| self.screen(id)) {
 			screen.output.leave(window.wl_surface());
@@ -375,8 +376,9 @@ impl Desktop {
 			})
 		};
 		let keyboard = self.seat.get_keyboard().unwrap();
-		if keyboard.current_focus() != focus {
-			keyboard.set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
+		let target = self.popup_focus(focus.as_ref()).or_else(|| focus.clone());
+		if keyboard.current_focus() != target {
+			keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
 		}
 		for mapped in &self.windows {
 			let window = &mapped.surface;
@@ -408,6 +410,7 @@ impl Desktop {
 			});
 			window.send_pending_configure();
 		}
+		self.arrange_popups();
 		self.refresh_pointer();
 		self.redraw = true;
 	}
@@ -437,10 +440,17 @@ impl XdgShellHandler for Desktop {
 		self.remove(&window);
 	}
 	fn new_popup(&mut self, popup: PopupSurface, _: PositionerState) {
-		popup.send_popup_done();
+		self.track_popup(popup);
 	}
-	fn grab(&mut self, _: PopupSurface, _: WlSeat, _: Serial) {}
-	fn reposition_request(&mut self, _: PopupSurface, _: PositionerState, _: u32) {}
+	fn grab(&mut self, popup: PopupSurface, seat: WlSeat, serial: Serial) {
+		self.grab_popup(popup, seat, serial);
+	}
+	fn reposition_request(&mut self, popup: PopupSurface, positioner: PositionerState, token: u32) {
+		self.position_popup(&popup, Some((positioner, token)));
+	}
+	fn popup_destroyed(&mut self, _: PopupSurface) {
+		self.remove_popup();
+	}
 }
 impl OutputHandler for Desktop {}
 impl ShmHandler for Desktop {

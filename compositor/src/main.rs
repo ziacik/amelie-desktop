@@ -5,6 +5,7 @@ mod input;
 mod layers;
 mod lock;
 mod outputs;
+mod popups;
 mod shell;
 #[cfg(feature = "standalone")]
 mod standalone;
@@ -84,6 +85,7 @@ struct Desktop {
 	#[cfg(feature = "standalone")]
 	keyboard_leds: standalone::KeyboardLeds,
 	shell: XdgShellState,
+	popups: popups::Popups,
 	devices: DataDeviceState,
 	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
 	guard: Option<lock::Guard>,
@@ -172,6 +174,7 @@ impl CompositorHandler for Desktop {
 		}
 		self.commit_layer(surface);
 		self.committed(surface);
+		self.commit_popup(surface);
 		self.redraw = true;
 	}
 }
@@ -505,6 +508,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		keyboard_leds: Default::default(),
 		shm: ShmState::new::<Desktop>(&clients, vec![]),
 		shell: XdgShellState::new::<Desktop>(&clients),
+		popups: Default::default(),
 		devices: DataDeviceState::new::<Desktop>(&clients),
 		lock_manager: lock::manager(&clients),
 		guard: None,

@@ -5,6 +5,8 @@ Accepted · 2026-12-24 · [#10](https://github.com/ziacik/amelie-desktop/issues/
 [ADR 0018](0018-layers.md) supersedes the keyboard rule while an exclusive layer is mapped.
 [ADR 0035](0035-show-desktop.md) suspends application focus while Show Desktop is active.
 
+[ADR 0042](0042-popups.md) gives the top grabbing popup keyboard focus while its parent window stays active.
+
 ## Rationale
 
 An independent active window can receive typing while hidden behind another window. Raising a window must preserve its position and keep it reachable on the next switch.

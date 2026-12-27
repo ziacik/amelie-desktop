@@ -41,3 +41,4 @@
 - [ADR 0039 — Show the live wallpaper behind Focus](0039-focus-wallpaper.md)
 - [ADR 0040 — Prefer an alpha channel for Focus](0040-focus-alpha.md)
 - [ADR 0041 — Apply fullscreen when the client commits its configuration](0041-fullscreen.md)
+- [ADR 0042 — Keep native popups with their parent window](0042-popups.md)
