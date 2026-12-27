@@ -152,7 +152,7 @@ impl Desktop {
 				&& !pointer.is_grabbed()
 				&& self.seat.get_keyboard().unwrap().modifier_state().logo
 				&& let Some((_, _, id)) = self.hit(location)
-				&& let Some(w) = self.windows.last().filter(|w| w.id == id)
+				&& let Some(w) = self.windows.last().filter(|w| w.id == id && !w.fullscreen)
 			{
 				let start = location.to_i32_round();
 				let area = self.area(w);
@@ -224,17 +224,14 @@ impl Desktop {
 		point: Point<f64, Logical>,
 	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
 		let screen = self.screen_at(point)?;
-		if self.visible_layers.iter().any(|(id, root, loc)| {
-			*id == screen.id
-				&& under_from_surface_tree(root, point, *loc, WindowSurfaceType::ALL).is_some()
-		}) {
-			return None;
-		}
-		for window in self.scene_windows(screen) {
-			let root = window.surface.wl_surface();
+		for (root, location) in self.scene(screen) {
 			if let Some((surface, origin)) =
-				under_from_surface_tree(root, point, self.origin(window), WindowSurfaceType::ALL)
+				under_from_surface_tree(root, point, location, WindowSurfaceType::ALL)
 			{
+				let window = self
+					.windows
+					.iter()
+					.find(|w| w.surface.wl_surface() == root)?;
 				return Some((surface, origin.to_f64(), window.id));
 			}
 		}

@@ -107,7 +107,7 @@ impl Scanout {
 			|| desktop
 				.visible_layers
 				.iter()
-				.any(|(output, _, _)| *output == screen.id)
+				.any(|(output, ..)| *output == screen.id)
 		{
 			Frame::Client
 		} else {

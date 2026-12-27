@@ -1,14 +1,16 @@
 use super::{
-	Desktop, Mapped,
+	Desktop, Mapped, Screen,
 	geometry::{self, Extent, Placement, Rect},
 };
-use amelie_actions::{Action, ActionError, Outcome};
+use amelie_actions::{Action, ActionError, Outcome, OutputId};
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_output, delegate_shm, delegate_xdg_shell,
 	reexports::{
 		wayland_protocols::xdg::shell::server::xdg_toplevel::State,
-		wayland_server::protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
+		wayland_server::protocol::{
+			wl_buffer::WlBuffer, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+		},
 	},
 	utils::{Logical, Point, SERIAL_COUNTER, Serial},
 	wayland::{
@@ -16,8 +18,8 @@ use smithay::{
 		compositor::with_states,
 		output::OutputHandler,
 		shell::xdg::{
-			PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
-			XdgShellState,
+			PopupSurface, PositionerState, SurfaceCachedState, ToplevelState, ToplevelSurface,
+			XdgShellHandler, XdgShellState,
 		},
 		shm::{ShmHandler, ShmState},
 	},
@@ -101,15 +103,14 @@ impl Desktop {
 			return Err(ActionError::Denied);
 		}
 		if let Action::MoveWindowToOutput { output, .. } = action {
-			let target = self.screen(output).ok_or(ActionError::StaleOutput)?;
-			let mapped = &self.windows[index];
-			if mapped.output != Some(output) {
-				let root = mapped.surface.wl_surface();
-				if let Some(old) = mapped.output.and_then(|id| self.screen(id)) {
-					old.output.leave(root);
-				}
-				target.output.enter(root);
-				self.windows[index].output = Some(output);
+			self.screen(output).ok_or(ActionError::StaleOutput)?;
+			if self.windows[index].output != Some(output) {
+				// A deliberate desktop move supersedes the client's preferred display.
+				self.windows[index]
+					.surface
+					.with_pending_state(|state| state.fullscreen_output = None);
+				self.windows[index].restore_output = None;
+				self.move_to_output(index, output);
 				self.layout();
 			}
 			return Ok(Outcome::Moved { window, output });
@@ -129,12 +130,47 @@ impl Desktop {
 		Ok(Outcome::Activated { window, raised })
 	}
 
-	fn configure_initial(&self, surface: &ToplevelSurface) {
-		let Some(screen) = self.pointer_screen() else {
-			return;
+	fn move_to_output(&mut self, index: usize, output: OutputId) {
+		let mapped = &self.windows[index];
+		let root = mapped.surface.wl_surface();
+		if let Some(old) = mapped.output.and_then(|id| self.screen(id)) {
+			old.output.leave(root);
+		}
+		self.screen(output).unwrap().output.enter(root);
+		self.windows[index].output = Some(output);
+	}
+
+	fn target_screen(&self, state: &ToplevelState, window: Option<&Mapped>) -> Option<&Screen> {
+		let preferred = if state.states.contains(State::Fullscreen) {
+			state.fullscreen_output.as_ref().and_then(|output| {
+				self.screens
+					.iter()
+					.find(|screen| screen.output.owns(output))
+			})
+		} else {
+			window
+				.and_then(|w| w.restore_output)
+				.and_then(|id| self.screen(id))
 		};
+		preferred
+			.or_else(|| window.and_then(|w| w.output).and_then(|id| self.screen(id)))
+			.or_else(|| self.pointer_screen())
+	}
+
+	fn configure_size(&self, surface: &ToplevelSurface, window: Option<&Mapped>) {
+		// Read client hints before Smithay locks the surface for the pending state.
+		let limits = hints(surface);
 		surface.with_pending_state(|state| {
-			state.size = Some(if state.states.contains(State::Maximized) {
+			let Some(screen) = self.target_screen(state, window) else {
+				return;
+			};
+			state.size = Some(if state.states.contains(State::Fullscreen) {
+				screen.rect.size
+			} else if let Some(w) = window {
+				w.placement
+					.bounds(w.floating, screen.area.size, limits)
+					.size
+			} else if state.states.contains(State::Maximized) {
 				screen.area.size
 			} else {
 				geometry::initial(screen.area.size, 0).size
@@ -142,12 +178,37 @@ impl Desktop {
 		});
 	}
 
+	fn fullscreen(&mut self, surface: ToplevelSurface, enabled: bool, output: Option<WlOutput>) {
+		surface.with_pending_state(|state| {
+			if enabled {
+				state.states.set(State::Fullscreen);
+			} else {
+				state.states.unset(State::Fullscreen);
+			}
+			state.fullscreen_output = output;
+		});
+		// Before the first empty commit, fold the request into the initial configure.
+		if surface.is_initial_configure_sent() {
+			let window = self.windows.iter().find(|w| w.surface == surface);
+			self.configure_size(&surface, window);
+			// Even an unchanged or repeated request requires a configure.
+			surface.send_configure();
+		}
+	}
+
 	// Client-side decorations can extend above or to the left of the root buffer.
 	pub fn origin(&self, window: &Mapped) -> Point<i32, Logical> {
-		let offset = hints(&window.surface)
-			.geometry
-			.map(|g| g.loc)
-			.unwrap_or_default();
+		let geometry = hints(&window.surface).geometry;
+		if window.fullscreen
+			&& let Some(screen) = window.output.and_then(|id| self.screen(id))
+		{
+			let rect = geometry.unwrap_or_else(|| {
+				smithay::desktop::utils::bbox_from_surface_tree(window.surface.wl_surface(), (0, 0))
+			});
+			let gap = screen.rect.size - rect.size;
+			return screen.rect.loc + Point::from((gap.w / 2, gap.h / 2)) - rect.loc;
+		}
+		let offset = geometry.map(|g| g.loc).unwrap_or_default();
 		let area = self.area(window);
 		window.bounds(area.size).loc + area.loc - offset
 	}
@@ -168,7 +229,7 @@ impl Desktop {
 					state.states.unset(State::Maximized);
 				}
 			});
-			self.configure_initial(&surface);
+			self.configure_size(&surface, None);
 		}
 		surface.send_configure();
 	}
@@ -178,6 +239,33 @@ impl Desktop {
 			w.minimized = true;
 			self.cycle.clear();
 			self.layout();
+		}
+	}
+
+	fn commit_fullscreen(&mut self, index: usize, state: &ToplevelState) {
+		let fullscreen = state.states.contains(State::Fullscreen);
+		// Keep drawing and targeting the old surface until the client commits
+		// the acknowledged configure, including on a cross-output transition.
+		let w = &self.windows[index];
+		let output = self.target_screen(state, Some(w)).map(|s| s.id);
+		let moved = output != w.output;
+		let changed = fullscreen != w.fullscreen;
+		if changed {
+			self.windows[index].restore_output = if fullscreen { w.output } else { None };
+			self.windows[index].fullscreen = fullscreen;
+		}
+		if moved && let Some(output) = output {
+			self.move_to_output(index, output);
+		}
+		if changed || moved {
+			if self
+				.drag
+				.as_ref()
+				.is_some_and(|drag| drag.id == self.windows[index].id)
+			{
+				self.drag = None;
+			}
+			self.refresh_pointer();
 		}
 	}
 
@@ -193,20 +281,18 @@ impl Desktop {
 		};
 		let mapped =
 			with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false);
-		if let Some(w) = self.windows.iter().find(|w| w.surface == window) {
+		let state = window.current_state();
+		if let Some(index) = self.windows.iter().position(|w| w.surface == window) {
 			if !mapped {
 				self.remove(&window);
-			} else {
-				// A client may change its size limits on any commit.
-				let Some(screen) = w.output.and_then(|id| self.screen(id)) else {
-					return;
-				};
-				let size = w.bounds(screen.area.size).size;
-				window.with_pending_state(|state| state.size = Some(size));
-				window.send_pending_configure();
+				return;
 			}
+			self.commit_fullscreen(index, &state);
+			// Size limits can change while a newer configure is still in flight.
+			self.configure_size(&window, Some(&self.windows[index]));
+			window.send_pending_configure();
 		} else if mapped {
-			let screen = self.pointer_screen();
+			let screen = self.target_screen(&state, None);
 			if let Some(screen) = screen {
 				screen.output.enter(surface);
 			}
@@ -219,7 +305,7 @@ impl Desktop {
 						.all(|w| w.output != output || w.slot != *slot)
 				})
 				.unwrap_or(self.windows.len() % 5);
-			let placement = if window.current_state().states.contains(State::Maximized) {
+			let placement = if state.states.contains(State::Maximized) {
 				Placement::Maximized
 			} else {
 				Placement::Floating
@@ -239,6 +325,8 @@ impl Desktop {
 				Mapped {
 					output,
 					placement,
+					fullscreen: state.states.contains(State::Fullscreen),
+					restore_output: None,
 					floating: geometry::initial(size, slot),
 					minimized: false,
 					id: self.ids.window(),
@@ -249,7 +337,7 @@ impl Desktop {
 			self.cycle.clear();
 			self.layout();
 		} else if !window.is_initial_configure_sent() {
-			self.configure_initial(&window);
+			self.configure_size(&window, None);
 			window.send_configure();
 		}
 	}
@@ -292,12 +380,8 @@ impl Desktop {
 		}
 		for mapped in &self.windows {
 			let window = &mapped.surface;
-			let Some(screen) = mapped.output.and_then(|id| self.screen(id)) else {
-				continue;
-			};
-			let bounds = mapped.bounds(screen.area.size);
+			self.configure_size(window, Some(mapped));
 			window.with_pending_state(|state| {
-				state.size = Some(bounds.size);
 				// Without a tiled edge, terminals may round the preview to a cell grid.
 				for (placement, edge) in [
 					(Placement::Left, State::TiledLeft),
@@ -338,6 +422,12 @@ impl XdgShellHandler for Desktop {
 	}
 	fn unmaximize_request(&mut self, surface: ToplevelSurface) {
 		self.maximize(surface, false);
+	}
+	fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+		self.fullscreen(surface, true, output);
+	}
+	fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+		self.fullscreen(surface, false, None);
 	}
 	fn minimize_request(&mut self, surface: ToplevelSurface) {
 		self.minimize(surface);

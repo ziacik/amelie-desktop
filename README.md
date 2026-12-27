@@ -128,6 +128,8 @@ cargo build --locked
 
 The [pointer test](compositor/src/cursor/tests.rs) uses a private Wayland connection and surfaceless EGL. It checks shape requests, a client image spanning two outputs, hotspot changes, frame callbacks, hiding, restoration and the built-in arrow at the screen edge.
 
+The [fullscreen client](scripts/fullscreen-probe.py) starts in fullscreen, switches from floating and maximized placement to either of two virtual outputs and exits with Escape. The test checks panel coverage, clicks, typing, output removal and lock isolation.
+
 Two [GTK clients](scripts/clipboard-probe.py) exchange Slovak text on a private socket. The test checks click focus, Alt+Tab, host focus loss, Escape from Focus, selection replacement, clearing and owner exit.
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
@@ -145,6 +147,13 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.
 
 After an upgrade, choose **Amélie** in GDM once. Check that the menu has just one Amélie entry and that `echo "$XDG_SESSION_DESKTOP"` prints `amelie` after login. Rerun the install command to update. To remove the desktop, run `./scripts/standalone-session.sh uninstall` from GNOME.
+
+### Test native fullscreen
+
+1. After [installing and signing in](#sign-in-to-amelie), open native Wayland Firefox with two tabs. Start in a floating window. Play an embedded YouTube video on a page that permits fullscreen.
+2. Click the player's fullscreen control. The video should fill the display, with no panel or browser toolbar. Move the pointer and check that the controls respond where drawn.
+3. Press Escape. Check the original window position and size, the panel and continued playback. Switch tabs by clicking and type in the address bar. Repeat twice, then repeat from a maximized window.
+4. Separately toggle F11 twice to enter and leave browser fullscreen. Check the panel, tab clicks and typing again. If input stops, record which transition failed and whether the pointer, Escape and Alt+Tab still work.
 
 ### Test the screen lock
 

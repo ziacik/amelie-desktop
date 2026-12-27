@@ -191,7 +191,12 @@ impl Desktop {
 						focus = Some(layer.wl_surface().clone());
 					}
 					let loc = map.layer_geometry(layer).unwrap().loc - layer.bbox().loc;
-					layers.push((screen.id, layer.wl_surface().clone(), screen.rect.loc + loc));
+					layers.push((
+						screen.id,
+						layer.wl_surface().clone(),
+						screen.rect.loc + loc,
+						kind,
+					));
 				}
 			}
 		}
@@ -217,6 +222,8 @@ impl Desktop {
 		// first lock buffer, during a restart and on a newly attached output.
 		let root = if self.locked() {
 			screen.lock_root()
+		} else if self.scene_windows(screen).any(|w| w.fullscreen) {
+			None
 		} else {
 			screen.wallpaper.as_ref().map(|layer| layer.wl_surface())
 		};
@@ -234,20 +241,38 @@ impl Desktop {
 				.as_ref()
 				.and_then(|root| self.layer_targets.get(root))
 				== Some(&id);
+		// A translucent or undersized fullscreen buffer must not expose
+		// other windows or accept clicks through to them.
 		self.front_to_back()
 			.filter(move |w| !reveal_wallpaper && w.output == Some(id))
+			.scan(false, |covered, w| {
+				if *covered {
+					return None;
+				}
+				*covered = w.fullscreen;
+				Some(w)
+			})
+	}
+
+	fn scene_layers(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
+		let id = screen.id;
+		let fullscreen = self
+			.scene_windows(screen)
+			.next()
+			.is_some_and(|w| w.fullscreen);
+		self.visible_layers
+			.iter()
+			.filter(move |(output, _, _, layer)| {
+				!self.locked() && *output == id && (!fullscreen || *layer == Layer::Overlay)
+			})
+			.map(|(_, root, loc, _)| (root, *loc))
 	}
 
 	pub fn scene(&self, screen: &Screen) -> impl Iterator<Item = (&WlSurface, Position)> {
-		let id = screen.id;
-		self.visible_layers
-			.iter()
-			.filter(move |(output, _, _)| !self.locked() && *output == id)
-			.map(|(_, root, loc)| (root, *loc))
-			.chain(
-				self.scene_windows(screen)
-					.map(|w| (w.surface.wl_surface(), self.origin(w))),
-			)
+		self.scene_layers(screen).chain(
+			self.scene_windows(screen)
+				.map(|w| (w.surface.wl_surface(), self.origin(w))),
+		)
 	}
 }
 

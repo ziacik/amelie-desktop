@@ -1395,3 +1395,126 @@ fn keyboard_leds_follow_xkb_on_both_edges() {
 		assert_eq!(second.get(), expected);
 	}
 }
+
+#[test]
+#[ignore = "requires GTK 3, PyGObject and the built panel, exercised by scripts/test-compositor.sh"]
+fn native_fullscreen() {
+	use smithay::backend::input::ButtonState;
+	let dir = tempfile::tempdir().unwrap();
+	let (mut d, mut display) = TestDisplay::new(dir.path());
+	d.configure_nested((1921, 600).into(), 2);
+	let launch = |app: &str, arg: &str| {
+		TestClient(
+			Command::new(app)
+				.arg(arg)
+				.current_dir(dir.path())
+				.env_remove("WAYLAND_SOCKET")
+				.env("XDG_RUNTIME_DIR", dir.path())
+				.env("WAYLAND_DISPLAY", "display")
+				.env("GDK_BACKEND", "wayland")
+				.env("ICED_BACKEND", "tiny-skia")
+				.spawn()
+				.unwrap(),
+		)
+	};
+	let _panel = launch(
+		concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/../target/debug/amelie-desktop"
+		),
+		"panel",
+	);
+	display.wait(&mut d, |d| d.screens[0].area.loc.y == 42);
+	let _client = launch(
+		"/usr/bin/python3",
+		concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/../scripts/fullscreen-probe.py"
+		),
+	);
+	display.wait(&mut d, |d| {
+		d.windows.len() == 1
+			&& d.windows[0]
+				.surface
+				.current_state()
+				.states
+				.contains(State::Activated)
+	});
+	let id = d.windows[0].id;
+	let surface = d.windows[0].surface.clone();
+	let is_fullscreen = || surface.current_state().states.contains(State::Fullscreen);
+	assert!(
+		is_fullscreen(),
+		"the initial configure should honor fullscreen"
+	);
+	chord(&mut d, &[9]);
+	display.wait(&mut d, |_| !is_fullscreen());
+	let click = |d: &mut Desktop, x, y| {
+		d.motion((x, y).into(), 1);
+		d.button(0x110, ButtonState::Pressed, 2);
+		d.button(0x110, ButtonState::Released, 3);
+	};
+	for maximized in [false, true] {
+		if maximized {
+			d.maximize(surface.clone(), true);
+			display.wait(&mut d, |_| {
+				surface.current_state().states.contains(State::Maximized)
+			});
+		}
+		let size = surface.current_state().size;
+		let origin = d.origin(&d.windows[0]);
+		assert_eq!(origin.y, 42);
+		for (key, output) in [(95, 0), (68, 1)] {
+			chord(&mut d, &[key]); // F11 or an explicit output
+			display.wait(&mut d, |_| is_fullscreen());
+			let screen = &d.screens[output];
+			assert_eq!(d.windows[0].output, Some(screen.id));
+			assert_eq!(surface.current_state().size, Some(screen.rect.size));
+			assert_eq!(d.origin(&d.windows[0]), screen.rect.loc);
+			assert_eq!(
+				d.paint_order(screen).next().unwrap().0,
+				surface.wl_surface()
+			);
+			let x = f64::from(screen.rect.loc.x) + 100.;
+			assert_eq!(d.hit((x, 20.).into()).unwrap().2, id);
+			click(&mut d, x, 20.);
+			display.wait(&mut d, |_| dir.path().join("clicked").exists());
+			std::fs::remove_file(dir.path().join("clicked")).unwrap();
+			chord(&mut d, &[9]); // Escape
+			display.wait(&mut d, |_| !is_fullscreen());
+			assert_eq!(d.windows[0].output, Some(d.screens[0].id));
+			assert_eq!(surface.current_state().size, size);
+			assert_eq!(
+				surface.current_state().states.contains(State::Maximized),
+				maximized
+			);
+			assert_eq!(d.origin(&d.windows[0]), origin);
+			assert!(d.hit((100., 20.).into()).is_none());
+			assert_eq!(
+				d.seat.get_keyboard().unwrap().current_focus().as_ref(),
+				Some(surface.wl_surface())
+			);
+			click(&mut d, 100., 100.);
+			chord(&mut d, &[38]);
+			for marker in ["clicked", "typed"] {
+				let path = dir.path().join(marker);
+				display.wait(&mut d, |_| path.exists());
+				std::fs::remove_file(path).unwrap();
+			}
+		}
+	}
+	// Unplug the requested output while the video is still fullscreen.
+	chord(&mut d, &[68]);
+	display.wait(&mut d, |_| is_fullscreen());
+	d.configure_nested((960, 600).into(), 1);
+	display.wait(&mut d, |_| {
+		surface.current_state().size == Some((960, 600).into())
+	});
+	assert!(is_fullscreen());
+	assert_eq!(d.hit((100., 20.).into()).unwrap().2, id);
+	d.focus_mode = Some("smithay-focus");
+	d.request_lock();
+	assert!(d.paint_order(&d.screens[0]).next().is_none());
+	assert!(d.hit((100., 20.).into()).is_none());
+	assert!(d.seat.get_keyboard().unwrap().current_focus().is_none());
+}

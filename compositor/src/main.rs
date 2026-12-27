@@ -54,7 +54,7 @@ use smithay::{
 		compositor::{CompositorClientState, CompositorHandler, CompositorState},
 		output::OutputManagerState,
 		selection::data_device::DataDeviceState,
-		shell::wlr_layer::WlrLayerShellState,
+		shell::wlr_layer::{Layer, WlrLayerShellState},
 		shell::xdg::{ToplevelSurface, XdgShellState},
 		shm::ShmState,
 		socket::ListeningSocketSource,
@@ -70,6 +70,9 @@ struct Mapped {
 	slot: usize,
 	floating: geometry::Rect,
 	placement: geometry::Placement,
+	// The committed fullscreen state is independent of the normal placement.
+	fullscreen: bool,
+	restore_output: Option<OutputId>,
 	minimized: bool,
 }
 
@@ -93,7 +96,7 @@ struct Desktop {
 	size: Size<i32, Logical>,
 	layers: WlrLayerShellState,
 	layer_targets: std::collections::HashMap<WlSurface, OutputId>,
-	visible_layers: Vec<(OutputId, WlSurface, geometry::Position)>,
+	visible_layers: Vec<(OutputId, WlSurface, geometry::Position, Layer)>,
 	exclusive: Option<WlSurface>,
 	// Back to front, with geometry relative to the work area.
 	windows: Vec<Mapped>,

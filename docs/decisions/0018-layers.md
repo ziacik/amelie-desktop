@@ -4,6 +4,8 @@ Accepted · 2026-12-25 · [#12](https://github.com/ziacik/amelie-desktop/issues/
 
 The single-output limitation is superseded by [ADR 0020](0020-outputs.md).
 
+[ADR 0041](0041-fullscreen.md) supersedes panel priority on an output with a frontmost fullscreen window.
+
 ## Rationale
 
 The panel needs permanent space without taking keyboard input. Focus must cover the output without moving windows. Putting either surface into the application stack would let Alt+Tab raise a window above it.

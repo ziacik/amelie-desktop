@@ -12,7 +12,7 @@ The [installed session](README.md#sign-in-to-amelie) supports Super, [touchpad i
 
 ## Proposed implementation order
 
-Before resuming the numbered list, implement [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) and investigate why embedded video blocks input in Firefox. Then implement [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) and verify Firefox extension panels.
+Verify [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) with [embedded YouTube playback and F11](README.md#test-native-fullscreen) in the installed session. Before resuming the numbered list, implement [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) and verify Firefox extension panels.
 
 Prioritize daily use in Amélie across milestone boundaries. Check each change in the installed session. Use [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) for background and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
 
