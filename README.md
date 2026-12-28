@@ -37,7 +37,14 @@ The [gallery](src/gallery.rs) shows a sample panel and two fictional windows. Us
 - **P** toggles the fixed accent and the current Amélie wallpaper palette. The wallpaper image stays fixed. The gallery checks once per second. With missing, neutral or low-contrast data expect “Náhradná farba” and a mint outline.
 - **M** toggles the 80 ms hover fade. In “Bez pohybu” the fill changes immediately. Set `AMELIE_REDUCED_MOTION=1` before starting the gallery, preview or shell to disable transitions from startup. The gallery toggle affects only its window.
 
-The second command works without a display. Open `gallery-1x.png` and `gallery-2x.png` for the Montmartre scene. Compare `focus-1x.png` and `focus-2x.png` with the [approved checks](DESIGN.md#design-checks). Expect two lines per title, a bold selection and a 2 or 4 physical pixel outline. See [ADR 0049](docs/decisions/0049-gallery.md) for the rendering conditions.
+Press **F2** or click “Ovládanie” for the [shared controls](src/controls.rs). The sound profile is a local example. Leaving the page discards it. No audio devices or files change.
+
+1. Use Up and Down to browse devices. “Vybrané” stays on the current output until Enter, Space or a click. Hover another row and check that the outline stays on the keyboard target.
+2. Use Tab and Shift+Tab to move between controls. Clear the name with Ctrl+A and Backspace. Expect a warning and a disabled “Uložiť profil” that Tab skips. Type a name of up to 32 characters. M and P enter text while editing.
+3. Toggle notification sounds with Space. Change the volume with arrows or drag the slider. Home and End go to 0 and 100%.
+4. Open “Uložiť profil”. Tab cycles inside the dialog. Esc cancels and returns to the button. Reopen, Tab to “Uložiť” and press Enter. Check the confirmation. F2 returns to the window samples.
+
+The second command works without a display. Open `gallery-1x.png` and `gallery-2x.png` for the Montmartre scene. Compare `focus-1x.png` and `focus-2x.png` with the [approved checks](DESIGN.md#design-checks). Expect two lines per title, a bold selection and a 2 or 4 physical pixel outline. Compare the `controls`, `invalid` and `dialog` pairs for simultaneous hover and focus, validation with disabled save, and initial focus on “Zrušiť”. See [ADR 0049](docs/decisions/0049-gallery.md) for the rendering conditions and [ADR 0050](docs/decisions/0050-controls.md) for keyboard routing.
 
 ## Run the nested compositor
 

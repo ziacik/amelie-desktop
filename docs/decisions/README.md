@@ -49,3 +49,4 @@
 - [ADR 0047 — Switch layouts from the panel](0047-layout-button.md)
 - [ADR 0048 — Keep dialogs above their parent windows](0048-dialogs.md)
 - [ADR 0049 — Isolate gallery snapshots from the running desktop](0049-gallery.md)
+- [ADR 0050 — Route control keys by focus](0050-controls.md)

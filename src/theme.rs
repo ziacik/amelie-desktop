@@ -1,7 +1,7 @@
 //! DESIGN.md in logical pixels and sRGB. Only the renderer applies output scale.
 use iced::{
 	Border, Color, Font, Shadow, Theme, Vector, color, font,
-	widget::{Text, container, text},
+	widget::{Text, container, rich_text, span, text},
 };
 use std::time::Duration;
 
@@ -75,6 +75,15 @@ pub const BUTTON_RADIUS: f32 = 13.;
 pub const KEY_HEIGHT: f32 = 30.;
 pub const KEY_RADIUS: f32 = 7.;
 
+pub fn hover_fill(amount: f32) -> Color {
+	let mix = |a: f32, b: f32| a + amount * (b - a);
+	Color::from_rgb(
+		mix(CARD.r, SELECTION.r),
+		mix(CARD.g, SELECTION.g),
+		mix(CARD.b, SELECTION.b),
+	)
+}
+
 pub fn panel(_: &Theme) -> container::Style {
 	container::background(SURFACE).border(iced::border::rounded(PANEL_HEIGHT / 2.))
 }
@@ -116,8 +125,8 @@ pub enum Type {
 }
 
 impl Type {
-	pub fn text(self, value: &str) -> Text<'_> {
-		let (size, height, face) = match self {
+	pub(crate) fn metrics(self) -> (u32, u32, Font) {
+		match self {
 			Self::Query => (26, 34, REGULAR),
 			Self::QueryWithSelection => (24, 32, REGULAR),
 			Self::Answer => (20, 28, REGULAR),
@@ -126,7 +135,19 @@ impl Type {
 			Self::Section => (16, 22, BOLD),
 			Self::Panel | Self::Hint => (16, 22, REGULAR),
 			Self::Label | Self::Key => (15, 20, REGULAR),
-		};
+		}
+	}
+
+	pub fn label<M>(self, value: &'static str, underline: bool) -> text::Rich<'static, (), M> {
+		let (size, height, face) = self.metrics();
+		rich_text([span(value).underline(underline)])
+			.font(face)
+			.size(size)
+			.line_height(text::LineHeight::Absolute(height.into()))
+	}
+
+	pub fn text<'a>(self, value: impl text::IntoFragment<'a>) -> Text<'a> {
+		let (size, height, face) = self.metrics();
 		text(value)
 			.font(face)
 			.size(size)

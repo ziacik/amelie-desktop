@@ -1,4 +1,5 @@
 //! An isolated specimen. No app discovery, desktop actions or provider.
+mod sound;
 use crate::{palette, snapshot};
 use amelie_desktop::theme::{self, Fade, Motion, Type};
 use iced::{
@@ -7,8 +8,9 @@ use iced::{
 	keyboard::{self, Key, key::Named},
 	mouse,
 	time::{self, Duration, Instant},
-	widget::{column, container, image, mouse_area, rich_text, row, space, span, stack, svg, text},
+	widget::{column, container, image, mouse_area, row, space, stack, svg},
 };
+use sound::{Sound, Target};
 use std::{error::Error, path::PathBuf, sync::LazyLock};
 
 const SIZE: Size<u32> = Size::new(1120, 700);
@@ -20,7 +22,8 @@ type Ui = Element<'static, Message>;
 
 struct Gallery {
 	selected: usize,
-	hovered: Option<usize>,
+	sound: Option<Sound>,
+	hovered: Option<Target>,
 	hover_start: Option<Instant>,
 	hover_fill: f32,
 	motion: Motion,
@@ -32,7 +35,17 @@ struct Gallery {
 enum Message {
 	Next,
 	Select(usize),
-	Hover(Option<usize>),
+	Page,
+	Tab(bool),
+	Enter(Target),
+	Leave(Target),
+	Focus(Target),
+	Edit(String),
+	Volume(u8),
+	Output(usize),
+	Toggle,
+	Save,
+	Dismiss(bool),
 	Tick(Instant),
 	Motion,
 	Palette,
@@ -44,6 +57,7 @@ impl Gallery {
 	fn fixed() -> Self {
 		Self {
 			selected: 0,
+			sound: None,
 			hovered: None,
 			hover_start: None,
 			hover_fill: 0.,
@@ -57,25 +71,29 @@ impl Gallery {
 		theme::iced_theme(self.accent)
 	}
 
+	fn shortcut(event: keyboard::Event) -> Option<Message> {
+		let keyboard::Event::KeyPressed {
+			key,
+			modifiers,
+			repeat: false,
+			..
+		} = event
+		else {
+			return None;
+		};
+		match key.as_ref() {
+			Key::Named(Named::Escape) => Some(Message::Exit),
+			Key::Named(Named::F2) => Some(Message::Page),
+			Key::Named(Named::Tab) => Some(Message::Tab(modifiers.shift())),
+			Key::Named(Named::ArrowLeft | Named::ArrowRight) => Some(Message::Next),
+			Key::Character("m") => Some(Message::Motion),
+			Key::Character("p") => Some(Message::Palette),
+			_ => None,
+		}
+	}
+
 	fn subscription(&self) -> Subscription<Message> {
-		let keys = keyboard::listen().filter_map(|event| {
-			let keyboard::Event::KeyPressed {
-				key, repeat: false, ..
-			} = event
-			else {
-				return None;
-			};
-			match key.as_ref() {
-				Key::Named(Named::Escape) => Some(Message::Exit),
-				Key::Named(Named::ArrowLeft | Named::ArrowRight | Named::Tab) => {
-					Some(Message::Next)
-				}
-				Key::Character("m") => Some(Message::Motion),
-				Key::Character("p") => Some(Message::Palette),
-				_ => None,
-			}
-		});
-		let mut subscriptions = vec![keys];
+		let mut subscriptions = vec![keyboard::listen().filter_map(Self::shortcut)];
 		if self.live {
 			subscriptions.push(time::every(Duration::from_secs(1)).map(|_| Message::Refresh));
 		}
@@ -87,13 +105,29 @@ impl Gallery {
 
 	fn update(&mut self, message: Message) -> iced::Task<Message> {
 		match message {
-			Message::Next => self.selected = 1 - self.selected,
+			Message::Page => {
+				if !self.sound.as_ref().is_some_and(Sound::modal) {
+					self.sound = if self.sound.is_none() {
+						Some(Sound::default())
+					} else {
+						None
+					};
+					self.hovered = None;
+				}
+			}
+			Message::Next | Message::Tab(_) if self.sound.is_none() => {
+				self.selected = 1 - self.selected
+			}
 			Message::Select(i) => self.selected = i,
-			Message::Hover(index) => {
-				self.hovered = index;
-				self.hover_start = index
-					.filter(|_| self.motion == Motion::Full)
-					.map(|_| Instant::now());
+			Message::Leave(id) => {
+				if self.hovered == Some(id) {
+					self.hovered = None;
+					self.hover_start = None;
+				}
+			}
+			Message::Enter(id) => {
+				self.hovered = Some(id);
+				self.hover_start = (self.motion == Motion::Full).then(Instant::now);
 				self.hover_fill = Fade::Hover.progress(self.motion, Duration::ZERO);
 			}
 			Message::Tick(now) => {
@@ -123,14 +157,28 @@ impl Gallery {
 			}
 			Message::Refresh if self.live => self.accent = palette::read(),
 			Message::Refresh => {}
+			Message::Exit if self.sound.as_ref().is_some_and(Sound::modal) => {
+				return self.update(Message::Dismiss(false));
+			}
 			Message::Exit => return iced::exit(),
+			other => {
+				if let Some(sound) = &mut self.sound {
+					let was_modal = sound.modal();
+					let task = sound.update(other);
+					if sound.modal() != was_modal {
+						self.hovered = None;
+						self.hover_start = None;
+					}
+					return task;
+				}
+			}
 		}
 		iced::Task::none()
 	}
 
 	fn card(&self, index: usize) -> Ui {
 		let selected = self.selected == index;
-		let hover = self.hovered == Some(index);
+		let hover = self.hovered == Some(Target::Card(index));
 		let amount = if selected {
 			1.
 		} else if hover {
@@ -138,14 +186,13 @@ impl Gallery {
 		} else {
 			0.
 		};
-		let label = rich_text([span::<(), _>(TITLES[index]).underline(hover)])
+		let label = Type::Action
+			.label(TITLES[index], hover)
 			.font(if selected {
 				theme::BOLD
 			} else {
 				theme::REGULAR
 			})
-			.size(18)
-			.line_height(text::LineHeight::Absolute(24.into()))
 			.color(theme::TEXT);
 		// Iced draws borders inward. Reserve half the outline on each side so
 		// the two text origins stay fixed when the selection changes.
@@ -156,9 +203,7 @@ impl Gallery {
 			.width(Fill)
 			.center_y(80. + theme::OUTLINE - 2. * inset)
 			.style(move |t: &Theme| {
-				let mix = |a: f32, b: f32| a + amount * (b - a);
-				let (a, b) = (theme::CARD, theme::SELECTION);
-				let fill = Color::from_rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
+				let fill = theme::hover_fill(amount);
 				let mut border = iced::border::rounded(theme::CARD_RADIUS);
 				if selected {
 					border = border.color(t.palette().primary).width(theme::OUTLINE);
@@ -167,8 +212,8 @@ impl Gallery {
 			});
 		mouse_area(container(card).padding(inset).width(Fill))
 			.on_press(Message::Select(index))
-			.on_enter(Message::Hover(Some(index)))
-			.on_exit(Message::Hover(None))
+			.on_enter(Message::Enter(Target::Card(index)))
+			.on_exit(Message::Leave(Target::Card(index)))
 			.interaction(mouse::Interaction::Pointer)
 			.into()
 	}
@@ -208,6 +253,19 @@ impl Gallery {
 			.width(Fill)
 			.height(Fill)
 			.style(|_| container::background(theme::SCRIM));
+		if let Some(sound) = &self.sound {
+			return stack![
+				wallpaper,
+				scrim,
+				iced::widget::responsive(|size| if size.height >= 620. {
+					panel("Nastavenia")
+				} else {
+					space().into()
+				}),
+				container(sound.view(self)).center(Fill)
+			]
+			.into();
+		}
 		let palette = match (self.live, self.accent == theme::ACCENT) {
 			(false, _) => "Pevná farba",
 			(true, true) => "Náhradná farba",
@@ -242,7 +300,9 @@ impl Gallery {
 				.style(|_| container::background(theme::DIVIDER))
 		};
 		let shortcuts = row![
-			hint("←  →", "Výber okna"),
+			hint("←  →", "Výber"),
+			space().width(Fill),
+			page_hint("Ovládanie"),
 			space().width(Fill),
 			hint("P", palette),
 			space().width(Fill),
@@ -262,7 +322,13 @@ impl Gallery {
 		])
 		.width(theme::FOCUS_WIDTH)
 		.style(style);
-		stack![wallpaper, scrim, panel(), container(focus).center(Fill)].into()
+		stack![
+			wallpaper,
+			scrim,
+			panel("Poznámky"),
+			container(focus).center(Fill)
+		]
+		.into()
 	}
 }
 
@@ -276,6 +342,13 @@ fn key(label: &'static str) -> Ui {
 		.into()
 }
 
+fn page_hint(label: &'static str) -> Ui {
+	mouse_area(hint("F2", label))
+		.on_press(Message::Page)
+		.interaction(mouse::Interaction::Pointer)
+		.into()
+}
+
 fn hint(shortcut: &'static str, label: &'static str) -> Ui {
 	row![
 		key(shortcut),
@@ -286,7 +359,7 @@ fn hint(shortcut: &'static str, label: &'static str) -> Ui {
 	.into()
 }
 
-fn panel() -> Ui {
+fn panel(title: &'static str) -> Ui {
 	let mark = svg(svg::Handle::from_memory(
 		include_bytes!("../assets/mark.svg").as_slice(),
 	))
@@ -298,7 +371,7 @@ fn panel() -> Ui {
 		space().width(theme::GROUP),
 		Type::Panel.text("Okná"),
 		space().width(Fill),
-		Type::Section.text("Poznámky"),
+		Type::Section.text(title),
 		space().width(Fill),
 		Type::Panel.text("Pi  11. sep").color(theme::SECONDARY),
 		space().width(theme::GAP),
@@ -378,8 +451,25 @@ pub fn save(dir: PathBuf) -> Result<(), Box<dyn Error>> {
 	load_fonts();
 	let gallery = Gallery::fixed();
 	for scale in [1, 2] {
+		let mut controls = Gallery {
+			sound: Some(Sound::default()),
+			..Gallery::fixed()
+		};
+		let _ = controls.update(Message::Enter(Target::Alerts));
+		let _ = controls.update(Message::Focus(Target::Output(1)));
+		let demo = controls.scene(theme::focus);
+		let _ = controls.update(Message::Leave(Target::Alerts));
+		let _ = controls.update(Message::Edit(String::new()));
+		let _ = controls.update(Message::Focus(Target::Volume));
+		let invalid = controls.scene(theme::focus);
+		let _ = controls.update(Message::Edit("Doma".into()));
+		let _ = controls.update(Message::Save);
+		let dialog = controls.scene(theme::focus);
 		for (name, view, size) in [
 			("gallery", gallery.scene(theme::focus), SIZE),
+			("controls", demo, SIZE),
+			("invalid", invalid, SIZE),
+			("dialog", dialog, SIZE),
 			("focus", checks(), Size::new(800, 396)),
 		] {
 			snapshot::save_view(
@@ -402,15 +492,15 @@ mod tests {
 	fn keyboard_selection_does_not_wait_for_hover_and_reducing_motion_finishes_it() {
 		let mut gallery = Gallery::fixed();
 		let _ = gallery.update(Message::Motion);
-		let _ = gallery.update(Message::Hover(Some(0)));
+		let _ = gallery.update(Message::Enter(Target::Card(0)));
 		assert!(gallery.hover_start.is_some());
 		let _ = gallery.update(Message::Next);
 		assert_eq!(gallery.selected, 1);
-		assert_eq!(gallery.hovered, Some(0));
+		assert_eq!(gallery.hovered, Some(Target::Card(0)));
 		let _ = gallery.update(Message::Motion);
 		assert!(gallery.hover_start.is_none());
 		assert_eq!(gallery.hover_fill, 1.);
-		let _ = gallery.update(Message::Hover(Some(1)));
+		let _ = gallery.update(Message::Enter(Target::Card(1)));
 		assert!(gallery.hover_start.is_none());
 		assert_eq!(gallery.hover_fill, 1.);
 	}
