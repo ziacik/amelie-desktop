@@ -1,4 +1,5 @@
 mod cursor;
+mod dialogs;
 mod focus;
 mod geometry;
 mod input;
@@ -65,6 +66,8 @@ use smithay::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 struct Mapped {
+	parent: Option<WindowId>,
+	modal: bool,
 	id: WindowId,
 	output: Option<OutputId>,
 	surface: ToplevelSurface,
@@ -102,8 +105,9 @@ struct Desktop {
 	layer_targets: std::collections::HashMap<WlSurface, OutputId>,
 	visible_layers: Vec<(OutputId, WlSurface, geometry::Position, Layer)>,
 	exclusive: Option<WlSurface>,
-	// Back to front, with geometry relative to the work area.
+	// Least to most recently activated. The derived scene visits children first.
 	windows: Vec<Mapped>,
+	stack: Vec<usize>,
 	showing_desktop: bool,
 	ids: SessionIds,
 	dispatcher: Arc<Dispatcher>,
@@ -506,6 +510,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 	let mut session = [0; 16];
 	getrandom::fill(&mut session).map_err(|e| e.to_string())?;
 	smithay::wayland::viewporter::ViewporterState::new::<Desktop>(&clients);
+	smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<Desktop>(&clients);
 	OutputManagerState::new_with_xdg_output::<Desktop>(&clients);
 	Ok(Desktop {
 		layers: WlrLayerShellState::new::<Desktop>(&clients),
@@ -530,6 +535,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		screens: Vec::new(),
 		size: Size::default(),
 		windows: Vec::new(),
+		stack: Vec::new(),
 		showing_desktop: false,
 		ids: SessionIds::new(u128::from_ne_bytes(session)),
 		dispatcher: Arc::default(),

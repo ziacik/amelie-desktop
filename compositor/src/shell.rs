@@ -82,11 +82,12 @@ impl Desktop {
 			.unwrap_or_default()
 	}
 
+	pub(super) fn visible(&self, w: &Mapped) -> bool {
+		!self.locked() && !self.showing_desktop && !w.minimized
+	}
+
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
-		self.windows
-			.iter()
-			.rev()
-			.filter(|w| !self.locked() && !self.showing_desktop && !w.minimized)
+		self.windows.iter().rev().filter(|w| self.visible(w))
 	}
 
 	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -148,7 +149,7 @@ impl Desktop {
 			}
 			return Ok(Outcome::Moved { window, output });
 		}
-		if self.screens.is_empty() {
+		if self.screens.is_empty() || self.modal_target(window) != window {
 			return Err(ActionError::Denied);
 		}
 		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
@@ -163,14 +164,28 @@ impl Desktop {
 		Ok(Outcome::Activated { window, raised })
 	}
 
-	fn move_to_output(&mut self, index: usize, output: OutputId) {
-		let mapped = &self.windows[index];
-		let root = mapped.surface.wl_surface();
-		if let Some(old) = mapped.output.and_then(|id| self.screen(id)) {
-			old.output.leave(root);
+	pub(super) fn move_to_output(&mut self, index: usize, output: OutputId) {
+		// Moving a parent also carries its descendants. A deliberate move of
+		// the dialog alone leaves the parent where the user placed it.
+		let mut pending = vec![index];
+		while let Some(i) = pending.pop() {
+			let mapped = &self.windows[i];
+			pending.extend(
+				self.windows
+					.iter()
+					.enumerate()
+					.filter_map(|(j, w)| (w.parent == Some(mapped.id)).then_some(j)),
+			);
+			if mapped.output == Some(output) {
+				continue;
+			}
+			let root = mapped.surface.wl_surface();
+			if let Some(old) = mapped.output.and_then(|id| self.screen(id)) {
+				old.output.leave(root);
+			}
+			self.screen(output).unwrap().output.enter(root);
+			self.windows[i].output = Some(output);
 		}
-		self.screen(output).unwrap().output.enter(root);
-		self.windows[index].output = Some(output);
 	}
 
 	fn target_screen(&self, state: &ToplevelState, window: Option<&Mapped>) -> Option<&Screen> {
@@ -193,10 +208,19 @@ impl Desktop {
 	fn configure_size(&self, surface: &ToplevelSurface, window: Option<&Mapped>) {
 		// Read client hints before Smithay locks the surface for the pending state.
 		let limits = hints(surface);
+		let dialog = window.is_none() && self.mapped_parent(surface).is_some();
 		surface.with_pending_state(|state| {
 			let Some(screen) = self.target_screen(state, window) else {
 				return;
 			};
+			if dialog
+				&& !state.states.contains(State::Fullscreen)
+				&& !state.states.contains(State::Maximized)
+			{
+				// Let the toolkit choose a natural size before centering the first buffer.
+				state.size = None;
+				return;
+			}
 			state.size = Some(if state.states.contains(State::Fullscreen) {
 				screen.rect.size
 			} else if let Some(w) = window {
@@ -268,6 +292,10 @@ impl Desktop {
 
 	pub fn minimize(&mut self, surface: ToplevelSurface) {
 		if let Some(w) = self.windows.iter_mut().find(|w| w.surface == surface) {
+			// Hiding just the modal dialog would leave its parent unusable.
+			if w.modal && w.parent.is_some() {
+				return;
+			}
 			w.minimized = true;
 			self.cycle.clear();
 			self.layout();
@@ -361,7 +389,11 @@ impl Desktop {
 			self.configure_size(&window, Some(&self.windows[index]));
 			window.send_pending_configure();
 		} else if mapped {
-			let screen = self.target_screen(&state, None);
+			let parent = self.mapped_parent(&window);
+			let screen = parent
+				.and_then(|w| self.screen(w.output?))
+				.or_else(|| self.target_screen(&state, None));
+			let parent = parent.map(|w| w.id);
 			if let Some(screen) = screen {
 				screen.output.enter(surface);
 			}
@@ -392,6 +424,8 @@ impl Desktop {
 			self.windows.insert(
 				index,
 				Mapped {
+					parent,
+					modal: super::dialogs::modal(&window),
 					output,
 					placement,
 					fullscreen: state.states.contains(State::Fullscreen),
@@ -405,6 +439,7 @@ impl Desktop {
 					slot,
 				},
 			);
+			self.place_dialog(index);
 			self.cycle.clear();
 			self.layout();
 		} else if !window.is_initial_configure_sent() {
@@ -418,7 +453,12 @@ impl Desktop {
 			return;
 		};
 		self.dismiss_popups(window.wl_surface());
+		let was_active = self
+			.front_to_back()
+			.next()
+			.is_some_and(|w| &w.surface == window);
 		let removed = self.windows.remove(index);
+		self.detach_dialogs(&removed, was_active);
 		if let Some(screen) = removed.output.and_then(|id| self.screen(id)) {
 			screen.output.leave(window.wl_surface());
 		}
@@ -427,6 +467,7 @@ impl Desktop {
 	}
 
 	pub fn layout(&mut self) {
+		self.arrange_dialogs();
 		let active = self.front_to_back().next().map(|w| w.id);
 		if self
 			.drag
@@ -537,6 +578,9 @@ impl XdgShellHandler for Desktop {
 		self.minimize(surface);
 	}
 	fn new_toplevel(&mut self, _: ToplevelSurface) {}
+	fn parent_changed(&mut self, surface: ToplevelSurface) {
+		self.reparent(surface);
+	}
 	fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
 		self.remove(&window);
 	}

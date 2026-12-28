@@ -7,6 +7,8 @@ Accepted · 2026-12-24 · [#10](https://github.com/ziacik/amelie-desktop/issues/
 
 [ADR 0042](0042-popups.md) gives the top grabbing popup keyboard focus while its parent window stays active.
 
+[ADR 0048](0048-dialogs.md) supersedes the shared order for dialogs. A non-modal child remains visible above its focused parent.
+
 ## Rationale
 
 An independent active window can receive typing while hidden behind another window. Raising a window must preserve its position and keep it reachable on the next switch.

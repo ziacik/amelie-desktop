@@ -133,6 +133,8 @@ The [pointer test](compositor/src/cursor/tests.rs) uses a private Wayland connec
 
 The [fullscreen client](scripts/fullscreen-probe.py) starts in fullscreen, switches from floating and maximized placement to either of two virtual outputs and exits with Escape. The test checks panel coverage, clicks, typing, output removal and lock isolation.
 
+The [dialog tests](compositor/src/tests/native/dialogs.rs) cover parent changes, modality, stacking, output removal and focus restoration. A [GTK file chooser](scripts/dialog-probe.py) opens on the second virtual output while the pointer stays on the first. After Escape the test checks the text in the parent entry.
+
 Two [GTK clients](scripts/clipboard-probe.py) exchange Slovak text on a private socket. The test checks click focus, Alt+Tab, host focus loss, Escape from Focus, selection replacement, clearing and owner exit.
 
 The [three-client test](compositor/src/tests.rs) checks the frontmost window, pointer target and keyboard focus after clicks, typed activation, cycling and disconnects. The borderless client test waits for committed sizes after resize, all four snaps and restore. It also removes a virtual output while the window is minimized and checks that the restored window accepts clicks on its smaller replacement. The layer test runs the real panel and launcher with the Iced software renderer, resizes the output and checks the exact bytes received by the terminal across Escape. The [output tests](compositor/src/tests.rs) move a terminal between three different sizes and refresh rates, remove all outputs and reconnect one. They also check that the panel reserves space only on its own output. The script checks terminal sizes and counts Wayland outputs through a 3 → 2 → 3 cycle. A maximized terminal should keep its columns when a floating terminal opens or dies. On SIGTERM the nested socket and lock must disappear and the host must still answer requests. CI runs this check on a virtual labwc output.
@@ -202,6 +204,13 @@ For [#47](https://github.com/ziacik/amelie-desktop/issues/47), start in the [upd
 4. Open Focus with Super and press Alt+F4. Check that Focus stays open. Press Escape and verify the terminal still accepts input. Repeat with the desktop hidden by Super+D, then restore it with Super+D.
 
 Report the editor and results on [#43](https://github.com/ziacik/amelie-desktop/issues/43). A host desktop may intercept Alt+F4 when running nested.
+
+### Test native dialogs
+
+1. [Install and sign in again](#sign-in-to-amelie). With GTK 3 and PyGObject installed, run `GDK_BACKEND=wayland /usr/bin/python3 scripts/dialog-probe.py` from the repository. Open another window for switching.
+2. Move the probe near an edge. With two monitors, move it to the second and leave the pointer on the first. Press F1 in the probe. Expect **Otvoriť** above its parent on the same display with the controls reachable.
+3. Switch to the other window with Alt+Tab and back. The chooser should stay above its parent. Press Escape and type into the parent immediately without clicking. Repeat with the parent near the opposite edge.
+4. Close the probe and report the placement, switching and typing results on [#44](https://github.com/ziacik/amelie-desktop/issues/44). Keep file names out of the report.
 
 ### Test the screen lock
 

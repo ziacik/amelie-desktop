@@ -393,20 +393,31 @@ impl Desktop {
 		self.layout();
 	}
 
-	pub(super) fn hit(
+	fn surface_at(
 		&self,
 		point: Point<f64, Logical>,
-	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
+	) -> Option<(WlSurface, Point<f64, Logical>, Option<WindowId>)> {
 		let screen = self.screen_at(point)?;
 		for (root, location) in self.scene(screen) {
 			if let Some((surface, origin)) =
 				under_from_surface_tree(root, point, location, WindowSurfaceType::ALL)
 			{
-				let window = self.popup_owner(root)?;
-				return Some((surface, origin.to_f64(), window.id));
+				return Some((
+					surface,
+					origin.to_f64(),
+					self.popup_owner(root).map(|w| w.id),
+				));
 			}
 		}
 		None
+	}
+
+	pub(super) fn hit(
+		&self,
+		point: Point<f64, Logical>,
+	) -> Option<(WlSurface, Point<f64, Logical>, WindowId)> {
+		let (surface, origin, id) = self.surface_at(point)?;
+		Some((surface, origin, id?))
 	}
 
 	pub fn refresh_pointer(&mut self) {
@@ -434,11 +445,13 @@ impl Desktop {
 			self.drag_motion(location);
 			None
 		} else {
-			self.screen_at(location).and_then(|screen| {
-				self.scene(screen).find_map(|(root, loc)| {
-					under_from_surface_tree(root, location, loc, WindowSurfaceType::ALL)
-						.map(|(surface, origin)| (surface, origin.to_f64()))
-				})
+			// A blocked parent still occludes windows below it. A click can
+			// raise its modal dialog without delivering the press to either.
+			self.surface_at(location).and_then(|(surface, origin, id)| {
+				if id.is_some_and(|id| self.modal_target(id) != id) {
+					return None;
+				}
+				Some((surface, origin))
 			})
 		};
 		pointer.motion(
@@ -459,7 +472,9 @@ impl Desktop {
 			&& let Some((_, _, id)) = self.hit(pointer.current_location())
 		{
 			self.cycle.clear();
-			let _ = self.manual(Action::ActivateWindow { window: id });
+			let _ = self.manual(Action::ActivateWindow {
+				window: self.modal_target(id),
+			});
 		}
 	}
 
@@ -667,7 +682,11 @@ impl Desktop {
 		}
 		// Freeze most-recent order while Alt is held so raising cannot skip a window.
 		if self.cycle.is_empty() {
-			self.cycle = self.front_to_back().map(|w| w.id).collect();
+			self.cycle = self
+				.front_to_back()
+				.filter(|w| self.modal_target(w.id) == w.id)
+				.map(|w| w.id)
+				.collect();
 		}
 		if reverse {
 			self.cycle.rotate_right(1);

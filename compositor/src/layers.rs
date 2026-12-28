@@ -243,8 +243,10 @@ impl Desktop {
 				== Some(&id);
 		// A translucent or undersized fullscreen buffer must not expose
 		// other windows or accept clicks through to them.
-		self.front_to_back()
-			.filter(move |w| !reveal_wallpaper && w.output == Some(id))
+		self.stack
+			.iter()
+			.map(|&i| &self.windows[i])
+			.filter(move |w| self.visible(w) && !reveal_wallpaper && w.output == Some(id))
 			.scan(false, |covered, w| {
 				if *covered {
 					return None;

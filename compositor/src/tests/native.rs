@@ -1,4 +1,5 @@
 use super::*;
+mod dialogs;
 mod drag;
 use smithay::backend::input::ButtonState;
 use std::os::unix::net::UnixStream;
@@ -9,12 +10,14 @@ use wayland_client::{
 		wl_shm_pool, wl_surface,
 	},
 };
+use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
 use wayland_protocols::xdg::shell::client::{
 	xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
 
 #[derive(Default)]
 struct Client {
+	dialogs: Option<xdg_wm_dialog_v1::XdgWmDialogV1>,
 	wm: Option<xdg_wm_base::XdgWmBase>,
 	compositor: Option<wl_compositor::WlCompositor>,
 	shm: Option<wl_shm::WlShm>,
@@ -55,6 +58,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
 					seat.get_pointer(q, ());
 					c.seat = Some(seat);
 				}
+				"xdg_wm_dialog_v1" => c.dialogs = Some(registry.bind(name, 1, q, ())),
 				"xdg_wm_base" => c.wm = Some(registry.bind(name, 3, q, ())),
 				_ => {}
 			}
@@ -68,6 +72,8 @@ delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Client: ignore wl_buffer::WlBuffer);
 delegate_noop!(Client: ignore wl_seat::WlSeat);
 delegate_noop!(Client: ignore wl_surface::WlSurface);
+delegate_noop!(Client: ignore xdg_wm_dialog_v1::XdgWmDialogV1);
+delegate_noop!(Client: ignore xdg_dialog_v1::XdgDialogV1);
 delegate_noop!(Client: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
