@@ -16,21 +16,26 @@ Check [battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) w
 
 The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) in the installed session. Verify [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) with [Firefox extension panels and context menus](README.md#test-native-popups) after signing in to the updated session.
 
-Verify [client-initiated move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) with [Firefox and GTK](README.md#test-native-move-and-resize) in the updated session. Check [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) with an [unsaved document](README.md#test-altf4). Verify [parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44) with the [GTK file chooser](README.md#test-native-dialogs). Next test [drag and drop #46](https://github.com/ziacik/amelie-desktop/issues/46) with text and files between native clients. Follow the Wayland compatibility sequence below before the panel and Focus redesign. Preserve Super drags and leave compositor borders and future window controls open.
+Verify [client-initiated move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) with [Firefox and GTK](README.md#test-native-move-and-resize) in the updated session. Check [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) with an [unsaved document](README.md#test-altf4). Verify [parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44) with the [GTK file chooser](README.md#test-native-dialogs). Preserve Super drags and leave compositor borders and future window controls open.
+
+Next build the [shared Iced theme and component gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) for the panel and Focus.
 
 Prioritize daily use in Amélie across milestone boundaries. Check each change in the installed session. Use [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) for background and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
 
 1. **Input** · [Super opens Focus #19](https://github.com/ziacik/amelie-desktop/issues/19) → [Touchpad taps and natural scrolling #20](https://github.com/ziacik/amelie-desktop/issues/20) → [Brightness keys #37](https://github.com/ziacik/amelie-desktop/issues/37) → [Volume and mute keys #38](https://github.com/ziacik/amelie-desktop/issues/38) → [Clipboard text #36](https://github.com/ziacik/amelie-desktop/issues/36) → [Native cursor #21](https://github.com/ziacik/amelie-desktop/issues/21)
 2. **Desktop** · [Animated wallpapers #27](https://github.com/ziacik/amelie-desktop/issues/27) → [Show desktop with Super+D #26](https://github.com/ziacik/amelie-desktop/issues/26)
 3. **Laptop essentials** · [Battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) → [Keyboard layout #47](https://github.com/ziacik/amelie-desktop/issues/47) → [Screen lock #22](https://github.com/ziacik/amelie-desktop/issues/22) → [Safe suspend and resume #23](https://github.com/ziacik/amelie-desktop/issues/23)
-4. **Wayland application compatibility** · [Move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) → [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) → [Parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44) → [Drag and drop #46](https://github.com/ziacik/amelie-desktop/issues/46)
+4. **Wayland application compatibility** · [Move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) → [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) → [Parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44)
 5. **Panel and Focus** · [Theme and gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) → [Accessible controls #16](https://github.com/ziacik/amelie-desktop/issues/16) → [D2 grid and panel #17](https://github.com/ziacik/amelie-desktop/issues/17) → [Alt+Tab preview #28](https://github.com/ziacik/amelie-desktop/issues/28) → [Local app and window search #29](https://github.com/ziacik/amelie-desktop/issues/29)
 6. **Screenshots** · [Print Screen #25](https://github.com/ziacik/amelie-desktop/issues/25)
 7. **Codex** · [Typed app and window actions #30](https://github.com/ziacik/amelie-desktop/issues/30) → [General desktop proposals #31](https://github.com/ziacik/amelie-desktop/issues/31) → [Conversational answers #32](https://github.com/ziacik/amelie-desktop/issues/32) → [Multi-step requests #33](https://github.com/ziacik/amelie-desktop/issues/33)
 
 Confirm lock before enabling suspend. Preserve the battery indicator when migrating the panel. Chat can proceed independently after #14 and #17. Multi-step requests require #31.
 
-**Paused** · [XDG activation #45](https://github.com/ziacik/amelie-desktop/issues/45). Revisit when a specific workflow needs a focus handoff. Opening a link alone may not mean the user wants to switch applications.
+**Paused**
+
+- [XDG activation #45](https://github.com/ziacik/amelie-desktop/issues/45). Revisit when a specific workflow needs a focus handoff. Opening a link alone may not mean the user wants to switch applications.
+- [Drag and drop #46](https://github.com/ziacik/amelie-desktop/issues/46). Revisit when a daily workflow needs it.
 
 ## Milestones
 
