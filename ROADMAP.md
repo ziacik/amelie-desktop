@@ -49,6 +49,10 @@ Confirm lock before enabling suspend. Chat can proceed independently after #14 a
 | M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Measure latency, memory and battery. |
 | M6 · Workspace tools | Evaluate an edge shelf, opt-in project restore, contextual actions and editable automation rules. |
 
+## Long-term direction
+
+[A desktop you can rewrite](VISION.md#a-desktop-you-can-rewrite) has no scheduled milestone yet. Demonstrate a change to the compositor's source requested in Focus. Build and test it in isolation, then let the user try it in a nested desktop and approve the build for the next session. Verify that the user can recover the previous build from outside a broken session and retain local changes across an upstream update.
+
 ## Original milestone issues
 
 ### M0
