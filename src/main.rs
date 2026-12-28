@@ -5,10 +5,12 @@ use proposal::{Proposal, Reply};
 mod battery;
 mod catalog;
 mod feedback;
+mod gallery;
 mod palette;
 mod snapshot;
 mod ui;
 
+use amelie_desktop::theme::{Fade, Motion};
 use chrono::{DateTime, Local};
 use iced::{
 	Color, Event, Size, Subscription, Task, Theme,
@@ -72,6 +74,7 @@ struct Desktop {
 	waiting: bool,
 	proposal: Proposal,
 	palette: palette::Palette,
+	motion: Motion,
 	mode: Mode,
 	open: bool,
 	reveal: Option<std::time::Instant>,
@@ -189,6 +192,7 @@ impl Desktop {
 			generation: 0,
 			waiting: false,
 			proposal: Proposal::Idle,
+			motion: Motion::preference(),
 			palette: palette::Palette::new(mode == Mode::Preview),
 			open: mode != Mode::Panel,
 			reveal: None,
@@ -328,7 +332,7 @@ impl Desktop {
 					self.confirm_logout = true;
 				}
 			}
-			Msg::Sample => self.palette.refresh(),
+			Msg::Sample => self.palette.refresh(self.motion),
 			Msg::Fade => self.palette.advance(),
 			Msg::Tick => {
 				self.now = Local::now();
@@ -369,8 +373,8 @@ impl Desktop {
 				}
 			}
 			Msg::Focus => {
-				self.reveal = Some(std::time::Instant::now());
-				self.progress = 0.;
+				self.reveal = (self.motion == Motion::Full).then(std::time::Instant::now);
+				self.progress = Fade::Open.progress(self.motion, Duration::ZERO);
 				return operation::focus("query");
 			}
 			Msg::Animate => {
@@ -379,9 +383,8 @@ impl Desktop {
 				}
 
 				if let Some(start) = self.reveal {
-					let t = (start.elapsed().as_secs_f32() / 0.18).min(1.);
-					self.progress = 1. - (1. - t).powi(3);
-					if t >= 1. {
+					self.progress = Fade::Open.progress(self.motion, start.elapsed());
+					if self.progress >= 1. {
 						self.reveal = None;
 					}
 				}
@@ -403,8 +406,10 @@ impl Desktop {
 			}
 			Msg::Horizontal(n) if self.query.is_empty() => return self.update(Msg::Step(n)),
 			Msg::Step(n) if self.results.len() > 1 => {
-				self.offset = (self.offset + n as f32).clamp(-1.5, 1.5);
-				self.slide = Some((std::time::Instant::now(), self.offset));
+				if self.motion == Motion::Full {
+					self.offset = (self.offset + n as f32).clamp(-1.5, 1.5);
+					self.slide = Some((std::time::Instant::now(), self.offset));
+				}
 				self.selected =
 					(self.selected as isize + n).rem_euclid(self.results.len() as isize) as usize;
 				self.error = None;
@@ -534,9 +539,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 		"preview" => Mode::Preview,
 		"panel" | "smithay-panel" => Mode::Panel,
 		"launcher" | "fixture" | "codex" | "smithay-focus" => Mode::Launcher,
+		"gallery" if args.len() == 0 => return gallery::run(),
+		"gallery-snapshots" if args.len() == 1 => {
+			return gallery::save(PathBuf::from(args.next().unwrap()));
+		}
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
-			println!("amelie-desktop [preview | panel [OUTPUT] | launcher | snapshot FILE.png]");
+			println!(
+				"amelie-desktop [preview | panel [OUTPUT] | launcher | snapshot FILE.png | gallery | gallery-snapshots DIR]"
+			);
 			return Ok(());
 		}
 		_ => return Err("Unknown command. Run amelie-desktop --help".into()),
@@ -671,6 +682,19 @@ mod tests {
 			}
 		}
 	}
+	#[test]
+	fn reduced_motion_focus_and_navigation_are_immediate() {
+		let mut d = Desktop::new(Mode::Panel);
+		d.motion = Motion::Reduced;
+		d.results = vec![0, 1];
+		let _ = d.update(Msg::Focus);
+		let _ = d.update(Msg::Step(1));
+		assert_eq!(d.selected, 1);
+		assert_eq!(d.progress, 1.);
+		assert_eq!(d.offset, 0.);
+		assert!(d.reveal.is_none() && d.slide.is_none());
+	}
+
 	#[test]
 	fn navigation_keeps_the_caret_free_and_settles_after_reversing() {
 		let mut d = Desktop::new(Mode::Panel);

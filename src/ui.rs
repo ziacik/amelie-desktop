@@ -295,9 +295,7 @@ fn orbit(d: &Desktop, width: f32) -> Ui<'_> {
 		if x < side / 2. || x > width - side / 2. {
 			continue;
 		}
-		let y = 69.
-			+ scale * (distance * distance * 7. + (1. - emphasis) * 19.)
-			+ (1. - d.progress) * 35.;
+		let y = 69. + scale * (distance * distance * 7. + (1. - emphasis) * 19.);
 		let tile = button(container(icon(app, size, alpha)).center(side))
 			.padding(0)
 			.style(move |_, status| {
@@ -490,12 +488,10 @@ fn launcher(d: &Desktop) -> Ui<'_> {
 	if let Some(error) = &d.error {
 		body = body.push(text(error).color(ACCENT).size(15));
 	}
-	let content = container(body).width(Fill).align_bottom(Fill).padding(
-		iced::Padding::default()
-			.bottom(18. * d.progress)
-			.left(14)
-			.right(14),
-	);
+	let content = container(body)
+		.width(Fill)
+		.align_bottom(Fill)
+		.padding(iced::Padding::default().bottom(18.).left(14).right(14));
 	mouse_area(content)
 		.on_scroll(|change| match change {
 			mouse::ScrollDelta::Lines { x, y } => Msg::Step(if x.abs() > y.abs() {

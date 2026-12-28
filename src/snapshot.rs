@@ -9,26 +9,36 @@ pub fn save(path: String) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn render(path: String, state: &Desktop) -> Result<(), Box<dyn std::error::Error>> {
+	save_view(path, ui::view(state), &Theme::Dark, Size::new(1440, 900), 1)
+}
+
+pub fn save_view<Message>(
+	path: impl AsRef<std::path::Path>,
+	view: iced::Element<'_, Message>,
+	theme: &Theme,
+	logical: Size<u32>,
+	scale: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
 	let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
 		Font::DEFAULT,
 		16.into(),
 		Some("tiny-skia"),
 	))
 	.ok_or("Missing software renderer")?;
-	let size = Size::new(1440u32, 900u32);
+	let size = Size::new(logical.width * scale, logical.height * scale);
 	let mut ui = UserInterface::build(
-		ui::view(state),
-		Size::new(1440., 900.),
+		view,
+		Size::new(logical.width as f32, logical.height as f32),
 		Cache::default(),
 		&mut renderer,
 	);
 	ui.draw(
 		&mut renderer,
-		&Theme::Dark,
+		theme,
 		&Style::default(),
 		mouse::Cursor::Unavailable,
 	);
-	let pixels = renderer.screenshot(size, 1., Color::BLACK);
+	let pixels = renderer.screenshot(size, scale as f32, Color::BLACK);
 	image::save_buffer_with_format(
 		path,
 		&pixels,

@@ -25,6 +25,20 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland desktop.
 - F1 through F7 open visible apps from left to right. Page Up and Page Down jump seven places.
 - Press Escape or click outside the launcher to dismiss it. Click **Amélie** to reopen it.
 
+## Try the Iced gallery
+
+```sh
+cargo run --locked -- gallery
+cargo run --locked -- gallery-snapshots target/gallery
+```
+
+The [gallery](src/gallery.rs) shows a sample panel and two fictional windows. Use Left, Right, Tab or a click to change the selection. Hover the other title to see both cues together. Esc exits. No applications open and no provider runs.
+
+- **P** toggles the fixed accent and the current Amélie wallpaper palette. The wallpaper image stays fixed. The gallery checks once per second. With missing, neutral or low-contrast data expect “Náhradná farba” and a mint outline.
+- **M** toggles the 80 ms hover fade. In “Bez pohybu” the fill changes immediately. Set `AMELIE_REDUCED_MOTION=1` before starting the gallery, preview or shell to disable transitions from startup. The gallery toggle affects only its window.
+
+The second command works without a display. Open `gallery-1x.png` and `gallery-2x.png` for the Montmartre scene. Compare `focus-1x.png` and `focus-2x.png` with the [approved checks](DESIGN.md#design-checks). Expect two lines per title, a bold selection and a 2 or 4 physical pixel outline. See [ADR 0049](docs/decisions/0049-gallery.md) for the rendering conditions.
+
 ## Run the nested compositor
 
 In a Wayland session with EGL and OpenGL ES 3, run:
@@ -346,7 +360,7 @@ The [Smithay playback test](compositor/src/wallpaper/tests.rs) uses a private so
 ./scripts/check.sh
 ```
 
-Checks formatting, runs Clippy with warnings as errors, runs the test suite, builds the binary and renders `target/preview.png` with Iced's software renderer. The snapshot uses the local app catalogue, icons and clock. No display server is needed. The standalone build checks also need the development libraries listed under [hardware testing](#test-smithay-on-one-monitor). Installation tests use temporary directories. Tests use the standard Linux utilities `gio` and `/usr/bin/touch`.
+Checks formatting, runs Clippy with warnings as errors, runs the test suite, builds the binary and renders `target/preview.png` with Iced's software renderer. The preview uses the local app catalogue, icons and clock. The check also renders the [gallery](#try-the-iced-gallery) twice and compares the PNGs byte for byte. No display server is needed. The standalone build checks also need the development libraries listed under [hardware testing](#test-smithay-on-one-monitor). Installation tests use temporary directories. Tests use the standard Linux utilities `gio` and `/usr/bin/touch`.
 
 Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on the keyboard API of `winit-core 0.31.0-beta.2`.
 
@@ -357,3 +371,5 @@ The windowed preview uses `assets/montmartre.png`. The Wayland overlay uses whic
 ## License
 
 Amélie uses the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). It permits commercial use and redistribution subject to its terms and excludes Anthropic, PBC and related parties as defined in the license.
+
+The bundled [Adwaita Sans subsets](assets/fonts/README.md) use the [SIL Open Font License 1.1](assets/fonts/OFL.txt).

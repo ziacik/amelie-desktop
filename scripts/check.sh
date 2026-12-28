@@ -10,6 +10,16 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked
 target/debug/amelie-desktop snapshot target/preview.png
+target/debug/amelie-desktop gallery-snapshots target/gallery
+repeat=$(mktemp -d)
+trap 'rm -rf -- "$repeat"' EXIT
+mkdir "$repeat/empty"
+printf '<fontconfig><dir>%s/empty</dir><cachedir>%s/cache</cachedir></fontconfig>\n' "$repeat" "$repeat" > "$repeat/fonts.conf"
+FONTCONFIG_FILE="$repeat/fonts.conf" XDG_DATA_DIRS="$repeat/empty" TZ=Pacific/Honolulu AMELIE_REDUCED_MOTION=1 \
+	target/debug/amelie-desktop gallery-snapshots "$repeat"
+for name in {focus,gallery}-{1,2}x.png; do
+	cmp "target/gallery/$name" "$repeat/$name"
+done
 ./scripts/test-wallpaper.sh session/wallpaper
 cargo clippy --locked -p amelie-compositor --features standalone --all-targets -- -D warnings
 cargo test --locked -p amelie-compositor --features standalone

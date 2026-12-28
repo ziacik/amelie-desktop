@@ -65,6 +65,6 @@ The static checks show successive keyboard selections on #FAFAFA and #080B10 wit
 | Accent | 11.59 | 7.76 | 7.29 |
 | Error | 8.96 | 6.00 | 5.64 |
 
-Verify actual keyboard navigation, reduced-motion settings and live palette fallback in the [Iced gallery](https://github.com/ziacik/amelie-desktop/issues/15). Keep implementation screenshots separate from the references.
+Verify keyboard navigation, reduced motion and live palette fallback in the [Iced gallery](README.md#try-the-iced-gallery) from [#15](https://github.com/ziacik/amelie-desktop/issues/15). The [theme](src/theme.rs) checks accent text on each fill above and on cards. Keep implementation screenshots separate from the references.
 
 For the remaining surfaces, check the panel, switcher, settings, notifications and OSD together on bright, dark and busy wallpapers. Identify active windows without compositor borders. Show the snap destination before release. Keep icon weight, spacing and control heights consistent across surfaces.

@@ -16,6 +16,8 @@ The standalone compositor advertises [DMA-BUF feedback](docs/decisions/0037-wall
 
 In the installed session, [Super+L and Zamknúť](docs/decisions/0036-session-lock.md) immediately isolate the seat and replace the whole desktop scene with an opaque clear and private lock surfaces. The compositor checks completed page flips on every output before confirming the lock. The [locker](session/video/src/bin/amelie-lock/main.rs) plays its own copy of the selected wallpaper and verifies the current UID through PAM. The compositor retains the lock on client failure and restores focus only after authenticated unlock.
 
+The [Iced theme](src/theme.rs) defines logical sizes, text roles, surface styles, motion and accent contrast. The [gallery](src/gallery.rs) runs independently of the desktop state. Its interactive mode can read the [same wallpaper samples](src/palette.rs) as the panel and Focus. [Fixed renders](docs/decisions/0049-gallery.md) bypass live inputs.
+
 ## Target boundaries
 
 | Owner | Responsibility |

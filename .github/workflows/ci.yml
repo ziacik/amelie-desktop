@@ -19,3 +19,7 @@ jobs:
         with:
           name: preview
           path: target/preview.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery
+          path: target/gallery/*.png

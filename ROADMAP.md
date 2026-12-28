@@ -18,7 +18,7 @@ The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-des
 
 Verify [client-initiated move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) with [Firefox and GTK](README.md#test-native-move-and-resize) in the updated session. Check [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) with an [unsaved document](README.md#test-altf4). Verify [parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44) with the [GTK file chooser](README.md#test-native-dialogs). Preserve Super drags and leave compositor borders and future window controls open.
 
-Next build the [shared Iced theme and component gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) for the panel and Focus.
+The [shared Iced theme and gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) support [offline review at two scales](README.md#try-the-iced-gallery). Next build [keyboard-accessible controls #16](https://github.com/ziacik/amelie-desktop/issues/16) in the gallery before migrating the panel and Focus in #17.
 
 Prioritize daily use in Amélie across milestone boundaries. Check each change in the installed session. Use [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) for background and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
 
