@@ -1,6 +1,6 @@
 # Amélie Desktop
 
-A small Rust desktop shell for Wayland. Focus opens a grid of pinned and frequently launched applications. Type to search the local catalog or explicitly request a proposal from the same field. The interface is in Slovak. The [Amélie login session](#sign-in-to-amelie) uses Smithay to manage windows, input and displays. Amélie uses Iced and the layer-shell protocol.
+A small Rust desktop shell for Wayland. Focus opens a grid of pinned and frequently launched applications. In Amélie, type to [find an open window or an installed app](#test-local-window-search). Use the same field to request a proposal explicitly. The interface is in Slovak. The [Amélie login session](#sign-in-to-amelie) uses Smithay to manage windows, input and displays. Amélie uses Iced and the layer-shell protocol.
 
 ## Project direction
 
@@ -23,7 +23,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland desktop.
 - Type a name or keyword. Search ignores accents and case.
 - Move with the arrows. While typing, Left and Right move the caret and Up and Down select a match. Enter or a click opens the application. F1 through F7 open the first seven entries. Page Up and Page Down jump seven places.
 - With an empty field, press Tab or click **Všetky aplikácie** for the alphabetical catalog. Scroll or use the arrows. The field stays in place. Esc returns home. Esc from home or search dismisses Focus. Click **Amélie** to reopen it.
-- Preview has no AI provider. The [offline exercise](#try-the-offline-focus-proposal) and [Codex trial](#try-codex-with-chatgpt) use the same field and separate review states.
+- Preview and a separately started `launcher` search apps only. Preview has no AI provider. The [offline exercise](#try-the-offline-focus-proposal) and [Codex trial](#try-codex-with-chatgpt) use the same field and separate review states.
 
 To choose pins, list up to seven desktop IDs, one per line without the `.desktop` suffix, in `$XDG_CONFIG_HOME/amelie/pins` (default `~/.config/amelie/pins`). For example, use `firefox` and `org.gnome.Nautilus`. Reopen the launcher to reload the file. [Defaults](src/catalog/home.rs) and then alphabetical order fill empty slots. Only installed, visible apps qualify.
 
@@ -50,7 +50,7 @@ Press **F2** or click “Ovládanie” for the [shared controls](src/controls.rs
 
 The second command works without a display. Open `gallery-1x.png` and `gallery-2x.png` for the Montmartre scene. Compare `focus-1x.png` and `focus-2x.png` with the [approved checks](DESIGN.md#design-checks). Expect two lines per title, a bold selection and a 2 or 4 physical pixel outline. Compare the `controls`, `invalid` and `dialog` pairs for simultaneous hover and focus, validation with disabled save, and initial focus on “Zrušiť”. See [ADR 0049](docs/decisions/0049-gallery.md) for the rendering conditions and [ADR 0050](docs/decisions/0050-controls.md) for keyboard routing.
 
-The [shell snapshots](src/snapshot.rs) use fixed sample applications with letter icons, status and time. Compare both scales of `home` with the [approved D2 home](docs/design/context/home.jpg). At 1920 × 1080 the panel starts at (450, 17) and Focus at (558, 230). Check `catalog` for fixed pins, `small` for four columns, `results` and `share` for the same field position, and `panel` for volume feedback during logout confirmation. The live preview uses local icons. Neither snapshot export nor typing calls Codex.
+The [shell snapshots](src/snapshot.rs) use fixed sample applications with letter icons, status and time. Compare both scales of `home` with the [approved D2 home](docs/design/context/home.jpg). At 1920 × 1080 the panel starts at (450, 17) and Focus at (558, 230). Check `catalog` for fixed pins, `small` for four columns, `results` and `share` for the same field position, and `panel` for volume feedback during logout confirmation. Compare `windows`, `windows-small` and `attached` for duplicate titles, stacked cards and a removable selection with previews disabled. The live preview uses local icons. Neither snapshot export nor typing calls Codex.
 
 ## Run the nested compositor
 
@@ -126,7 +126,7 @@ WAYLAND_DISPLAY=amelie-12345 foot -a firefox -T Inbox &
 WAYLAND_DISPLAY=amelie-12345 foot -a firefox -T Calendar &
 ```
 
-Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. The [fixture](fixtures/activate.tsv) holds one sample input, a display name and matching Wayland application IDs. There is no model or network call. Ordinary typing still searches installed apps.
+Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. The [fixture](fixtures/activate.tsv) holds one sample input, a display name and matching Wayland application IDs. There is no model or network call. Ordinary typing searches installed apps and live windows. To restrict the proposal to the current matches, type `fire`, press Tab and then type the instruction.
 
 Use ↑ or ↓ and Enter to choose a window. Check the target, then press Esc to cancel or Enter to activate. With one match the review appears immediately. To test a stale target, close the chosen terminal from outside the nested window and open another with the same title before confirming. The review should report that the selected window closed. A new Ctrl+Enter takes a fresh snapshot.
 
@@ -140,11 +140,11 @@ cargo build --locked
 target/debug/amelie-compositor --focus-codex
 ```
 
-Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm activation separately. Editing requires a fresh review. The normal compositor and `--focus-fixture` never start Codex.
+Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm activation separately. Editing requires a fresh review. Local search and `--focus-fixture` never start Codex.
 
 Focus gives Codex the reviewed line (up to 120 characters) and a fixed [classification instruction](src/provider.rs) over standard input. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
 
-After 45 seconds, a failed login or an unsupported answer, local search remains available. Only a successful single `ACTIVATE_FIREFOX` answer can start window discovery. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
+After 45 seconds, a failed login or an unsupported answer, local search remains available. Only a single `ACTIVATE_FIREFOX` answer can start an action proposal. An attached group limits the local choices to its original handles. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
 
 ### Automated checks
 
@@ -155,6 +155,8 @@ cargo build --locked
 ./scripts/build-video.sh
 ./scripts/test-compositor.sh
 ```
+
+The [Focus test](compositor/src/focus/tests.rs) uses a temporary catalog and colored Wayland clients with the same title. It checks the composed pixels, pointer activation, group membership, stale selection and separate launch actions. Inspect `target/focus-windows.png`, `target/focus-attached.png`, `target/focus-stale.png` and `target/focus-small.png`. The [session tests](compositor/src/tests.rs) switch between duplicate terminal titles, type into a GTK entry selected by title and check the exact text sent to a fake Codex process.
 
 The [pointer test](compositor/src/cursor/tests.rs) uses a private Wayland connection and surfaceless EGL. It checks shape requests, a client image spanning two outputs, hotspot changes, frame callbacks, hiding, restoration and the built-in arrow at the screen edge.
 
@@ -188,6 +190,16 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 2. Type part of a name. Check local results, use arrows and launch with Enter. Reopen and try a click. Open Focus again, type a synthetic line, press Ctrl+Enter and check the exact text and provider. Esc cancels before sending and preserves the line. Another Esc returns typing to the previous window.
 3. Check the [battery](#test-battery-status), [US/SK button](#test-slovak-input) and [volume keys](#test-audio-keys). The panel should stay centered with wallpaper visible around the ends. Check **Odhlásiť sa** then **Zrušiť**. Confirm logout only after saving work.
 
+### Test local window search
+
+Use Super in the [updated Amélie session](#sign-in-to-amelie) or F7 in the [offline nested trial](#try-the-offline-focus-proposal). For duplicate titles, start both test terminals with `-T Inbox`. Keep a window from another app open too. Search works offline without a provider account.
+
+1. Type `fire`. Expect one card per matching window above a separate **Otvoriť aplikáciu** row for an installed Firefox. Identical titles have different numbers. Use ↓ and Enter to switch to the second window. Type there, then reopen Focus and click the first card. Verify that typing reaches that window. Try part of a title from the other app.
+2. Select the app row and press Enter for the ordinary launch. With a matching Firefox desktop entry that advertises **Nové okno**, press Ctrl+N to request a new window. An app without that action should offer no such shortcut and Ctrl+N should explain why.
+3. With two matching windows, press Tab or click **Vybrať obe okná**. The field should show their count. Type a short instruction. Open a third matching window from outside the nested desktop or with a delayed launch. The selection must stay at two. Press Esc or click × to remove it. Backspace also works on an empty instruction.
+4. Repeat with a short-lived terminal, for example `foot -a firefox -T Inbox sleep 15 &`. When it exits, expect **Vybrané okno už nie je dostupné.** Enter must leave the other windows alone. Remove the selection and choose again. While Focus stays open, a new window with the same title must have a different number.
+5. Check the [title-only preference](#test-the-window-switcher) and a narrow output. The query stays fixed while the cards scroll. Selecting windows keeps titles, handles and previews local. Ctrl+Enter starts a separate [proposal flow](#try-codex-with-chatgpt).
+
 ### Test the window switcher
 
 1. [Install the updated session and sign in](#sign-in-to-amelie). Open three overlapping windows with distinct titles, A, B and C in that order. Start in C on a wide display. Hold Alt and press Tab. Expect **Otvorené okná**, **2 z 3**, a mint outline and a check on B. C should still be in front and named in the panel.
@@ -195,7 +207,7 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 3. Repeat without Esc. Release Alt over B and type. B should be in front, named in the panel and receiving keys. A quick Alt+Tab should return directly to C.
 4. For a closing candidate, run `foot -T Test sleep 10 &` in a terminal. Click the original terminal and hold Alt+Tab over Test until it exits. The switcher should disappear and releasing Alt should leave typing in the original terminal. With only one window the shortcut does nothing.
 
-Set `AMELIE_PRIVATE_APPS=foot,firefox` before starting the compositor to suppress thumbnails for those Wayland app IDs. Use `AMELIE_PRIVATE_APPS='*'` for titles only. This affects the switcher only. Window titles remain visible and private browsing modes are not detected automatically.
+Set `AMELIE_PRIVATE_APPS=foot,firefox` before starting the compositor to suppress thumbnails for those Wayland app IDs. Use `AMELIE_PRIVATE_APPS='*'` for titles only. The same preference applies to Focus cards. Window titles remain visible and private browsing modes are not detected automatically.
 
 The [native client test](compositor/src/tests/native/switcher.rs) checks key delivery, panel updates, host focus loss and stack order. The [render test](compositor/src/switcher/tests.rs) writes `target/switcher.png` from three synthetic terminals. Compare it with the [reference](docs/design/surfaces/switcher.jpg). The third card deliberately uses the title-only fallback.
 

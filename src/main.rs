@@ -1,24 +1,22 @@
 mod provider;
 use provider::{Intent, Plan, Planner};
 mod proposal;
-use proposal::{Proposal, Reply};
+use amelie_desktop::focus::{Handle, Reply, Request, Thumbnail, Window};
+use proposal::Proposal;
+use search::{Local as LocalSearch, Target};
 mod battery;
 mod catalog;
 mod feedback;
 mod gallery;
 mod grid;
 mod palette;
+mod search;
 mod snapshot;
 mod ui;
 
 use amelie_desktop::theme::{self, Fade, Motion};
 use chrono::{DateTime, Local};
-use iced::{
-	Color, Event, Size, Subscription, Task, Theme,
-	keyboard::{self, Key, key::Named},
-	time,
-	widget::operation,
-};
+use iced::{Color, Event, Size, Subscription, Task, Theme, time, widget::operation};
 use iced_layershell::{
 	reexport::{Anchor, KeyboardInteractivity, Layer},
 	settings::{LayerShellSettings, StartMode},
@@ -41,6 +39,14 @@ enum Msg {
 	Ask,
 	Proposed(u64, Plan),
 	Planned(Option<Reply>),
+	Timeout(u64),
+	Windows(Vec<Window>),
+	PresentCards(Vec<Thumbnail>),
+	Activate(Handle),
+	Attach(Vec<Handle>),
+	Detach,
+	NewWindow,
+	Open(usize),
 	Tick,
 	Sample,
 	Fade,
@@ -102,6 +108,10 @@ struct Desktop {
 	feedback: Option<feedback::Notice>,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
+	local: LocalSearch,
+	connection: Option<std::sync::mpsc::SyncSender<Request>>,
+	drawn_previews: Vec<Thumbnail>,
+	previews_pending: bool,
 	selected: usize,
 	query: String,
 	error: Option<String>,
@@ -228,6 +238,10 @@ impl Desktop {
 			layout: None,
 			feedback: None,
 			results: home.items(),
+			local: LocalSearch::default(),
+			connection: None,
+			drawn_previews: vec![],
+			previews_pending: false,
 			home,
 			apps,
 			selected: 0,
@@ -255,16 +269,16 @@ impl Desktop {
 	}
 
 	fn search(&mut self, query: String) {
+		self.local.quick_enter = false;
 		self.proposal = Proposal::Idle;
 		self.confirm_hover = false;
 		self.catalog = false;
-		self.results = if query.trim().is_empty() {
-			self.home.items()
-		} else {
-			catalog::search(&self.apps, &query)
-		};
 		self.confirm_logout = false;
 		self.query = query;
+		if self.local.attached.is_none() {
+			self.local.stale = false;
+		}
+		self.refresh_results();
 		self.scroll_y = 0.;
 		self.hovered = None;
 		self.hover_start = None;
@@ -273,10 +287,12 @@ impl Desktop {
 	}
 
 	fn close(&mut self) -> Task<Msg> {
+		self.open = false;
+		self.local.quick_enter = false;
 		if self.mode == Mode::Launcher {
 			return iced::exit();
 		}
-		self.open = false;
+		self.local = LocalSearch::default();
 		self.reveal = None;
 		self.search(String::new());
 		Task::none()
@@ -288,13 +304,23 @@ impl Desktop {
 
 	fn update(&mut self, msg: Msg) -> Task<Msg> {
 		match msg {
+			Msg::PresentCards(visible) if visible == self.thumbnails() => {
+				self.present_cards(visible);
+			}
 			Msg::ConfirmHover(hover) => self.confirm_hover = hover,
-			Msg::DismissFocus => return iced::exit(),
+			Msg::Windows(windows) => return self.windows(windows),
+			Msg::Timeout(id) if self.waiting && self.generation == id => {
+				self.connection = None;
+				return self.update(Msg::Planned(None));
+			}
+			Msg::DismissFocus => return self.close(),
 			Msg::Proposed(id, plan) => {
 				if id == self.generation && matches!(self.proposal, Proposal::Planning { .. }) {
 					self.proposal = Proposal::Idle;
 					match plan {
-						Ok(Intent::ActivateFirefox) => return self.request(0),
+						Ok(Intent::ActivateFirefox) => {
+							return self.request(Request::Propose(self.local.selection().to_vec()));
+						}
 						Err(message) => self.error = Some(message.into()),
 					}
 				}
@@ -305,6 +331,9 @@ impl Desktop {
 				match reply {
 					None => {
 						self.planner = None;
+						self.local = LocalSearch::default();
+						self.refresh_results();
+						self.selected = 0;
 						if matches!(current, Proposal::Loading | Proposal::Sending) {
 							self.error = Some(
 								"Odpoveď neprišla. Vyhľadávanie aplikácií funguje ďalej.".into(),
@@ -314,10 +343,20 @@ impl Desktop {
 					Some(Reply::Activated) if matches!(current, Proposal::Sending) => {
 						return self.close();
 					}
-					Some(Reply::Error(message)) if !matches!(current, Proposal::Idle) => {
-						self.error = Some(message.into())
+					Some(
+						reply @ (Reply::Stale | Reply::Expired | Reply::Denied | Reply::NoMatch),
+					) if !matches!(current, Proposal::Idle) => {
+						let message = match reply {
+							Reply::Stale => "Okno už nie je otvorené. Vyber iné.",
+							Reply::Expired => "Čas na potvrdenie vypršal. Skús to znova.",
+							Reply::NoMatch => "Žiadne zodpovedajúce okno nie je otvorené.",
+							_ => "Akcia nie je povolená.",
+						};
+						self.error = Some(message.into());
 					}
-					Some(Reply::Choices(mut rows)) if matches!(current, Proposal::Loading) => {
+					Some(Reply::Choices(mut rows))
+						if !rows.is_empty() && matches!(current, Proposal::Loading) =>
+					{
 						self.proposal = if rows.len() == 1 {
 							Proposal::Review(rows.remove(0), 1)
 						} else {
@@ -342,13 +381,20 @@ impl Desktop {
 				self.proposal = Proposal::Review(rows[*i].clone(), (*i + 1) as u8)
 			}
 			Msg::Run if let Proposal::Review(_, choice) = self.proposal => {
-				return self.request(choice);
+				return self.request(Request::Confirm(choice));
 			}
+			Msg::Ask if self.local.stale && self.local.attached.is_some() => {}
 			Msg::Ask if self.open && !self.waiting && matches!(self.proposal, Proposal::Idle) => {
+				self.local.quick_enter = false;
 				self.confirm_hover = false;
 				return self.ask();
 			}
 			Msg::Run
+			| Msg::Activate(_)
+			| Msg::Open(_)
+			| Msg::Attach(_)
+			| Msg::Detach
+			| Msg::NewWindow
 			| Msg::Select(_)
 			| Msg::Shortcut(_)
 			| Msg::Catalog
@@ -430,6 +476,7 @@ impl Desktop {
 					}
 				}
 			}
+			Msg::Close if self.local.attached.is_some() => return self.detach(),
 			Msg::Close if self.catalog => return self.update(Msg::Catalog),
 			Msg::Close => return self.close(),
 			Msg::Toggle if self.open => return self.close(),
@@ -444,7 +491,7 @@ impl Desktop {
 			Msg::Resize(size) => {
 				self.size = size;
 				if self.open && matches!(self.proposal, Proposal::Idle) {
-					return Task::batch([operation::focus("query"), self.navigate(0, false)]);
+					return Task::batch([operation::focus("query"), self.reveal_selection()]);
 				}
 			}
 			Msg::Scrolled(y) => self.scroll_y = y,
@@ -457,7 +504,21 @@ impl Desktop {
 				self.hovered = None;
 				self.hover_start = None;
 			}
-			Msg::Catalog if self.query.trim().is_empty() => {
+			Msg::Detach => return self.detach(),
+			Msg::Attach(handles) => {
+				if let Some(group) = self
+					.local
+					.groups
+					.iter()
+					.find(|g| g.items.iter().map(|w| w.handle).eq(handles.iter().copied()))
+				{
+					return self.attach(group.start);
+				}
+				self.error = Some("Zoznam okien sa zmenil. Vyber znova.".into());
+			}
+			Msg::Catalog if self.local.attached.is_some() || self.local.stale => {}
+			Msg::Catalog if !self.query.trim().is_empty() => return self.attach(self.selected),
+			Msg::Catalog => {
 				self.catalog = !self.catalog;
 				self.results = if self.catalog {
 					self.home
@@ -478,32 +539,67 @@ impl Desktop {
 				self.error = None;
 				return self.navigate(0, false);
 			}
-			Msg::Horizontal(n) if self.query.is_empty() => return self.navigate(n, false),
+			Msg::Horizontal(n) if self.query.is_empty() => {
+				return self.navigate(n, false);
+			}
 			Msg::Step(n) => return self.navigate(n, true),
 			Msg::Page(delta) => return self.navigate(delta * PAGE as isize, false),
-			Msg::Shortcut(slot) if slot < PAGE && slot < self.results.len() => {
+			Msg::Shortcut(slot) if slot < PAGE && slot < self.result_count() => {
 				return self.update(Msg::Select(slot));
 			}
-			Msg::Select(i) if i < self.results.len() => {
+			Msg::Select(i) if i < self.result_count() => {
 				self.selected = i;
+				self.local.stale = false;
 				return self.update(Msg::Run);
 			}
-			Msg::Run if self.open => {
-				if let Some(&app) = self.results.get(self.selected) {
-					match self.apps[app].launch() {
-						Ok(()) => {
-							if self.mode == Mode::Launcher {
-								self.apps[app].record_launch();
-							}
-							return self.close();
-						}
-						Err(e) => self.error = Some(e),
-					}
+			Msg::Run if self.open && !self.local.stale => {
+				if self.connection.is_some()
+					&& !self.local.received
+					&& !self.query.trim().is_empty()
+				{
+					self.local.quick_enter = true;
+					return Task::none();
+				}
+				match self.target(self.selected) {
+					Some(Target::Window(handle)) => return self.update(Msg::Activate(handle)),
+					Some(Target::App(app)) => return self.update(Msg::Open(app)),
+					None => {}
 				}
 			}
+			Msg::Activate(handle) if self.open => {
+				return self.request(Request::Activate(handle));
+			}
+			Msg::NewWindow if self.open && !self.local.stale => {
+				if let Some(app) = self.selected_app() {
+					return self.launch(app, true);
+				}
+				self.error = Some("Vyber aplikáciu, ktorá ponúka nové okno.".into());
+			}
+			Msg::Open(app) if self.open => return self.launch(app, false),
 			_ => {}
 		}
 		Task::none()
+	}
+
+	fn launch(&mut self, app: usize, new_window: bool) -> Task<Msg> {
+		let app = &self.apps[app];
+		let result = if new_window {
+			app.open_new()
+		} else {
+			app.launch()
+		};
+		match result {
+			Ok(()) => {
+				if self.mode == Mode::Launcher {
+					app.record_launch();
+				}
+				self.close()
+			}
+			Err(error) => {
+				self.error = Some(error);
+				Task::none()
+			}
+		}
 	}
 
 	fn subscription(&self) -> Subscription<Msg> {
@@ -511,37 +607,11 @@ impl Desktop {
 			Mode::Launcher => Subscription::none(),
 			_ => time::every(Duration::from_secs(3)).map(|_| Msg::Tick),
 		};
-		let keys = if self.open {
+		let window = if self.open {
 			iced::event::listen_with(|event, _, _| match event {
 				Event::Window(
 					iced::window::Event::Opened { size, .. } | iced::window::Event::Resized(size),
 				) => Some(Msg::Resize(size)),
-				Event::Keyboard(keyboard::Event::KeyPressed {
-					key: Key::Named(key),
-					modifiers,
-					repeat,
-					..
-				}) => match key {
-					Named::Tab if !repeat => Some(Msg::Catalog),
-					Named::Escape => Some(Msg::Close),
-					Named::ArrowLeft => Some(Msg::Horizontal(-1)),
-					Named::ArrowRight => Some(Msg::Horizontal(1)),
-					Named::ArrowUp => Some(Msg::Step(-1)),
-					Named::ArrowDown => Some(Msg::Step(1)),
-					Named::Enter if repeat => None,
-					Named::Enter if modifiers.control() => Some(Msg::Ask),
-					Named::Enter => Some(Msg::Run),
-					Named::PageDown => Some(Msg::Page(1)),
-					Named::PageUp => Some(Msg::Page(-1)),
-					Named::F1 => Some(Msg::Shortcut(0)),
-					Named::F2 => Some(Msg::Shortcut(1)),
-					Named::F3 => Some(Msg::Shortcut(2)),
-					Named::F4 => Some(Msg::Shortcut(3)),
-					Named::F5 => Some(Msg::Shortcut(4)),
-					Named::F6 => Some(Msg::Shortcut(5)),
-					Named::F7 => Some(Msg::Shortcut(6)),
-					_ => None,
-				},
 				_ => None,
 			})
 		} else {
@@ -567,21 +637,20 @@ impl Desktop {
 		} else {
 			Subscription::none()
 		};
-		Subscription::batch([clock, keys, motion, sample, fade, resize])
+		// A queued redraw can belong to the previous selection. Only present
+		// the slots captured for that frame, never those of a subsequent edit.
+		let visible = self.thumbnails();
+		let cards = if self.connection.is_some()
+			&& (self.previews_pending || self.drawn_previews != visible)
+		{
+			iced::window::frames()
+				.with(visible)
+				.map(|(slots, _)| Msg::PresentCards(slots))
+		} else {
+			Subscription::none()
+		};
+		Subscription::batch([clock, window, motion, sample, fade, resize, cards])
 	}
-}
-
-// Observe the compositor closing its end without consuming proposal replies.
-fn focus_dismissal() -> Task<Msg> {
-	use rustix::event::{PollFd, PollFlags, poll};
-	let (tx, rx) = futures::channel::oneshot::channel();
-	std::thread::spawn(move || {
-		let stdin = std::io::stdin();
-		let mut fds = [PollFd::new(&stdin, PollFlags::RDHUP)];
-		while poll(&mut fds, None) == Err(rustix::io::Errno::INTR) {}
-		let _ = tx.send(());
-	});
-	Task::perform(rx, |_| Msg::DismissFocus)
 }
 
 fn settings(mode: Mode, output: Option<String>) -> LayerShellSettings {
@@ -666,7 +735,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 		None
 	};
 	let panel_channel = command == "smithay-panel";
-	let focus_channel = command == "smithay-focus";
+
+	let focus_channel = matches!(command.as_str(), "smithay-focus" | "codex" | "fixture");
 	let planner = match command.as_str() {
 		"fixture" => Some(Planner::Fixture),
 		"codex" | "smithay-focus" => Some(Planner::Codex),
@@ -681,7 +751,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 				return (d, Task::batch([t, panel_updates()]));
 			}
 			if focus_channel {
-				return (d, Task::batch([t, focus_dismissal()]));
+				if let Ok((connection, events)) = proposal::connect() {
+					d.connection = Some(connection);
+					return (d, Task::batch([t, events]));
+				}
+				d.planner = None;
 			}
 			(d, t)
 		},

@@ -41,7 +41,7 @@ struct Request {
 
 pub struct Worker {
 	jobs: mpsc::Sender<Arc<Request>>,
-	private: String,
+	pub(super) private: String,
 }
 
 impl Worker {
@@ -135,6 +135,15 @@ impl Mapped {
 }
 
 impl Desktop {
+	pub fn preview_window(&self, id: WindowId) -> Option<&Mapped> {
+		let worker = self.switcher.as_ref()?;
+		let w = self.windows.iter().find(|w| w.id == id)?;
+		(!self.locked()
+			&& !w.committed_geometry.size.is_empty()
+			&& w.preview_allowed(&worker.private))
+		.then_some(w)
+	}
+
 	pub fn cancel_switch(&mut self) {
 		self.redraw |= self.selection.take().is_some();
 	}
@@ -241,39 +250,14 @@ impl Desktop {
 			return Ok(None);
 		};
 		let mut previews = Vec::new();
-		let private = &self.switcher.as_ref().unwrap().private;
 		for (slot, card) in request.cards.iter().enumerate() {
-			if !card.preview {
-				continue;
+			if card.preview
+				&& let Some(w) = self.preview_window(selection.order[layout.first + slot])
+			{
+				let (x, y, width, height) = layout.preview(slot);
+				let target = Rect::new(origin + Position::from((x, y)), (width, height).into());
+				w.add_thumbnail(renderer, target, output, &mut previews);
 			}
-			let id = selection.order[layout.first + slot];
-			let Some(w) = self.windows.iter().find(|w| w.id == id) else {
-				continue;
-			};
-			let (x, y, width, height) = layout.preview(slot);
-			let bounds = w.committed_geometry;
-			if bounds.size.is_empty() || width <= 0 || height <= 0 || !w.preview_allowed(private) {
-				continue;
-			}
-			let scale =
-				(width as f64 / bounds.size.w as f64).min(height as f64 / bounds.size.h as f64);
-			let size = bounds.size.to_f64().upscale(scale).to_i32_round();
-			let pos =
-				origin + Position::from((x + (width - size.w) / 2, y + (height - size.h) / 2));
-			let clip = Rect::new(pos, size).to_physical(1);
-			let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-				render_elements_from_surface_tree(
-					renderer,
-					w.surface.wl_surface(),
-					(pos - bounds.loc).to_physical(1),
-					1.,
-					1.,
-					Kind::Unspecified,
-				);
-			previews.extend(tree.into_iter().filter_map(|element| {
-				let scaled = RescaleRenderElement::from_element(element, clip.loc, scale);
-				CropRenderElement::from_element(scaled, 1., clip)
-			}));
 		}
 		let mut backdrop = screen.area;
 		backdrop.loc -= viewport.loc;
@@ -285,11 +269,50 @@ impl Desktop {
 	}
 }
 
+impl Mapped {
+	/// Crop after scaling so a scrolled preview cannot cover the query or footer.
+	pub fn add_thumbnail(
+		&self,
+		renderer: &mut GlesRenderer,
+		target: Rect,
+		clip: Rect,
+		previews: &mut Previews,
+	) {
+		let bounds = self.committed_geometry;
+		if target.size.is_empty() {
+			return;
+		}
+		let scale = (target.size.w as f64 / bounds.size.w as f64)
+			.min(target.size.h as f64 / bounds.size.h as f64);
+		let size = bounds.size.to_f64().upscale(scale).to_i32_round();
+		let pos = target.loc
+			+ Position::from(((target.size.w - size.w) / 2, (target.size.h - size.h) / 2));
+		let Some(visible) = Rect::new(pos, size).intersection(clip) else {
+			return;
+		};
+		let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+			render_elements_from_surface_tree(
+				renderer,
+				self.surface.wl_surface(),
+				(pos - bounds.loc).to_physical(1),
+				1.,
+				1.,
+				Kind::Unspecified,
+			);
+		previews.extend(tree.into_iter().filter_map(|element| {
+			let scaled = RescaleRenderElement::from_element(element, pos.to_physical(1), scale);
+			CropRenderElement::from_element(scaled, 1., visible.to_physical(1))
+		}));
+	}
+}
+
+pub type Previews =
+	Vec<CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>>;
+
 pub struct Overlay {
 	pub backdrop: Rect,
 	pub sheet: CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
-	pub previews:
-		Vec<CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>>,
+	pub previews: Previews,
 }
 
 #[cfg(test)]

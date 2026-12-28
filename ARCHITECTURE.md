@@ -18,7 +18,9 @@ In the installed session, [Super+L and Zamknúť](docs/decisions/0036-session-lo
 
 The [Iced theme](src/theme.rs) defines logical sizes, text roles, surface styles, motion and accent contrast. The [controls](src/controls.rs) share [keyboard and pointer actions](docs/decisions/0050-controls.md). Each surface owns its tab order. The [gallery](src/gallery.rs) runs independently of the desktop state. Its interactive mode can read the [same wallpaper samples](src/palette.rs) as the panel and Focus. [Fixed renders](docs/decisions/0049-gallery.md) bypass live inputs.
 
-The preview and launcher render the same [Focus surface](src/ui/focus.rs). [Grid geometry](src/grid.rs) drives layout, arrow navigation and scrolling. A local [home ranking](src/catalog/home.rs) resolves pins and counts against visible XDG entries. The fixed field filters apps locally and enters the existing proposal flow only on explicit request. See [ADR 0051](docs/decisions/0051-focus-grid.md).
+The preview and launcher render the same [Focus surface](src/ui/focus.rs). [Grid geometry](src/grid.rs) drives layout, arrow navigation and scrolling. A local [home ranking](src/catalog/home.rs) resolves pins and counts against visible XDG entries. The [fixed field](docs/decisions/0051-focus-grid.md) searches the catalog and, in a compositor-launched Focus, [live windows](src/search.rs). Only explicit input enters the proposal flow.
+
+The [private Focus channel](docs/decisions/0053-focus-search.md) carries window metadata and per-launcher handles. The [compositor](compositor/src/focus/preview.rs) resolves them against the live session. It draws permitted surface trees directly into visible card bounds, sharing the [Alt+Tab renderer](compositor/src/switcher.rs). The shell receives no preview pixels. Tab freezes the matching handles. A missing member invalidates the group until the user removes it.
 
 ## Target boundaries
 
@@ -30,7 +32,7 @@ The preview and launcher render the same [Focus surface](src/ui/focus.rs). [Grid
 | Action dispatcher | Validate typed requests, authorize the caller, route to the owner and return observed results. |
 | Optional agent | Translate explicit intent into proposals through a local or hosted provider. Run outside the compositor. |
 
-The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously before discovery. General IPC transport and provider SDKs remain open.
+The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously after a sharing review. Local discovery uses the manual dispatcher. A provider answer can request a separate, restricted set of action candidates. General IPC transport and provider SDKs remain open.
 
 ## First action contract
 
@@ -42,7 +44,7 @@ The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract.
 
 [Session handles](docs/decisions/0010-action-handles.md) expire with their objects. A title can help a person choose a window. It cannot authorize or uniquely identify a target.
 
-1. Focus filters “fire” locally against permitted candidates. Enter activates the selected match. Tab can capture a group of live handles for a subsequent instruction. Never reselect by title. The contract below covers one target per operation. Group execution remains open.
+1. Focus filters “fire” locally against permitted candidates. Enter activates a selected window or launches a selected app. Ctrl+N invokes an advertised new-window action. Tab can capture a group of live handles for a subsequent instruction. Never reselect by title. The contract below covers one target per operation. Group execution remains open.
 2. A fixture planner first, then an optional provider, proposes a typed action. Only explicitly shared fields may cross the provider boundary. Prefer resolving opaque references locally.
 3. The shell displays the exact target and permits cancellation. The dispatcher derives caller identity from the trusted entry point, checks the grant, session state and target lifetime, then consumes a one-use approval for the agent mutation.
 4. The compositor performs the same operation as a manual activation. Report success only after focus and stacking agree. On stale target, denial or timeout show the actual state and allow a fresh selection. Never retry a mutation blindly.

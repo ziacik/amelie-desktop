@@ -1,3 +1,4 @@
+pub(super) mod capture;
 mod native;
 use super::*;
 use amelie_actions::{Action, ActionError, Outcome};
@@ -20,6 +21,27 @@ impl Drop for TestClient {
 		let _ = self.0.kill();
 		let _ = self.0.wait();
 	}
+}
+
+fn dialog_client(dir: &std::path::Path, display: impl AsRef<std::ffi::OsStr>) -> TestClient {
+	TestClient(
+		Command::new("/usr/bin/python3")
+			.arg(concat!(
+				env!("CARGO_MANIFEST_DIR"),
+				"/../scripts/dialog-probe.py"
+			))
+			.arg("--test")
+			.current_dir(dir)
+			.env_remove("WAYLAND_SOCKET")
+			.env("XDG_RUNTIME_DIR", dir)
+			.env("HOME", dir)
+			.env("GSETTINGS_BACKEND", "memory")
+			.env("GIO_USE_VFS", "local")
+			.env("WAYLAND_DISPLAY", display)
+			.env("GDK_BACKEND", "wayland")
+			.spawn()
+			.unwrap(),
+	)
 }
 
 fn assert_active(desktop: &Desktop, id: WindowId) {
@@ -641,12 +663,9 @@ esac
 		let second = browser();
 		wait(&mut desktop, &|d| d.windows.len() == 3);
 		let selected = desktop.windows.last().unwrap().id;
-		use std::{
-			io::{Read, Write},
-			os::{fd::OwnedFd, unix::net::UnixStream},
-		};
+		use amelie_desktop::focus::{Event, Reply, Request, receive, send};
+		use std::os::{fd::OwnedFd, unix::net::UnixStream};
 		let (mut channel, child) = UnixStream::pair().unwrap();
-		channel.set_nonblocking(true).unwrap();
 		let mut overlay = TestClient(
 			Command::new(shell)
 				.arg(mode)
@@ -663,21 +682,60 @@ esac
 		tap(&mut desktop, 73);
 		assert!(!desktop.launch_focus);
 		let mut preview = focus::Preview::new(overlay.0.id());
-		let rows = preview.request(&mut desktop, 0).unwrap();
-		assert_eq!(rows.lines().count(), 2);
-		assert_ne!(rows.lines().next(), rows.lines().nth(1));
+		let windows = preview.windows(&mut desktop).unwrap();
+		assert_eq!(windows.len(), 3);
+		assert_ne!(windows[0].handle, windows[1].handle);
+		let attached = vec![windows[0].handle, windows[1].handle];
+		let Reply::Choices(rows) = preview
+			.request(&mut desktop, Request::Propose(attached.clone()))
+			.unwrap()
+		else {
+			panic!()
+		};
+		assert_eq!(rows.len(), 2);
+		assert_ne!(rows[0], rows[1]);
 		drop(first);
 		wait(&mut desktop, &|d| d.windows.len() == 2);
 		let replacement = browser();
 		wait(&mut desktop, &|d| d.windows.len() == 3);
 		let before = desktop.windows.last().unwrap().id;
 		assert_eq!(
-			preview.request(&mut desktop, 2),
+			preview.request(&mut desktop, Request::Confirm(2)),
 			Err(ActionError::StaleWindow)
 		);
+		assert_eq!(
+			preview.request(&mut desktop, Request::Confirm(1)),
+			Err(ActionError::Denied)
+		);
+		let live = preview.windows(&mut desktop).unwrap();
+		assert_ne!(live[0].handle, attached[1]);
+		assert_eq!(live[1].handle, attached[0]);
+		assert_eq!(
+			preview.request(&mut desktop, Request::Activate(attached[1])),
+			Err(ActionError::StaleWindow)
+		);
+		assert_eq!(
+			preview.request(&mut desktop, Request::Propose(attached)),
+			Err(ActionError::StaleWindow)
+		);
+		let selection = if mode == "codex" {
+			vec![live[0].handle, live[1].handle]
+		} else {
+			Vec::new()
+		};
+		send(&mut channel, &Event::Windows(live)).unwrap();
 		assert_eq!(desktop.windows.last().unwrap().id, before);
 		assert!(desktop.exclusive.is_some());
-		assert_eq!(preview.request(&mut desktop, 1), Err(ActionError::Denied));
+		if mode == "codex" {
+			let start = Instant::now();
+			wait(&mut desktop, &|_| {
+				start.elapsed() > Duration::from_millis(350)
+			});
+			for key in [41, 31, 27, 26, 23] {
+				// fire, Tab
+				tap(&mut desktop, key);
+			}
+		}
 		// Type "aktivuj firefox", then request, select and confirm through Iced.
 		for code in [38, 45, 28, 31, 55, 30, 44, 65, 41, 31, 27, 26, 41, 32, 53] {
 			tap(&mut desktop, code);
@@ -698,21 +756,29 @@ esac
 			ask(&mut desktop);
 			tap(&mut desktop, 36);
 		}
-		let reader = &channel;
-		let received = |expected| {
-			move |_: &Desktop| {
-				let mut byte = [0];
-				match (&*reader).read(&mut byte) {
-					Ok(1) => {
-						assert_eq!(byte[0], expected);
-						true
-					}
-					Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
-					other => panic!("channel: {other:?}"),
+		// The display pump enforces the deadline while the shell is drawing.
+		// Keep the reader alive between proposal and confirmation.
+		let mut reader = channel.try_clone().unwrap();
+		let (tx, rx) = std::sync::mpsc::channel();
+		thread::spawn(move || {
+			while let Ok(request) = receive::<Request>(&mut reader) {
+				if !matches!(request, Request::Thumbnails(_)) && tx.send(request).is_err() {
+					break;
 				}
 			}
+		});
+		let receive_request = &rx;
+		let received = |expected| {
+			move |_: &Desktop| match receive_request.try_recv() {
+				Ok(actual) => {
+					assert_eq!(actual, expected);
+					true
+				}
+				Err(std::sync::mpsc::TryRecvError::Empty) => false,
+				Err(_) => panic!("{mode} Focus disconnected before {expected:?}"),
+			}
 		};
-		wait(&mut desktop, &received(0));
+		wait(&mut desktop, &received(Request::Propose(selection.clone())));
 		if mode == "codex" {
 			assert_eq!(
 				std::fs::read_to_string(dir.path().join("calls")).unwrap(),
@@ -722,10 +788,22 @@ esac
 			assert_eq!(request.lines().nth(1), Some("aktivuj firefox"));
 			assert!(!request.contains("Inbox"));
 		}
-		let rows = preview.request(&mut desktop, 0).unwrap();
-		(&channel)
-			.write_all(format!("{rows}\n").as_bytes())
+		let later = (mode == "codex").then(browser);
+		if later.is_some() {
+			wait(&mut desktop, &|d| d.windows.len() == 4);
+		}
+		let rows = preview
+			.request(&mut desktop, Request::Propose(selection))
 			.unwrap();
+		// A replacement must have the same number on its card and in review.
+		let Reply::Choices(labels) = &rows else {
+			panic!()
+		};
+		assert_eq!(
+			labels,
+			&["Firefox · okno 4 · Inbox", "Firefox · okno 1 · Inbox"]
+		);
+		send(&mut channel, &Event::Reply(rows)).unwrap();
 		let start = Instant::now();
 		wait(&mut desktop, &|_| {
 			start.elapsed() > Duration::from_millis(350)
@@ -733,14 +811,18 @@ esac
 		tap(&mut desktop, 116);
 		tap(&mut desktop, 36);
 		tap(&mut desktop, 36);
-		wait(&mut desktop, &received(2));
-		let result = preview.request(&mut desktop, 2).unwrap();
-		channel.write_all(format!("{result}\n").as_bytes()).unwrap();
+		wait(&mut desktop, &received(Request::Confirm(2)));
+		let result = preview.request(&mut desktop, Request::Confirm(2)).unwrap();
+		send(&mut channel, &Event::Reply(result)).unwrap();
 		wait(&mut desktop, &|d| d.visible_layers.is_empty());
 		assert!(overlay.0.wait().unwrap().success());
 		assert_active(&desktop, selected);
-		assert_eq!(preview.request(&mut desktop, 2), Err(ActionError::Denied));
+		assert_eq!(
+			preview.request(&mut desktop, Request::Confirm(2)),
+			Err(ActionError::Denied)
+		);
 		drop(overlay);
+		drop(later);
 		drop(replacement);
 		drop(second);
 		wait(&mut desktop, &|d| {
@@ -1048,13 +1130,14 @@ fn three_outputs_move_disconnect_restore_and_reconnect() {
 }
 
 #[test]
-#[ignore = "requires built shell and a Wayland runtime directory"]
+#[ignore = "requires built shell, GTK 3, PyGObject, foot and a Wayland runtime directory"]
 fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	use calloop::timer::{TimeoutAction, Timer};
 	use smithay::backend::input::ButtonState;
 	let mut server = Server::new((), Signals::new(&[]).unwrap()).unwrap();
 	let desktop = &mut server.state.desktop;
 	desktop.configure_nested((960, 600).into(), 1);
+	desktop.switcher.as_mut().unwrap().private.clear();
 	desktop.focus_mode = Some("smithay-focus");
 	server
 		.events
@@ -1217,6 +1300,69 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	wait(&mut server, &|d| {
 		d.launcher.is_none() && d.exclusive.is_none()
 	});
+	assert_active(&server.state.desktop, id);
+	// Search across applications. Identical titles are two independent targets.
+	let display_name = server.name.clone();
+	let dir = tempfile::tempdir().unwrap();
+	let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+	let gtk = dialog_client(dir.path(), runtime.join(&display_name));
+	wait(&mut server, &|d| d.windows.len() == 2);
+	let gtk_id = server.state.desktop.windows[1].id;
+	let note = || {
+		TestClient(
+			Command::new("foot")
+				.args([
+					"-c",
+					"/dev/null",
+					"-a",
+					"amelie-probe",
+					"-T",
+					"Žltý zošit",
+					"sleep",
+					"60",
+				])
+				.env("WAYLAND_DISPLAY", &display_name)
+				.env_remove("WAYLAND_SOCKET")
+				.spawn()
+				.unwrap(),
+		)
+	};
+	let first = note();
+	wait(&mut server, &|d| d.windows.len() == 3);
+	let first_id = server.state.desktop.windows[2].id;
+	let second = note();
+	wait(&mut server, &|d| d.windows.len() == 4);
+	tap(&mut server, 133);
+	wait(&mut server, &|d| d.exclusive.is_some());
+	for key in [52, 46, 28, 29] {
+		// zlty
+		tap(&mut server, key);
+	}
+	wait(&mut server, &|d| {
+		d.launcher.as_ref().is_some_and(|l| l.thumbnails.len() == 2)
+	});
+	tap(&mut server, 116);
+	tap(&mut server, 36);
+	wait(&mut server, &|d| {
+		d.launcher.is_none() && d.exclusive.is_none()
+	});
+	assert_active(&server.state.desktop, first_id);
+
+	// Switch from the terminal to a real GTK entry by part of its title.
+	tap(&mut server, 133);
+	wait(&mut server, &|d| d.exclusive.is_some());
+	for key in [40, 31, 38, 46, 32, 42, 65, 41, 10, 36] {
+		// dialog f1, Enter
+		tap(&mut server, key);
+	}
+	wait(&mut server, &|d| {
+		d.launcher.is_none() && d.exclusive.is_none()
+	});
+	assert_eq!(server.state.desktop.windows.last().unwrap().id, gtk_id);
+	tap(&mut server, 38); // a
+	wait(&mut server, &|_| dir.path().join("typed").exists());
+	drop((first, second, gtk));
+	wait(&mut server, &|d| d.windows.len() == 1);
 	assert_active(&server.state.desktop, id);
 	click(&mut server, 290.);
 	let start = Instant::now();

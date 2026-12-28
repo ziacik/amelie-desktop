@@ -94,6 +94,23 @@ fn specimen() -> Desktop {
 	d
 }
 
+fn window_results(preview: bool) -> Desktop {
+	use amelie_desktop::focus::{Handle, Window};
+	let mut d = specimen();
+	let _ = d.update(crate::Msg::Windows(
+		[7, 9]
+			.map(|id| Window {
+				handle: Handle(id),
+				app_id: "firefox".into(),
+				title: "Inbox".into(),
+				preview,
+			})
+			.into(),
+	));
+	d.search("fire".into());
+	d
+}
+
 pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error::Error>> {
 	let mut d = specimen();
 	let save = |name: &str, d: &Desktop, size| {
@@ -112,6 +129,13 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	save("catalog", &d, Size::new(1024, 720))?;
 	d.search("fire".into());
 	save("results", &d, small)?;
+	// Composited previews are covered by the native Wayland test. These
+	// specimens exercise the title-only layout used for private applications.
+	let mut windows = window_results(false);
+	save("windows", &windows, Size::new(1920, 1080))?;
+	save("windows-small", &windows, small)?;
+	let _ = windows.update(crate::Msg::Catalog);
+	save("attached", &windows, Size::new(1920, 1080))?;
 	d.search("Prepni ma do Firefoxu".into());
 	d.proposal = crate::Proposal::Share;
 	save("share", &d, small)?;
@@ -136,6 +160,96 @@ mod tests {
 	};
 	use iced::{Font, Renderer, mouse};
 	use iced_runtime::user_interface::{Cache, UserInterface};
+
+	#[test]
+	fn an_older_redraw_cannot_publish_new_or_obsolete_preview_slots() {
+		use amelie_desktop::focus::Request;
+		let mut d = window_results(true);
+		let (tx, rx) = std::sync::mpsc::sync_channel(4);
+		d.connection = Some(tx);
+		let wide = d.thumbnails();
+		let _ = d.update(Msg::Resize(Size::new(540., 480.)));
+		let compact = d.thumbnails();
+		let _ = d.update(Msg::PresentCards(wide));
+		assert!(rx.try_recv().is_err());
+		let _ = d.update(Msg::PresentCards(compact.clone()));
+		assert!(rx.try_recv().is_err());
+		let _ = d.update(Msg::PresentCards(compact.clone()));
+		assert_eq!(rx.try_recv().unwrap(), Request::Thumbnails(compact));
+		let _ = d.update(Msg::Step(1));
+		let next = d.thumbnails();
+		let _ = d.update(Msg::PresentCards(next.clone()));
+		assert_eq!(rx.try_recv().unwrap(), Request::Thumbnails(vec![]));
+		let _ = d.update(Msg::PresentCards(next.clone()));
+		assert_eq!(rx.try_recv().unwrap(), Request::Thumbnails(next));
+		let _ = d.update(Msg::Ask);
+		let _ = d.update(Msg::PresentCards(Vec::new()));
+		let _ = d.update(Msg::PresentCards(Vec::new()));
+		assert_eq!(rx.try_recv().unwrap(), Request::Thumbnails(vec![]));
+	}
+
+	#[test]
+	fn live_cards_align_with_the_preview_slots_and_click_by_handle() {
+		use amelie_desktop::focus::Handle;
+		let mut d = window_results(true);
+		let slots = d.thumbnails();
+		assert_eq!(slots.len(), 2);
+		assert_eq!(
+			(slots[0].x, slots[0].y, slots[0].width, slots[0].height),
+			(593, 401, 344, 204)
+		);
+		assert_eq!(slots[1].x, 983);
+		let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
+			Font::DEFAULT,
+			16.into(),
+			Some("tiny-skia"),
+		))
+		.unwrap();
+		let mut view = UserInterface::build(ui::view(&d), d.size, Cache::default(), &mut renderer);
+		let mut click = |x, y| {
+			let mut messages = vec![];
+			let _ = view.update(
+				&[
+					Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+					Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+				],
+				mouse::Cursor::Available(Point::new(x, y)),
+				&mut renderer,
+				&mut clipboard::Null,
+				&mut messages,
+			);
+			messages
+		};
+		assert!(
+			click(700., 490.)
+				.iter()
+				.any(|m| matches!(m, Msg::Activate(Handle(7))))
+		);
+		assert!(
+			click(1100., 490.)
+				.iter()
+				.any(|m| matches!(m, Msg::Activate(Handle(9))))
+		);
+		assert!(
+			click(1220., 355.)
+				.iter()
+				.any(|m| matches!(m, Msg::Attach(ids) if ids == &[Handle(7), Handle(9)]))
+		);
+		assert!(click(745., 770.).iter().any(|m| matches!(m, Msg::Open(_))));
+		drop(view);
+		let _ = d.update(Msg::Resize(Size::new(540., 480.)));
+		assert_eq!(d.thumbnails().len(), 1);
+		let _ = d.update(Msg::Step(1));
+		assert!(d.scroll_y > 0.);
+		let slots = d.thumbnails();
+		assert_eq!(slots.last().unwrap().handle, Handle(9));
+		assert!(
+			slots.last().unwrap().y + slots.last().unwrap().height
+				<= slots.last().unwrap().clip_bottom
+		);
+		let _ = d.update(Msg::Ask);
+		assert!(d.thumbnails().is_empty());
+	}
 
 	#[test]
 	fn home_matches_d2_and_the_query_stays_put_across_views() {

@@ -1,17 +1,6 @@
 use super::*;
-use crate::{
-	render,
-	tests::{TestClient, TestDisplay, chord},
-};
-use smithay::{
-	backend::input::KeyState::Pressed,
-	backend::{
-		egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
-		renderer::{Bind, ExportMem, Offscreen, gles::GlesRenderbuffer},
-	},
-	input::keyboard::Keycode,
-	utils::Rectangle,
-};
+use crate::tests::{TestClient, TestDisplay, capture, chord};
+use smithay::{backend::input::KeyState::Pressed, input::keyboard::Keycode};
 use std::{
 	process::Command,
 	time::{Duration, Instant},
@@ -68,31 +57,8 @@ fn composed_switcher() -> Result<()> {
 		assert!(start.elapsed() < Duration::from_secs(10));
 	}
 	let d = &mut state.desktop;
-	let screen = &d.screens[0];
-	let size = screen.rect.size.to_buffer(1, Transform::Normal);
-	// SAFETY: this test owns the surfaceless context on this thread.
-	let egl = unsafe { EGLDisplay::new(EGLSurfacelessDisplay)? };
-	let mut renderer = unsafe { GlesRenderer::new(EGLContext::new(&egl)?)? };
-	let mut target: GlesRenderbuffer = renderer.create_buffer(Fourcc::Abgr8888, size)?;
-	let mut frame = renderer.bind(&mut target)?;
-	let _ = render(
-		d,
-		&mut renderer,
-		&mut frame,
-		screen.rect,
-		Transform::Normal,
-		None,
-	)?;
-	let mapping =
-		renderer.copy_framebuffer(&frame, Rectangle::from_size(size), Fourcc::Abgr8888)?;
-	let pixels = renderer.map_texture(&mapping)?;
-	image::save_buffer(
-		std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/switcher.png"),
-		pixels,
-		1920,
-		1080,
-		image::ColorType::Rgba8,
-	)?;
+	let mut renderer = capture::renderer()?;
+	let pixels = capture::frame(d, &mut renderer, "switcher.png")?;
 	let pixel = |x: usize, y: usize| &pixels[(y * 1920 + x) * 4..][..3];
 	let accent = [117, 239, 208];
 	assert_eq!(pixel(960, 409), accent);

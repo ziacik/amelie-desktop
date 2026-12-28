@@ -2,7 +2,7 @@
 mod binding;
 
 use crate::theme::{self, Type};
-use binding::Binding;
+use binding::{Binding, KeyHandler};
 use iced::{
 	Alignment::Center,
 	Color, Element, Fill, Theme, border,
@@ -134,7 +134,7 @@ impl<M: Clone + 'static> Control<M> {
 					..Default::default()
 				}
 			});
-		self.bind(target.into(), Some(Box::new(key)))
+		self.bind(target.into(), Some(KeyHandler::Action(Box::new(key))))
 	}
 
 	pub fn button(self, label: &'static str, action: M, primary: bool) -> Element<'static, M> {
@@ -160,7 +160,7 @@ impl<M: Clone + 'static> Control<M> {
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
 	) -> Element<'static, M> {
-		self.field(id, placeholder, value, edit, false)
+		self.field(id, placeholder, value, edit, Type::Panel, None)
 	}
 
 	/// A Focus query lives directly on the surface, beside the selection.
@@ -170,8 +170,24 @@ impl<M: Clone + 'static> Control<M> {
 		placeholder: &str,
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
+		attached: bool,
+		shortcut: impl Fn(&iced::keyboard::Event) -> Option<M> + 'static,
 	) -> Element<'static, M> {
-		self.field(id, placeholder, value, edit, true)
+		self.field(
+			id,
+			placeholder,
+			value,
+			edit,
+			if attached {
+				Type::QueryWithSelection
+			} else {
+				Type::Query
+			},
+			Some(KeyHandler::Query {
+				id,
+				shortcut: Box::new(shortcut),
+			}),
+		)
 	}
 
 	fn field(
@@ -180,10 +196,12 @@ impl<M: Clone + 'static> Control<M> {
 		placeholder: &str,
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
-		query: bool,
+		role: Type,
+		key: Option<KeyHandler<M>>,
 	) -> Element<'static, M> {
 		let state = self.state;
-		let (size, height, face) = if query { Type::Query } else { Type::Panel }.metrics();
+		let query = matches!(role, Type::Query | Type::QueryWithSelection);
+		let (size, height, face) = role.metrics();
 		let input = text_input(placeholder, value)
 			.id(id)
 			.on_input_maybe((!state.disabled).then_some(edit))
@@ -210,7 +228,7 @@ impl<M: Clone + 'static> Control<M> {
 				value: theme::TEXT,
 				selection: theme::KEY,
 			});
-		self.bind(input.into(), None)
+		self.bind(input.into(), key)
 	}
 
 	pub fn switch(self, label: &'static str, on: bool, toggle: M) -> Element<'static, M> {
@@ -269,7 +287,7 @@ impl<M: Clone + 'static> Control<M> {
 			.style(move |t: &Theme| container::background(state.fill()).border(state.border(t)));
 		self.bind(
 			content.into(),
-			Some(Box::new(move |key, _| {
+			Some(KeyHandler::Action(Box::new(move |key, _| {
 				Some(change(match key {
 					Named::Home => 0,
 					Named::End => 100,
@@ -277,7 +295,7 @@ impl<M: Clone + 'static> Control<M> {
 					Named::ArrowRight | Named::ArrowUp => (value + 1).min(100),
 					_ => return None,
 				}))
-			})),
+			}))),
 		)
 	}
 }

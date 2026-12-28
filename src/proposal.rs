@@ -1,9 +1,11 @@
 use crate::provider::Provider;
 use crate::{Desktop, Msg};
+use amelie_desktop::focus::{Event, Request, receive, send};
 use iced::Task;
 use std::{
-	io::{self, BufRead, BufReader, Write},
+	io,
 	os::{fd::AsFd, unix::net::UnixStream},
+	sync::mpsc,
 	time::Duration,
 };
 
@@ -21,63 +23,60 @@ pub enum Proposal {
 	Sending,
 }
 
-#[derive(Clone)]
-pub enum Reply {
-	Choices(Vec<String>),
-	Activated,
-	Error(&'static str),
-}
-
-impl std::fmt::Debug for Reply {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.write_str("Focus reply")
-	}
-}
-
-fn exchange(choice: u8) -> io::Result<Reply> {
-	let stream = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-	stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-	read_reply(stream, choice)
-}
-
-fn read_reply(mut stream: UnixStream, choice: u8) -> io::Result<Reply> {
-	stream.write_all(&[choice])?;
-	let mut lines = BufReader::new(stream).lines();
-	let mut rows = Vec::new();
-	loop {
-		let row = lines.next().ok_or(io::ErrorKind::UnexpectedEof)??;
-		if row.is_empty() {
-			break;
+pub fn connect() -> io::Result<(mpsc::SyncSender<Request>, Task<Msg>)> {
+	let mut reader = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+	let mut writer = reader.try_clone()?;
+	let (requests, outgoing) = mpsc::sync_channel::<Request>(16);
+	let (tx, rx) = futures::channel::mpsc::unbounded();
+	std::thread::spawn(move || {
+		for request in outgoing {
+			if send(&mut writer, &request).is_err() {
+				break;
+			}
 		}
-		rows.push(row);
-	}
-	Ok(match rows.first().map(String::as_str) {
-		Some("ok") if choice != 0 => Reply::Activated,
-		Some("stale") => Reply::Error("Okno už nie je otvorené. Vyber iné."),
-		Some("expired") => Reply::Error("Čas na potvrdenie vypršal. Skús to znova."),
-		Some("denied") => Reply::Error("Akcia nie je povolená."),
-		None => Reply::Error("Žiadne zodpovedajúce okno nie je otvorené."),
-		_ if choice == 0 => Reply::Choices(rows),
-		_ => return Err(io::ErrorKind::InvalidData.into()),
-	})
+	});
+	std::thread::spawn(move || {
+		while let Ok(event) = receive(&mut reader) {
+			let message = match event {
+				Event::Windows(windows) => Msg::Windows(windows),
+				Event::Reply(reply) => Msg::Planned(Some(reply)),
+			};
+			if tx.unbounded_send(message).is_err() {
+				return;
+			}
+		}
+		let _ = tx.unbounded_send(Msg::DismissFocus);
+	});
+	Ok((requests, Task::stream(rx)))
 }
 
 impl Desktop {
-	pub fn request(&mut self, choice: u8) -> Task<Msg> {
+	pub fn request(&mut self, request: Request) -> Task<Msg> {
+		if self.waiting {
+			return Task::none();
+		}
+		let discovery = matches!(request, Request::Propose(_));
+		if !self
+			.connection
+			.as_ref()
+			.is_some_and(|channel| channel.try_send(request).is_ok())
+		{
+			self.error = Some("Okná nie sú dostupné. Skús znova otvoriť Focus.".into());
+			self.proposal = Proposal::Idle;
+			return Task::none();
+		}
 		self.waiting = true;
 		self.error = None;
-		self.proposal = if choice == 0 {
+		self.proposal = if discovery {
 			Proposal::Loading
 		} else {
 			Proposal::Sending
 		};
-		let (tx, rx) = futures::channel::oneshot::channel();
-		std::thread::spawn(move || {
-			let _ = tx.send(exchange(choice));
-		});
+		self.generation += 1;
+		let id = self.generation;
 		Task::perform(
-			async move { rx.await.ok().and_then(Result::ok) },
-			Msg::Planned,
+			async { tokio::time::sleep(Duration::from_secs(2)).await },
+			move |_| Msg::Timeout(id),
 		)
 	}
 
@@ -119,6 +118,7 @@ impl Desktop {
 mod tests {
 	use super::*;
 	use crate::{Mode, catalog::App};
+	use amelie_desktop::focus::Reply;
 
 	#[test]
 	fn cancelled_model_cannot_replace_new_plan() {
@@ -167,16 +167,10 @@ mod tests {
 		let _ = d.update(Msg::Planned(Some(Reply::Choices(vec!["A".into()]))));
 		assert!(matches!(d.proposal, Proposal::Idle));
 		d.proposal = Proposal::Loading;
-		let (stream, _silent_planner) = UnixStream::pair().unwrap();
-		stream
-			.set_read_timeout(Some(Duration::from_millis(20)))
-			.unwrap();
-		let reply = read_reply(stream, 0);
-		assert!(matches!(
-			reply.as_ref().unwrap_err().kind(),
-			io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-		));
-		let _ = d.update(Msg::Planned(reply.ok()));
+		d.waiting = true;
+		let _ = d.update(Msg::Timeout(d.generation + 1));
+		assert!(d.waiting && d.planner.is_some());
+		let _ = d.update(Msg::Timeout(d.generation));
 		assert!(d.planner.is_none());
 		assert!(d.error.is_some());
 		d.search("edi".into());

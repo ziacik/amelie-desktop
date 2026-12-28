@@ -1,4 +1,5 @@
 use super::{Ui, icon};
+mod windows;
 use crate::{
 	Desktop, Msg, Planner, Proposal,
 	grid::{FIRST_ROW, Grid, RESULT_PITCH, SECTION},
@@ -10,8 +11,51 @@ use amelie_desktop::{
 use iced::{
 	Alignment::Center,
 	Fill, Padding, Size,
+	keyboard::{self, Key, key::Named},
 	widget::{column, container, mouse_area, opaque, row, scrollable, space, svg, tooltip},
 };
+
+fn shortcut(event: &keyboard::Event, empty: bool, attached: bool, browsing: bool) -> Option<Msg> {
+	let keyboard::Event::KeyPressed {
+		key,
+		modifiers,
+		repeat,
+		..
+	} = event
+	else {
+		return None;
+	};
+	if let Key::Character(c) = key
+		&& c.eq_ignore_ascii_case("n")
+		&& *modifiers == keyboard::Modifiers::CTRL
+		&& !repeat
+	{
+		return Some(Msg::NewWindow);
+	}
+	let Key::Named(key) = key else { return None };
+	Some(match key {
+		Named::Tab if !repeat && !attached && browsing => Msg::Catalog,
+		Named::Backspace if !repeat && attached && empty && browsing => Msg::Detach,
+		Named::Escape => Msg::Close,
+		Named::ArrowLeft if empty => Msg::Horizontal(-1),
+		Named::ArrowRight if empty => Msg::Horizontal(1),
+		Named::ArrowUp => Msg::Step(-1),
+		Named::ArrowDown => Msg::Step(1),
+		Named::Enter if *repeat => return None,
+		Named::Enter if modifiers.control() => Msg::Ask,
+		Named::Enter => Msg::Run,
+		Named::PageDown => Msg::Page(1),
+		Named::PageUp => Msg::Page(-1),
+		Named::F1 => Msg::Shortcut(0),
+		Named::F2 => Msg::Shortcut(1),
+		Named::F3 => Msg::Shortcut(2),
+		Named::F4 => Msg::Shortcut(3),
+		Named::F5 => Msg::Shortcut(4),
+		Named::F6 => Msg::Shortcut(5),
+		Named::F7 => Msg::Shortcut(6),
+		_ => return None,
+	})
+}
 
 fn divider() -> Ui<'static> {
 	container(space())
@@ -26,15 +70,22 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 		focused: true,
 		..State::default()
 	};
+	let empty = d.query.is_empty();
+	let attached = d.local.attached.is_some();
+	let browsing = matches!(d.proposal, Proposal::Idle);
 	let input = Control::new(state, Msg::Editing, Msg::Editing, Msg::Editing).query(
 		"query",
-		if compact {
+		if attached {
+			"Zadaj pokyn…"
+		} else if compact {
 			"Hľadaj…"
 		} else {
 			"Hľadaj alebo sa opýtaj Amélie…"
 		},
 		&d.query,
 		Msg::Search,
+		attached,
+		move |event| shortcut(event, empty, attached, browsing),
 	);
 	let mark = svg(svg::Handle::from_memory(
 		include_bytes!("../../assets/spark.svg").as_slice(),
@@ -44,8 +95,13 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 	.style(|t: &iced::Theme, _| svg::Style {
 		color: Some(t.palette().primary),
 	});
+	let leading: Ui = if let Some(attached) = &d.local.attached {
+		windows::chip(attached, compact)
+	} else {
+		mark.into()
+	};
 	row![
-		mark,
+		leading,
 		input,
 		flat(
 			key("Esc"),
@@ -64,9 +120,11 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 }
 
 fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
-	let app = &d.apps[d.results[index]];
+	let id = d.results[index];
+	let index = index + d.local.count();
+	let app = &d.apps[id];
 	let state = State {
-		focused: d.selected == index,
+		focused: d.selected == index && !d.local.stale,
 		hover: (d.hovered == Some(index)).then_some(d.hover_fill),
 		..State::default()
 	};
@@ -84,7 +142,13 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 				.font(face)
 				.width(Fill)
 				.wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-			Type::Hint.text("Otvoriť").color(SECONDARY)
+			Type::Hint
+				.text(if d.local.groups.is_empty() {
+					"Otvoriť"
+				} else {
+					"Otvoriť aplikáciu"
+				})
+				.color(SECONDARY)
 		]
 		.padding([0., INSET])
 		.height(RESULT_PITCH - GAP)
@@ -108,7 +172,12 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 			.padding(Padding::default().top(5.))
 			.into()
 	};
-	let target = mouse_area(flat(content, Msg::Select(index), state))
+	let action = if list {
+		Msg::Open(id)
+	} else {
+		Msg::Select(index)
+	};
+	let target = mouse_area(flat(content, action, state))
 		.on_enter(Msg::Hover(index))
 		.on_exit(Msg::Leave(index));
 	if app.label() != app.name {
@@ -204,10 +273,29 @@ fn scroll(body: Ui<'_>) -> Ui<'_> {
 }
 
 fn local(d: &Desktop, grid: Grid, compact: bool) -> Ui<'_> {
-	if d.results.is_empty() {
+	if d.local.stale && d.local.attached.is_some() {
+		return container(
+			column![
+				Type::Section
+					.text("Vybrané okno už nie je dostupné.")
+					.color(ERROR),
+				flat(
+					hint("Esc", "Odstrániť výber"),
+					Msg::Detach,
+					State::default()
+				)
+				.padding(GAP),
+			]
+			.spacing(INSET)
+			.align_x(Center),
+		)
+		.center(Fill)
+		.into();
+	}
+	if d.result_count() == 0 {
 		return container(
 			Type::Hint
-				.text(if d.apps.is_empty() {
+				.text(if d.apps.is_empty() && d.query.trim().is_empty() {
 					"Nenašli sa žiadne aplikácie."
 				} else {
 					"Žiadne výsledky. Skús iný názov."
@@ -217,20 +305,25 @@ fn local(d: &Desktop, grid: Grid, compact: bool) -> Ui<'_> {
 		.center(Fill)
 		.into();
 	}
-	if d.query.trim().is_empty() {
+	if d.query.trim().is_empty() && d.local.attached.is_none() {
 		return browse(d, grid, compact);
+	}
+	let mut body = column![].width(Fill);
+	for group in &d.local.groups {
+		body = body.push(windows::group(d, grid, group));
+	}
+	if d.results.is_empty() {
+		return scroll(body.into());
 	}
 	let mut list = column![].spacing(GAP).padding([0., GROUP]);
 	for index in 0..d.results.len() {
 		list = list.push(tile(d, index, true));
 	}
 	scroll(
-		column![
-			section("Aplikácie · Miestne výsledky"),
-			list,
-			space().height(INSET)
-		]
-		.into(),
+		body.push(section("Aplikácie · Miestne výsledky"))
+			.push(list)
+			.push(space().height(INSET))
+			.into(),
 	)
 }
 
@@ -240,14 +333,34 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 		.align_y(Center)
 		.spacing(GAP)
 		.padding([0., if compact { INSET } else { TEXT_INSET }]);
+	if d.local.stale {
+		let message = if d.local.attached.is_some() {
+			"Výber sa nezmení automaticky."
+		} else {
+			"Okno už nie je dostupné. Vyber iné šípkami alebo kliknutím."
+		};
+		return line.push(Type::Hint.text(message).color(ERROR)).into();
+	}
 	if let Some(error) = &d.error {
 		return line
 			.push(Type::Section.text(format!("!  {error}")).color(ERROR))
 			.into();
 	}
-	if let Some(&app) = d.results.get(d.selected) {
-		line = line.push(hint("Enter", "Otvoriť"));
-		if d.query.is_empty() && d.apps[app].label() != d.apps[app].name {
+	let switching = d.group_at(d.selected).is_some();
+	if d.result_count() > 0 {
+		let new_window = d.local.attached.is_none()
+			&& d.selected_app()
+				.is_some_and(|app| d.apps[app].supports_new_window());
+		line = line.push(if compact && new_window && d.planner.is_some() {
+			key("Enter")
+		} else {
+			hint("Enter", if switching { "Prepnúť" } else { "Otvoriť" })
+		});
+		if let Some(app) = d.selected_app()
+			&& !switching
+			&& d.query.is_empty()
+			&& d.apps[app].label() != d.apps[app].name
+		{
 			return line
 				.push(
 					scrollable(Type::Label.text(&d.apps[app].name))
@@ -255,7 +368,7 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 						.height(44),
 				)
 				.into();
-		} else if !compact && d.query.is_empty() {
+		} else if !compact && d.query.is_empty() && !switching {
 			line = line.push(space().width(INSET)).push(hint(
 				"Tab",
 				if d.catalog {
@@ -264,11 +377,21 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 					"Všetky aplikácie"
 				},
 			));
+		} else if new_window {
+			line = line.push(
+				flat(
+					hint("Ctrl + N", "Nové okno"),
+					Msg::NewWindow,
+					State::default(),
+				)
+				.padding(6),
+			);
 		}
 	}
 	line = line.push(space().width(Fill));
 	if let Some(planner) = d.planner {
 		let caption = match planner {
+			Planner::Fixture if compact => "Ukážka",
 			Planner::Fixture => "Skúšobný návrh",
 			Planner::Codex if compact => "Codex",
 			Planner::Codex => "Opýtať sa Amélie",
@@ -284,7 +407,7 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 			)
 			.padding(6),
 		);
-	} else if !compact || d.results.is_empty() {
+	} else if !compact || d.result_count() == 0 {
 		line = line.push(Type::Hint.text("AI je vypnutá").color(SECONDARY));
 	}
 	line.into()
@@ -309,6 +432,7 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 		Proposal::Idle => unreachable!(),
 	};
 	let origin = match d.planner {
+		_ if matches!(d.proposal, Proposal::Sending) => "Len na tomto zariadení",
 		Some(Planner::Codex) => "Externá AI · OpenAI · Codex cez ChatGPT",
 		_ => "Skúšobný návrh · Len na tomto zariadení",
 	};

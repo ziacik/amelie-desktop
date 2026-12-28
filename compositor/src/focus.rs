@@ -1,120 +1,118 @@
 //! Private channel to one compositor-launched Focus.
-use super::{Desktop, Server};
-use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, WindowId};
-use calloop::{Interest, Mode, PostAction, generic::Generic};
-use smithay::reexports::wayland_server::Resource;
+use super::{
+	Desktop, Mapped, Server,
+	geometry::{Position, Rect},
+};
 use std::{
-	io::{self, Read, Write},
+	io::Write,
 	os::{fd::OwnedFd, unix::net::UnixStream},
 	process::Command,
-	time::{Duration, Instant},
 };
 
-pub(super) struct Preview {
-	pid: u32,
-	dispatcher: Dispatcher,
-	pending: Option<(Instant, Vec<WindowId>)>,
-}
-
-impl Preview {
-	pub fn new(pid: u32) -> Self {
-		let mut dispatcher = Dispatcher::default();
-		dispatcher.set_grants(Grants {
-			discover: true,
-			titles: true,
-			mutate: true,
-		});
-		Self {
-			pid,
-			dispatcher,
-			pending: None,
-		}
-	}
-
-	pub fn request(&mut self, desktop: &mut Desktop, choice: u8) -> Result<String, ActionError> {
-		let pending = self.pending.take();
-		if desktop.locked() {
-			return Err(ActionError::Denied);
-		}
-		let overlay = desktop.exclusive.clone().ok_or(ActionError::Denied)?;
-		let pid = overlay
-			.client()
-			.and_then(|c| c.get_credentials(&desktop.clients).ok())
-			.map(|c| c.pid as u32);
-		if pid != Some(self.pid)
-			|| !desktop.focused
-			|| desktop.seat.get_keyboard().unwrap().is_grabbed()
-		{
-			return Err(ActionError::Denied);
-		}
-		if choice == 0 {
-			let Outcome::Windows(windows) =
-				self.dispatcher
-					.agent(Action::ListWindows, None, |a| desktop.execute(a))?
-			else {
-				return Err(ActionError::Denied);
-			};
-			let mut targets = Vec::new();
-			let mut rows = String::new();
-			let mut fixture = include_str!("../../fixtures/activate.tsv")
-				.trim()
-				.split('\t');
-			let label = fixture.nth(1).unwrap();
-			for w in windows {
-				if !w
-					.app_id
-					.as_ref()
-					.is_some_and(|id| fixture.clone().any(|app| id.eq_ignore_ascii_case(app)))
-				{
-					continue;
-				}
-				if targets.len() == u8::MAX as usize {
-					return Err(ActionError::Denied);
-				}
-				targets.push(w.id);
-				let title: String = w
-					.title
-					.unwrap_or_default()
-					.chars()
-					.filter(|c| !c.is_control())
-					.take(100)
-					.collect();
-				rows.push_str(&format!("{label} · okno {} · {title}\n", targets.len()));
-			}
-			self.pending = Some((Instant::now() + Duration::from_secs(60), targets));
-			return Ok(rows);
-		}
-		let (expires, targets) = pending.ok_or(ActionError::Denied)?;
-		let window = *targets
-			.get(usize::from(choice) - 1)
-			.ok_or(ActionError::InvalidTargets)?;
-		let action = Action::ActivateWindow { window };
-		let approval = self.dispatcher.approve(action, expires)?;
-		self.dispatcher.agent(action, Some(&approval), |a| {
-			if !desktop
-				.windows
-				.iter()
-				.any(|w| w.id == window && w.surface.alive())
-			{
-				return Err(ActionError::StaleWindow);
-			}
-			desktop.remove_layer(&overlay);
-			desktop.execute(a)
-		})?;
-		Ok("ok\n".into())
-	}
-}
+mod preview;
+use amelie_actions::ActionError;
+use amelie_desktop::focus::{Event, Reply, Request, Thumbnail, Window, receive, send};
+pub(super) use preview::Preview;
+use std::sync::mpsc;
 
 pub(super) struct Launcher {
 	pub pid: u32,
 	channel: UnixStream,
 	preview: Preview,
+	outgoing: mpsc::SyncSender<Event>,
+	dirty: bool,
+	last: Option<Vec<Window>>,
+	pub thumbnails: Vec<Thumbnail>,
+	cancelled: bool,
+}
+
+impl Launcher {
+	fn cancel(&mut self) {
+		self.cancelled = true;
+		self.preview.cancel();
+		self.thumbnails.clear();
+		let _ = self.channel.shutdown(std::net::Shutdown::Both);
+	}
+
+	fn request(&mut self, desktop: &mut Desktop, request: Request) {
+		if self.cancelled {
+			return;
+		}
+		if let Request::Thumbnails(slots) = request {
+			if self.preview.overlay(desktop).is_ok() {
+				self.thumbnails = slots;
+				desktop.redraw = true;
+			}
+			return;
+		}
+		let reply = match self.preview.request(desktop, request) {
+			Ok(reply) => reply,
+			Err(ActionError::StaleWindow) => Reply::Stale,
+			Err(ActionError::TimedOut) => Reply::Expired,
+			Err(ActionError::NoMatch) => Reply::NoMatch,
+			Err(_) => Reply::Denied,
+		};
+		if self.outgoing.try_send(Event::Reply(reply)).is_err() {
+			self.cancel();
+		}
+	}
 }
 
 impl Desktop {
+	/// Recheck ownership, privacy and clipping at draw and frame-callback time.
+	pub fn focus_cards(&self, viewport: Rect, mut visit: impl FnMut(&Mapped, Rect, Rect)) {
+		let Some(launcher) = self.launcher.as_ref().filter(|l| !l.thumbnails.is_empty()) else {
+			return;
+		};
+		let Ok(root) = launcher.preview.overlay(self) else {
+			return;
+		};
+		let Some(screen) = self
+			.layer_targets
+			.get(&root)
+			.and_then(|id| self.screen(*id))
+			.filter(|s| s.rect.overlaps(viewport))
+		else {
+			return;
+		};
+		let origin = screen.rect.loc - viewport.loc;
+		let size = screen.rect.size;
+		for slot in &launcher.thumbnails {
+			let Ok(id) = launcher.preview.resolve(slot.handle) else {
+				continue;
+			};
+			if !(1..=size.w).contains(&slot.width)
+				|| !(1..=size.h).contains(&slot.height)
+				|| !(0..=size.w - slot.width).contains(&slot.x)
+				|| !(-slot.height..size.h).contains(&slot.y)
+				|| !(0..size.h).contains(&slot.clip_top)
+				|| !(slot.clip_top..=size.h).contains(&slot.clip_bottom)
+			{
+				continue;
+			}
+			let target = Rect::new(
+				origin + Position::from((slot.x, slot.y)),
+				(slot.width, slot.height).into(),
+			);
+			let clip = Rect::new(
+				origin + Position::from((0, slot.clip_top)),
+				(size.w, slot.clip_bottom - slot.clip_top).into(),
+			);
+			if target.overlaps(clip)
+				&& let Some(window) = self.preview_window(id)
+			{
+				visit(window, target, clip);
+			}
+		}
+	}
+
 	/// Group updates are one byte (0 or 1). A title is a bounded UTF-8 line
 	/// prefixed with T. Client control characters never enter the protocol.
 	pub fn publish_title(&mut self) {
+		// Layout, title and app ID changes can affect any search result.
+		if let Some(launcher) = &mut self.launcher {
+			launcher.dirty = true;
+		}
 		let Some(mut channel) = self.panel_channel.as_ref() else {
 			return;
 		};
@@ -129,20 +127,35 @@ impl Desktop {
 		}
 	}
 
+	// Publish at most once per event-loop dispatch, after keyboard focus settles.
+	pub fn publish_windows(&mut self) {
+		let Some(mut launcher) = self.launcher.take() else {
+			return;
+		};
+		if !launcher.cancelled
+			&& std::mem::take(&mut launcher.dirty)
+			&& let Ok(windows) = launcher.preview.windows(self)
+			&& launcher.last.as_ref() != Some(&windows)
+		{
+			match launcher.outgoing.try_send(Event::Windows(windows.clone())) {
+				Ok(()) => launcher.last = Some(windows),
+				Err(mpsc::TrySendError::Full(_)) => launcher.dirty = true,
+				Err(mpsc::TrySendError::Disconnected(_)) => launcher.cancel(),
+			}
+		}
+		self.launcher = Some(launcher);
+	}
+
 	pub(super) fn cancel_focus(&mut self) {
 		if let Some(launcher) = &mut self.launcher {
-			launcher.preview.pending = None;
-			launcher.preview.dispatcher.set_locked(true);
-			let _ = launcher.channel.shutdown(std::net::Shutdown::Both);
+			launcher.cancel();
+			self.redraw = true;
 		}
 	}
 
 	pub(super) fn toggle_focus(&mut self) {
-		if let Some(launcher) = &self.launcher {
-			// End replies only for this launcher. Its exit unmaps the layer.
-			if let Err(error) = launcher.channel.shutdown(std::net::Shutdown::Write) {
-				eprintln!("Focus sa nepodarilo zavrieť: {error}");
-			}
+		if self.launcher.is_some() {
+			self.cancel_focus();
 		} else if self.exclusive.is_none() {
 			self.launch_focus = !self.launch_focus;
 		}
@@ -152,7 +165,7 @@ impl Desktop {
 impl<B: 'static> Server<B> {
 	fn shell_child(&self, mode: &str) -> super::Result<(UnixStream, u32)> {
 		let (channel, child) = UnixStream::pair()?;
-		channel.set_nonblocking(true)?;
+
 		// Do not pass calloop's blocked signals on to Focus and its children.
 		let mut command = Command::new("/usr/bin/env");
 		// GDM may omit the directory used by the per-user Codex installer.
@@ -188,7 +201,10 @@ impl<B: 'static> Server<B> {
 	}
 	#[cfg(any(feature = "standalone", test))]
 	pub fn launch_panel(&mut self) -> super::Result<()> {
+		use calloop::{Interest, Mode, PostAction, generic::Generic};
+		use std::io::{self, Read};
 		let (channel, pid) = self.shell_child("smithay-panel")?;
+		channel.set_nonblocking(true)?;
 		let output = channel.try_clone()?;
 		self.events.handle().insert_source(
 			Generic::new(channel, Interest::READ, Mode::Level),
@@ -229,59 +245,69 @@ impl<B: 'static> Server<B> {
 
 	pub fn launch_focus(&mut self, mode: &str) -> super::Result<()> {
 		let (channel, pid) = self.shell_child(mode)?;
-		let control = channel.try_clone()?;
-		self.events.handle().insert_source(
-			Generic::new(channel, Interest::READ, Mode::Level),
-			move |_, source, state| {
-				let mut stream: &UnixStream = source;
-				let mut byte = [0];
-				match stream.read(&mut byte) {
-					Ok(1) => {}
-					Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-						return Ok(PostAction::Continue);
-					}
-					_ => {
-						state.desktop.launcher = None;
-						return Ok(PostAction::Remove);
+		self.attach_focus(channel, pid)
+	}
+
+	fn attach_focus(&mut self, channel: UnixStream, pid: u32) -> super::Result<()> {
+		// Keep framing, reads and backpressure off the compositor thread.
+		let mut input = channel.try_clone()?;
+		let mut output = channel.try_clone()?;
+		let (tx, requests) = calloop::channel::sync_channel(16);
+		let (outgoing, rx) = mpsc::sync_channel::<Event>(8);
+		self.events
+			.handle()
+			.insert_source(requests, move |event, _, state| {
+				let desktop = &mut state.desktop;
+				if let Some(mut launcher) = desktop.launcher.take() {
+					if let calloop::channel::Event::Msg(request) = event {
+						launcher.request(desktop, request);
+						desktop.launcher = Some(launcher);
+					} else {
+						desktop.redraw = true;
 					}
 				}
-				let desktop = &mut state.desktop;
-				let Some(mut launcher) = desktop.launcher.take() else {
-					return Ok(PostAction::Remove);
-				};
-				let result = launcher.preview.request(desktop, byte[0]);
-				desktop.launcher = Some(launcher);
-				let mut reply = match result {
-					Ok(rows) => rows,
-					Err(ActionError::StaleWindow) => "stale\n".into(),
-					Err(ActionError::TimedOut) => "expired\n".into(),
-					Err(_) => "denied\n".into(),
-				};
-				reply.push('\n');
-				Ok(if stream.write_all(reply.as_bytes()).is_ok() {
-					PostAction::Continue
-				} else {
-					state.desktop.launcher = None;
-					PostAction::Remove
-				})
-			},
-		)?;
+			})?;
+		std::thread::spawn(move || {
+			while let Ok(request) = receive(&mut input) {
+				if tx.send(request).is_err() {
+					break;
+				}
+			}
+		});
+		std::thread::spawn(move || {
+			for event in rx {
+				if send(&mut output, &event).is_err() {
+					break;
+				}
+			}
+			let _ = output.shutdown(std::net::Shutdown::Both);
+		});
 		self.state.desktop.launcher = Some(Launcher {
 			pid,
-			channel: control,
+			channel,
 			preview: Preview::new(pid),
+			outgoing,
+			dirty: true,
+			last: None,
+			thumbnails: Vec::new(),
+			cancelled: false,
 		});
 		Ok(())
 	}
 }
 
+#[cfg(test)]
+mod tests;
+
 #[test]
 fn locking_discards_pending_focus_requests_and_closes_the_channel() {
 	use smithay::reexports::wayland_server::Display;
+	use std::io::Read;
 	let display = Display::<Desktop>::new().unwrap();
 	let mut d = super::new_desktop(display.handle()).unwrap();
 	d.focus_mode = Some("smithay-focus");
 	let (channel, mut peer) = UnixStream::pair().unwrap();
+	use std::time::{Duration, Instant};
 	let mut preview = Preview::new(1);
 	preview.pending = Some((
 		Instant::now() + Duration::from_secs(60),
@@ -291,12 +317,17 @@ fn locking_discards_pending_focus_requests_and_closes_the_channel() {
 		pid: 1,
 		channel,
 		preview,
+		outgoing: mpsc::sync_channel(1).0,
+		dirty: false,
+		last: None,
+		thumbnails: Vec::new(),
+		cancelled: false,
 	});
 	d.request_lock();
 	let mut launcher = d.launcher.take().unwrap();
 	assert!(launcher.preview.pending.is_none());
 	assert_eq!(
-		launcher.preview.request(&mut d, 1),
+		launcher.preview.request(&mut d, Request::Confirm(1)),
 		Err(ActionError::Denied)
 	);
 	assert_eq!(peer.read(&mut [0]).unwrap(), 0);

@@ -1,6 +1,6 @@
 # Exercise Focus through a private nested session
 
-Accepted · [#13](https://github.com/ziacik/amelie-desktop/issues/13)
+Accepted · [#13](https://github.com/ziacik/amelie-desktop/issues/13) · Byte protocol superseded by [ADR 0053](0053-focus-search.md).
 
 ## Rationale
 

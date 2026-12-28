@@ -4,12 +4,20 @@ use iced::{
 	Element, Event, Length, Rectangle, Renderer, Size, Theme,
 	advanced::{
 		Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
-		widget::{Operation, Tree},
+		widget::{Operation, Tree, operation::text_input::select_all},
 	},
 	keyboard::{self, Key, key::Named},
 };
 
-pub(super) type KeyHandler<M> = Box<dyn Fn(Named, bool) -> Option<M>>;
+type Shortcut<M> = Box<dyn Fn(&keyboard::Event) -> Option<M>>;
+
+pub(super) enum KeyHandler<M> {
+	Action(Box<dyn Fn(Named, bool) -> Option<M>>),
+	Query {
+		id: &'static str,
+		shortcut: Shortcut<M>,
+	},
+}
 
 pub(super) struct Binding<M> {
 	pub content: Element<'static, M>,
@@ -72,16 +80,18 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Binding<M> {
 	) {
 		let Some(focus) = &self.focus else { return };
 		match event {
-			Event::Keyboard(keyboard::Event::KeyPressed {
-				key,
-				repeat,
-				modifiers,
-				..
-			}) => {
+			Event::Keyboard(
+				press @ keyboard::Event::KeyPressed {
+					key,
+					repeat,
+					modifiers,
+					..
+				},
+			) => {
 				if !self.focused {
 					return;
 				}
-				if let Some(handle) = &self.key {
+				if let Some(KeyHandler::Action(handle)) = &self.key {
 					if let Key::Named(named) = key
 						&& !modifiers.command()
 						&& !modifiers.alt()
@@ -93,6 +103,20 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Binding<M> {
 					}
 					return;
 				}
+				if let Some(KeyHandler::Query { id, shortcut }) = &self.key
+					&& let Some(message) = shortcut(press)
+				{
+					// Edits and shortcuts must reach the surface in input order.
+					// A second edit batched with Tab replaces the previous query
+					// even before Iced rebuilds the field for the instruction.
+					if *key == Key::Named(Named::Tab) {
+						let mut select = select_all::<()>((*id).into());
+						self.operate(tree, layout, renderer, &mut select);
+					}
+					shell.publish(message);
+					shell.capture_event();
+					return;
+				}
 				// Leave dismissal to the owning surface, including during editing.
 				if *key == Key::Named(Named::Escape) {
 					return;
@@ -102,7 +126,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Binding<M> {
 			| Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
 				if cursor.is_over(layout.bounds()) {
 					shell.publish(focus.clone());
-				} else if self.key.is_none() {
+				} else if !matches!(self.key, Some(KeyHandler::Action(_))) {
 					// Keep the caret on clicks in empty space. The surface explicitly
 					// transfers native focus when another control takes it.
 					return;

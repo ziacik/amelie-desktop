@@ -23,15 +23,18 @@ impl App {
 #[derive(Default)]
 pub struct App {
 	id: String,
+	wm_class: Option<String>,
 	pub tile_label: std::sync::OnceLock<String>,
 	pub name: String,
 	pub icon: Option<String>,
 	path: PathBuf,
+	new_window: Option<Vec<String>>,
+	directory: Option<PathBuf>,
 	key: String,
 	terms: String,
 }
 
-fn fold(value: &str) -> String {
+pub fn fold(value: &str) -> String {
 	value
 		.nfd()
 		.filter(|c| !is_combining_mark(*c))
@@ -95,16 +98,50 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 		));
 		apps.push(App {
 			id: e.id().to_owned(),
+			wm_class: e.startup_wm_class().map(str::to_owned),
 			tile_label: Default::default(),
 			key: fold(&name),
 			name,
 			terms,
 			icon: e.icon().map(str::to_owned),
+			new_window: new_window_action(&e),
+			directory: e.path().filter(|p| !p.is_empty()).map(PathBuf::from),
 			path: e.path,
 		});
 	}
 	apps.sort_by(|a, b| a.key.cmp(&b.key));
 	apps
+}
+
+// Never infer a command from a window's client-supplied app ID or title.
+fn new_window_action(entry: &xdg::DesktopEntry) -> Option<Vec<String>> {
+	if entry.terminal() {
+		return None;
+	}
+	let actions = entry.actions()?;
+	["new-window", "new-empty-window"]
+		.into_iter()
+		.filter(|name| actions.contains(name))
+		.find_map(|name| entry.parse_exec_action(name).ok())
+}
+
+pub fn for_window(apps: &[App], id: &str) -> Option<usize> {
+	let id = id.strip_suffix(".desktop").unwrap_or(id);
+	if id.is_empty() {
+		return None;
+	}
+	if let Some(i) = apps.iter().position(|a| a.id == id) {
+		return Some(i);
+	}
+	let mut matches = apps.iter().enumerate().filter(|(_, app)| {
+		app.id.eq_ignore_ascii_case(id)
+			|| app
+				.wm_class
+				.as_deref()
+				.is_some_and(|name| name.eq_ignore_ascii_case(id))
+	});
+	let (index, _) = matches.next()?;
+	matches.next().is_none().then_some(index)
 }
 
 pub fn search(apps: &[App], input: &str) -> Vec<usize> {
@@ -129,6 +166,29 @@ pub fn search(apps: &[App], input: &str) -> Vec<usize> {
 }
 
 impl App {
+	pub fn supports_new_window(&self) -> bool {
+		self.new_window.is_some()
+	}
+
+	pub fn open_new(&self) -> Result<(), String> {
+		let Some([program, args @ ..]) = self.new_window.as_deref() else {
+			return Err("Aplikácia neponúka nové okno.".into());
+		};
+		let mut command = Command::new(program);
+		if let Some(path) = &self.directory {
+			command.current_dir(path);
+		}
+		let mut child = command
+			.args(args)
+			.stdin(std::process::Stdio::null())
+			.spawn()
+			.map_err(|_| format!("Nepodarilo sa otvoriť nové okno aplikácie {}.", self.name))?;
+		std::thread::spawn(move || {
+			let _ = child.wait();
+		});
+		Ok(())
+	}
+
 	pub fn launch(&self) -> Result<(), String> {
 		// GIO handles quoting, field codes, terminal applications and D-Bus activation.
 		let result = Command::new("gio")
@@ -187,6 +247,72 @@ mod tests {
 		assert_eq!(search(&apps, "AMELIE"), [1, 0]);
 		assert_eq!(search(&apps, "plocha   amé"), [1]);
 		assert!(search(&apps, "foobar").is_empty());
+	}
+
+	#[test]
+	fn new_window_actions_require_a_known_unambiguous_application() {
+		let action = "Actions=new-empty-window;\n[Desktop Action new-empty-window]\nName=New window\nExec=editor --new-window %F";
+		let apps = collect(
+			vec![
+				entry(
+					"org.test.Editor",
+					"A",
+					&format!("StartupWMClass=MyEditor\n{action}"),
+				),
+				entry(
+					"org.test.Shell",
+					"B",
+					&format!("Terminal=true\nStartupWMClass=Shared\n{action}"),
+				),
+				entry("org.test.Other", "C", "StartupWMClass=shared"),
+			],
+			&[],
+			"",
+		);
+		assert_eq!(for_window(&apps, "org.test.Editor.desktop"), Some(0));
+		assert_eq!(for_window(&apps, "myeditor"), Some(0));
+		assert_eq!(for_window(&apps, "Shared"), None);
+		assert_eq!(for_window(&apps, ""), None);
+		assert_eq!(for_window(&apps, "editor --new-window"), None);
+		assert_eq!(
+			apps[0].new_window.as_ref().unwrap(),
+			&["editor", "--new-window"]
+		);
+		assert!(!apps[1].supports_new_window());
+	}
+
+	#[test]
+	fn new_window_only_uses_an_advertised_desktop_action() {
+		let dir = tempfile::tempdir().unwrap();
+		let marker = dir.path().join("new window");
+		let action = format!(
+			"[Desktop Action new-window]\nName=New window\nExec=/usr/bin/touch \"{}\" %u",
+			marker.display()
+		);
+		let apps = collect(
+			vec![
+				entry(
+					"one",
+					"One",
+					&format!("Actions=new-private-window;new-window;\n{action}"),
+				),
+				entry("two", "Two", &action),
+				entry("zero", "Zero", "Actions=new-window;"),
+			],
+			&[],
+			"",
+		);
+		assert!(apps[1].open_new().is_err());
+		assert!(apps[2].open_new().is_err());
+		assert!(!marker.exists());
+		apps[0].open_new().unwrap();
+		for _ in 0..100 {
+			if marker.exists() {
+				break;
+			}
+			std::thread::sleep(std::time::Duration::from_millis(10));
+		}
+		assert!(marker.exists());
 	}
 
 	#[test]

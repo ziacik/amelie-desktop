@@ -229,11 +229,16 @@ fn render(
 		}
 	}
 	let switcher = desktop.switcher_elements(renderer, viewport)?;
+	let mut cards = Vec::new();
+	desktop.focus_cards(viewport, |w, target, clip| {
+		w.add_thumbnail(renderer, target, clip, &mut cards);
+	});
 	let cursor = desktop.cursor_elements(renderer, viewport, theme)?;
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &elements, &[Rectangle::from_size(size)])?;
+	draw_render_elements(&mut frame, 1.0, &cards, &[Rectangle::from_size(size)])?;
 	if let Some(mut bounds) = desktop.preview().and_then(|b| b.intersection(viewport)) {
 		bounds.loc -= viewport.loc;
 		let target = bounds.to_physical(1);
@@ -277,11 +282,17 @@ fn send_frames(desktop: &Desktop, screen: &Screen) {
 			Some(screen.output.clone())
 		});
 	}
-	for (root, _) in desktop.paint_order(screen) {
+	let notify = |root: &WlSurface| {
 		send_frames_surface_tree(root, &screen.output, time, None, |_, _| {
 			Some(screen.output.clone())
 		});
+	};
+	for (root, _) in desktop.paint_order(screen) {
+		notify(root);
 	}
+	// Focus reveals the wallpaper underneath, so previewed windows can be
+	// absent from the regular scene. Keep only the visible cards updating.
+	desktop.focus_cards(screen.rect, |w, _, _| notify(w.surface.wl_surface()));
 }
 
 impl Desktop {
@@ -306,6 +317,10 @@ struct Server<B: 'static> {
 
 impl<B: 'static> Server<B> {
 	fn new(backend: B, signals: Signals) -> Result<Self> {
+		Self::bind(backend, signals, format!("amelie-{}", process::id()))
+	}
+
+	fn bind(backend: B, signals: Signals, name: String) -> Result<Self> {
 		let mut display = Display::<Desktop>::new()?;
 		let mut clients = display.handle();
 		let mut desktop = new_desktop(clients.clone())?;
@@ -317,7 +332,6 @@ impl<B: 'static> Server<B> {
 				state.desktop.quit = true;
 			}
 		})?;
-		let name = format!("amelie-{}", process::id());
 		let socket = ListeningSocketSource::with_name(&name)?;
 		handle.insert_source(socket, move |stream, _, _| {
 			if let Err(error) = clients.insert_client(stream, Arc::new(ClientState::default())) {
@@ -346,6 +360,7 @@ impl<B: 'static> Server<B> {
 	fn dispatch(&mut self) -> Result<()> {
 		self.clients.flush_clients()?;
 		self.events.dispatch(None, &mut self.state)?;
+		self.state.desktop.publish_windows();
 		if std::mem::take(&mut self.state.desktop.launch_focus)
 			&& let Some(mode) = self.state.desktop.focus_mode
 			&& !self.state.desktop.locked()

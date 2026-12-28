@@ -52,3 +52,4 @@
 - [ADR 0050 — Route control keys by focus](0050-controls.md)
 - [ADR 0051 — Share the D2 grid and floating panel across shell modes](0051-focus-grid.md)
 - [ADR 0052 — Preview the selection until Alt is released](0052-switcher.md)
+- [ADR 0053 — Search apps and windows in one local field](0053-focus-search.md)

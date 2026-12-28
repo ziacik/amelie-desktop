@@ -174,24 +174,7 @@ fn gtk_file_chooser() {
 	let dir = tempfile::tempdir().unwrap();
 	let (mut d, mut display) = TestDisplay::new(dir.path());
 	d.configure_nested((2400, 800).into(), 2);
-	let _gtk = TestClient(
-		Command::new("/usr/bin/python3")
-			.arg(concat!(
-				env!("CARGO_MANIFEST_DIR"),
-				"/../scripts/dialog-probe.py"
-			))
-			.arg("--test")
-			.current_dir(dir.path())
-			.env_remove("WAYLAND_SOCKET")
-			.env("XDG_RUNTIME_DIR", dir.path())
-			.env("HOME", dir.path())
-			.env("GSETTINGS_BACKEND", "memory")
-			.env("GIO_USE_VFS", "local")
-			.env("WAYLAND_DISPLAY", "display")
-			.env("GDK_BACKEND", "wayland")
-			.spawn()
-			.unwrap(),
-	);
+	let _gtk = dialog_client(dir.path(), "display");
 	display.wait(&mut d, |d| {
 		d.windows
 			.first()

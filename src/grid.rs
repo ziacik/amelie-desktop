@@ -1,11 +1,34 @@
 //! Navigation and drawing share the same logical row positions.
-use crate::{Desktop, Msg};
-use amelie_desktop::theme::*;
+use crate::{Desktop, Msg, Proposal, search::Group};
+use amelie_desktop::{
+	focus::{Request, Thumbnail},
+	theme::*,
+};
 use iced::{Size, Task, widget::operation};
 
 pub const FIRST_ROW: f32 = 54.;
 pub const SECTION: f32 = 78.;
 pub const RESULT_PITCH: f32 = 68.;
+pub const WINDOW_HEADER: f32 = 68.;
+pub const WINDOW_INSET: f32 = 12.;
+pub const WINDOW_LABEL: f32 = 72.;
+
+#[derive(Clone, Copy)]
+pub struct Cards {
+	pub width: f32,
+	pub height: f32,
+	pub columns: usize,
+}
+
+impl Cards {
+	pub fn row_width(self, count: usize) -> f32 {
+		(self.width + PREVIEW_GAP) * count.min(self.columns) as f32 - PREVIEW_GAP
+	}
+
+	fn block(self, count: usize) -> f32 {
+		WINDOW_HEADER + count.div_ceil(self.columns) as f32 * (self.height + INSET)
+	}
+}
 
 #[derive(Clone, Copy)]
 pub struct Grid {
@@ -21,7 +44,7 @@ pub struct Grid {
 impl Grid {
 	pub fn new(d: &Desktop, size: Size) -> Self {
 		let width = FOCUS_WIDTH.min(size.width - 2. * INSET);
-		let searching = !d.query.trim().is_empty();
+		let searching = !d.query.trim().is_empty() || d.local.attached.is_some();
 		let columns = if searching {
 			1
 		} else {
@@ -36,8 +59,11 @@ impl Grid {
 		};
 		let top = (size.height - HOME_HEIGHT - INSET).clamp(minimum_top, FOCUS_TOP);
 		let available = size.height - top - INSET;
+		let windows = !d.local.groups.is_empty() && matches!(d.proposal, Proposal::Idle);
 		let desired = if d.catalog {
 			HOME_HEIGHT + 2. * TILE_PITCH.1
+		} else if windows {
+			HOME_HEIGHT + RESULT_PITCH
 		} else {
 			HOME_HEIGHT
 		};
@@ -55,8 +81,73 @@ impl Grid {
 		};
 		if fixed {
 			grid.viewport -= grid.catalog_start();
+		} else if windows {
+			let unused = (grid.viewport - grid.result_height(d)).max(0.);
+			grid.viewport -= unused;
+			grid.height -= unused;
 		}
 		grid
+	}
+
+	pub fn cards(self, group: &Group) -> Cards {
+		let room = self.width - 2. * INSET;
+		let columns = if room >= PREVIEW_SIZE.0 * 2. + PREVIEW_GAP {
+			2
+		} else {
+			1
+		};
+		let height = if group.items.iter().any(|w| w.preview) {
+			(self.viewport - WINDOW_HEADER - GAP).clamp(100., PREVIEW_SIZE.1)
+		} else if self.width < 600. {
+			68.
+		} else {
+			104.
+		};
+		Cards {
+			width: PREVIEW_SIZE.0.min(room),
+			height,
+			columns,
+		}
+	}
+
+	pub fn result_height(self, d: &Desktop) -> f32 {
+		let windows: f32 = d
+			.local
+			.groups
+			.iter()
+			.map(|g| self.cards(g).block(g.items.len()))
+			.sum();
+		if d.results.is_empty() {
+			windows
+		} else {
+			windows + FIRST_ROW + RESULT_PITCH * d.results.len() as f32 - GAP + INSET
+		}
+	}
+
+	fn result_offset(self, d: &Desktop) -> f32 {
+		let mut top = 0.;
+		let mut height = RESULT_PITCH;
+		for group in &d.local.groups {
+			let layout = self.cards(group);
+			if d.selected < group.start + group.items.len() {
+				let row = (d.selected - group.start) / layout.columns;
+				top += WINDOW_HEADER + row as f32 * (layout.height + INSET);
+				height = layout.height;
+				break;
+			}
+			top += layout.block(group.items.len());
+		}
+		if d.selected >= d.local.count() {
+			top += FIRST_ROW + (d.selected - d.local.count()) as f32 * RESULT_PITCH;
+		}
+		if d.selected == 0 {
+			0.
+		} else {
+			d.scroll_y
+				.min(top)
+				.max(top + height - self.viewport)
+				.max(0.)
+		}
 	}
 
 	fn catalog_start(self) -> f32 {
@@ -117,18 +208,89 @@ impl Desktop {
 	}
 
 	pub fn navigate(&mut self, step: isize, vertical: bool) -> Task<Msg> {
-		let len = self.results.len();
+		self.local.quick_enter = false;
+		let len = self.result_count();
 		if len == 0 {
 			return Task::none();
 		}
 		let grid = Grid::new(self, self.size);
-		self.selected = if vertical {
+		self.selected = if self.local.stale {
+			self.local.stale = false;
+			if step > 0 { 0 } else { len - 1 }
+		} else if vertical {
 			grid.vertical(self.selected, step > 0, len)
 		} else {
 			(self.selected as isize + step).rem_euclid(len as isize) as usize
 		};
 		self.error = None;
-		self.scroll(grid.offset(self.selected, self.scroll_y))
+		self.reveal_selection()
+	}
+
+	pub fn reveal_selection(&mut self) -> Task<Msg> {
+		let grid = Grid::new(self, self.size);
+		let offset = if self.local.groups.is_empty() {
+			grid.offset(self.selected, self.scroll_y)
+		} else {
+			grid.result_offset(self)
+		};
+		self.scroll(offset)
+	}
+
+	pub fn present_cards(&mut self, visible: Vec<Thumbnail>) {
+		let Some(channel) = &self.connection else {
+			return;
+		};
+		// RedrawRequested precedes presentation. Clear old slots when the
+		// layout changes and wait for the next frame before drawing new ones.
+		if self.drawn_previews != visible {
+			if !self.drawn_previews.is_empty()
+				&& !self.previews_pending
+				&& channel.try_send(Request::Thumbnails(vec![])).is_err()
+			{
+				return;
+			}
+			self.previews_pending = !visible.is_empty();
+			self.drawn_previews = visible;
+		} else if self.previews_pending {
+			self.previews_pending = channel.try_send(Request::Thumbnails(visible)).is_err();
+		}
+	}
+
+	pub fn thumbnails(&self) -> Vec<Thumbnail> {
+		let mut slots = Vec::new();
+		if !self.open || !matches!(self.proposal, Proposal::Idle) || self.local.groups.is_empty() {
+			return slots;
+		}
+		let grid = Grid::new(self, self.size);
+		let clip_top = grid.top + SEARCH_HEIGHT + HAIRLINE;
+		let clip_bottom = clip_top + grid.viewport;
+		let mut top = clip_top - self.scroll_y;
+		for group in &self.local.groups {
+			let cards = grid.cards(group);
+			let left = (self.size.width - cards.row_width(group.items.len())) / 2.;
+			let height = cards.height - WINDOW_LABEL - WINDOW_INSET;
+			for (i, w) in group.items.iter().enumerate() {
+				let x =
+					left + (i % cards.columns) as f32 * (cards.width + PREVIEW_GAP) + WINDOW_INSET;
+				let y = top
+					+ WINDOW_HEADER
+					+ (i / cards.columns) as f32 * (cards.height + INSET)
+					+ WINDOW_INSET;
+				if w.preview && y < clip_bottom && y + height > clip_top {
+					slots.push(Thumbnail {
+						handle: w.handle,
+						x: x.round() as i32,
+						y: y.round() as i32,
+						width: (cards.width - 2. * WINDOW_INSET) as i32,
+						height: height as i32,
+						clip_top: clip_top as i32,
+						clip_bottom: clip_bottom as i32,
+					});
+				}
+			}
+			top += cards.block(group.items.len());
+		}
+		slots
 	}
 }
 
