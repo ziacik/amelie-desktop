@@ -10,6 +10,7 @@ mod popups;
 mod shell;
 #[cfg(feature = "standalone")]
 mod standalone;
+mod switcher;
 #[cfg(test)]
 mod tests;
 #[cfg(any(feature = "standalone", test))]
@@ -111,7 +112,8 @@ struct Desktop {
 	showing_desktop: bool,
 	ids: SessionIds,
 	dispatcher: Arc<Dispatcher>,
-	cycle: Vec<WindowId>,
+	selection: Option<switcher::Selection>,
+	switcher: Option<switcher::Worker>,
 	consumed: Vec<Keycode>,
 	super_tap: Option<Keycode>,
 	pressed_buttons: Vec<u32>,
@@ -126,7 +128,8 @@ struct Desktop {
 	restart_panel: bool,
 	wallpaper_namespace: Option<String>,
 	panel_pid: Option<u32>,
-	panel_layout: Option<std::os::unix::net::UnixStream>,
+	panel_channel: Option<std::os::unix::net::UnixStream>,
+	panel_title: String,
 	launcher: Option<focus::Launcher>,
 	launch_focus: bool,
 }
@@ -225,6 +228,7 @@ fn render(
 			);
 		}
 	}
+	let switcher = desktop.switcher_elements(renderer, viewport)?;
 	let cursor = desktop.cursor_elements(renderer, viewport, theme)?;
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
@@ -247,6 +251,18 @@ fn render(
 				Color32F::new(53. / 255., 73. / 255., 80. / 255., 1.),
 			)?;
 		}
+	}
+	if let Some(overlay) = switcher {
+		let target = overlay.backdrop.to_physical(1);
+		let shade = amelie_desktop::theme::SCRIM;
+		frame.draw_solid(
+			target,
+			&[Rectangle::from_size(target.size)],
+			Color32F::new(shade.r, shade.g, shade.b, 1.) * shade.a,
+		)?;
+		let damage = [Rectangle::from_size(size)];
+		draw_render_elements(&mut frame, 1., &[overlay.sheet], &damage)?;
+		draw_render_elements(&mut frame, 1., &overlay.previews, &damage)?;
 	}
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
 	Ok(frame.finish()?)
@@ -292,9 +308,10 @@ impl<B: 'static> Server<B> {
 	fn new(backend: B, signals: Signals) -> Result<Self> {
 		let mut display = Display::<Desktop>::new()?;
 		let mut clients = display.handle();
-		let desktop = new_desktop(clients.clone())?;
+		let mut desktop = new_desktop(clients.clone())?;
 		let events = EventLoop::<State<B>>::try_new()?;
 		let handle = events.handle();
+		desktop.switcher = Some(switcher::Worker::start(&handle)?);
 		handle.insert_source(signals, |signal, _, state| {
 			if signal.signal() != Signal::SIGCHLD {
 				state.desktop.quit = true;
@@ -539,7 +556,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		showing_desktop: false,
 		ids: SessionIds::new(u128::from_ne_bytes(session)),
 		dispatcher: Arc::default(),
-		cycle: Vec::new(),
+		selection: None,
+		switcher: None,
 		consumed: Vec::new(),
 		super_tap: None,
 		pressed_buttons: Vec::new(),
@@ -555,7 +573,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		restart_panel: false,
 		wallpaper_namespace: None,
 		panel_pid: None,
-		panel_layout: None,
+		panel_channel: None,
+		panel_title: String::new(),
 		launcher: None,
 		launch_focus: false,
 	})

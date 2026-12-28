@@ -204,6 +204,47 @@ impl Fade {
 	}
 }
 
+pub fn two_lines(name: &str, width: f32, role: Type) -> String {
+	use iced::advanced::text::{self, Paragraph};
+	let (size, height, _) = role.metrics();
+	let fits = |content: &str| {
+		let p = iced::advanced::graphics::text::Paragraph::with_text(text::Text {
+			content,
+			bounds: iced::Size::new(width, f32::INFINITY),
+			size: size.into(),
+			line_height: text::LineHeight::Absolute(height.into()),
+			font: BOLD,
+			align_x: text::Alignment::Center,
+			align_y: iced::alignment::Vertical::Center,
+			shaping: text::Shaping::Advanced,
+			wrapping: text::Wrapping::WordOrGlyph,
+		});
+		p.min_height() <= 2. * height as f32
+	};
+	if fits(name) {
+		return name.into();
+	}
+	let mut short: String = name.chars().take(80).collect();
+	loop {
+		short.push('…');
+		if fits(&short) {
+			return short;
+		}
+		short.pop();
+		if short.pop().is_none() {
+			return "…".into();
+		}
+	}
+}
+
+pub fn load_fonts() {
+	let mut fonts = iced::advanced::graphics::text::font_system()
+		.write()
+		.unwrap();
+	fonts.load_font(REGULAR_BYTES.into());
+	fonts.load_font(BOLD_BYTES.into());
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

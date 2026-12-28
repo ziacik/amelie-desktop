@@ -4,7 +4,7 @@ use crate::{
 	grid::{FIRST_ROW, Grid, RESULT_PITCH, SECTION},
 };
 use amelie_desktop::{
-	controls::{Control, State, flat},
+	controls::{Control, State, flat, hint, key},
 	theme::{self, Type, *},
 };
 use iced::{
@@ -18,21 +18,6 @@ fn divider() -> Ui<'static> {
 		.height(HAIRLINE)
 		.width(Fill)
 		.style(|_| container::background(DIVIDER))
-		.into()
-}
-
-fn key(label: &'static str) -> Ui<'static> {
-	container(Type::Key.text(label).font(BOLD))
-		.padding([0, 10])
-		.center_y(KEY_HEIGHT)
-		.style(|_| container::background(KEY).border(iced::border::rounded(KEY_RADIUS)))
-		.into()
-}
-
-fn hint(shortcut: &'static str, label: &'static str) -> Ui<'static> {
-	row![key(shortcut), Type::Hint.text(label).color(SECONDARY)]
-		.spacing(GAP)
-		.align_y(Center)
 		.into()
 }
 

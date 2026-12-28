@@ -17,10 +17,12 @@ standalone = [
 calloop = { version = "0.14", features = ["signals"] }
 smithay = { version = "0.7.1", default-features = false, features = ["backend_winit", "wayland_frontend", "desktop"] }
 amelie-actions = { path = "../actions" }
+amelie-desktop = { path = ".." }
 getrandom = "0.3"
 xcursor = "0.3"
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }

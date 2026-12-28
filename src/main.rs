@@ -69,6 +69,7 @@ enum Msg {
 	Volume(Option<String>),
 	Battery(Option<battery::Battery>),
 	Layout(&'static str),
+	ActiveTitle(String),
 	SwitchLayout,
 	Feedback(Option<feedback::Notice>),
 	Mute,
@@ -76,6 +77,7 @@ enum Msg {
 
 struct Desktop {
 	panel_channel: bool,
+	active_title: String,
 	planner: Option<Planner>,
 	generation: u64,
 	waiting: bool,
@@ -144,24 +146,31 @@ fn panel_sample() -> Task<Msg> {
 	])
 }
 
-fn panel_layout() -> Task<Msg> {
-	use std::io::Read;
+fn panel_updates() -> Task<Msg> {
+	use std::io::{BufRead, Read};
 	let (tx, rx) = futures::channel::mpsc::unbounded();
 	std::thread::spawn(move || {
 		let mut input = std::io::stdin().lock();
 		let mut byte = [0];
 		while input.read_exact(&mut byte).is_ok() {
-			let label = match byte[0] {
-				0 => "US",
-				1 => "SK",
+			let update = match byte[0] {
+				0 => Msg::Layout("US"),
+				1 => Msg::Layout("SK"),
+				b'T' => {
+					let mut line = String::new();
+					if input.read_line(&mut line).is_err() {
+						break;
+					}
+					Msg::ActiveTitle(line.trim_end().to_owned())
+				}
 				_ => continue,
 			};
-			if tx.unbounded_send(label).is_err() {
+			if tx.unbounded_send(update).is_err() {
 				break;
 			}
 		}
 	});
-	Task::stream(rx).map(Msg::Layout)
+	Task::stream(rx)
 }
 
 fn sound_task(toggle: bool) -> Task<Msg> {
@@ -197,6 +206,7 @@ impl Desktop {
 		Self {
 			mode,
 			panel_channel: false,
+			active_title: String::new(),
 			planner: None,
 			generation: 0,
 			waiting: false,
@@ -371,6 +381,7 @@ impl Desktop {
 				panel_request(b'K')
 			}
 			Msg::Layout(label) => self.layout = Some(label),
+			Msg::ActiveTitle(title) => self.active_title = title,
 			Msg::Battery(value) => self.battery = value,
 			Msg::Volume(v) => self.volume = v,
 			Msg::Feedback(notice) => {
@@ -667,7 +678,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 			d.panel_channel = panel_channel;
 			d.planner = planner;
 			if panel_channel {
-				return (d, Task::batch([t, panel_layout()]));
+				return (d, Task::batch([t, panel_updates()]));
 			}
 			if focus_channel {
 				return (d, Task::batch([t, focus_dismissal()]));

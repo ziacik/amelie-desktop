@@ -120,10 +120,10 @@ fn overlapping_clients() {
 	desktop.key(alt, Pressed, 2);
 	desktop.key(tab, Pressed, 3);
 	desktop.key(tab, Released, 4);
-	assert_active(&desktop, front);
+	assert_active(&desktop, newest);
 	desktop.key(tab, Pressed, 5);
 	desktop.key(tab, Released, 6);
-	assert_active(&desktop, back);
+	assert_active(&desktop, newest);
 	desktop.key(shift, Pressed, 7);
 	desktop.key(tab, Pressed, 8);
 	desktop.key(alt, Released, 9);
@@ -135,7 +135,7 @@ fn overlapping_clients() {
 	desktop.key(alt, Pressed, 12);
 	desktop.key(f4, Pressed, 13);
 	wait(&mut desktop, 2);
-	assert_active(&desktop, back);
+	assert_active(&desktop, newest);
 	// A held F4 must not close the newly focused terminal.
 	desktop.key(f4, Pressed, 14);
 	desktop.key(alt, Released, 15);
@@ -152,7 +152,7 @@ fn overlapping_clients() {
 		Err(ActionError::Denied)
 	));
 	desktop.host_focus(true);
-	assert_active(&desktop, back);
+	assert_active(&desktop, newest);
 	drop(browser);
 	wait(&mut desktop, 1);
 	assert_active(&desktop, newest);
@@ -353,13 +353,13 @@ fn floating_client() {
 	assert_eq!(desktop.windows[0].floating, saved);
 }
 
-struct TestDisplay {
+pub(super) struct TestDisplay {
 	socket: ListeningSocket,
 	display: Display<Desktop>,
 }
 
 impl TestDisplay {
-	fn new(path: &std::path::Path) -> (Desktop, Self) {
+	pub(super) fn new(path: &std::path::Path) -> (Desktop, Self) {
 		let socket = ListeningSocket::bind_absolute(path.join("display")).unwrap();
 		let display = Display::<Desktop>::new().unwrap();
 		let mut desktop = new_desktop(display.handle()).unwrap();
@@ -368,7 +368,7 @@ impl TestDisplay {
 	}
 
 	#[track_caller]
-	fn wait(&mut self, desktop: &mut Desktop, ready: impl Fn(&Desktop) -> bool) {
+	pub(super) fn wait(&mut self, desktop: &mut Desktop, ready: impl Fn(&Desktop) -> bool) {
 		let Self { socket, display } = self;
 		let start = Instant::now();
 		while !ready(desktop) {
@@ -1560,7 +1560,7 @@ fn super_space_switches_once_and_reports_the_current_group() {
 	d.focus_mode = Some("smithay-focus");
 	let (output, mut panel) = UnixStream::pair().unwrap();
 	panel.set_nonblocking(true).unwrap();
-	d.panel_layout = Some(output);
+	d.panel_channel = Some(output);
 	d.publish_layout();
 	let (logo, space) = (Keycode::new(133), Keycode::new(65));
 	d.key(logo, Pressed, 1);

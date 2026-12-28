@@ -438,13 +438,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 	Ok(())
 }
 
-pub fn load_fonts() {
-	let mut fonts = iced::advanced::graphics::text::font_system()
-		.write()
-		.unwrap();
-	fonts.load_font(theme::REGULAR_BYTES.into());
-	fonts.load_font(theme::BOLD_BYTES.into());
-}
+pub use theme::load_fonts;
 
 pub fn save(dir: PathBuf) -> Result<(), Box<dyn Error>> {
 	std::fs::create_dir_all(&dir)?;

@@ -71,7 +71,7 @@ WAYLAND_DISPLAY=amelie-12345 foot &
 
 1. Start the maximized terminal first. Wait until it appears before starting the floating terminal. Type `echo front` in the floating terminal.
 2. Click the exposed right edge of the maximized terminal. It should cover the floating terminal and receive `echo back`. Press Alt+Tab to bring the floating terminal back to its original position.
-3. Open a third terminal. Hold Alt and press Tab twice to visit both older windows. While holding Alt, press Shift+Tab to go back one step. Release Alt and type `exit`. The window immediately underneath should receive the next keystrokes.
+3. Open a third terminal. Hold Alt and press Tab twice to preview both older windows. Shift+Tab goes back one card. The third terminal stays in front until you release Alt. Type `exit` in the selected terminal. The third terminal should receive the next keystrokes.
 4. Resize the host and check `stty size` in each survivor. Close both and check that the dark background returns.
 
 Try these controls in a floating window. For a borderless terminal, add `-o csd.preferred=none` to the second command above.
@@ -187,6 +187,17 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 1. Tap Super. Expect a fixed field above a grid, with up to seven pins and fourteen other apps. Check that the pointer highlight and keyboard outline can be on different tiles. Open **Všetky aplikácie**, move beyond the first visible rows and scroll back. On a smaller display expect fewer columns and a scrollable body. Esc returns home.
 2. Type part of a name. Check local results, use arrows and launch with Enter. Reopen and try a click. Open Focus again, type a synthetic line, press Ctrl+Enter and check the exact text and provider. Esc cancels before sending and preserves the line. Another Esc returns typing to the previous window.
 3. Check the [battery](#test-battery-status), [US/SK button](#test-slovak-input) and [volume keys](#test-audio-keys). The panel should stay centered with wallpaper visible around the ends. Check **Odhlásiť sa** then **Zrušiť**. Confirm logout only after saving work.
+
+### Test the window switcher
+
+1. [Install the updated session and sign in](#sign-in-to-amelie). Open three overlapping windows with distinct titles, A, B and C in that order. Start in C on a wide display. Hold Alt and press Tab. Expect **Otvorené okná**, **2 z 3**, a mint outline and a check on B. C should still be in front and named in the panel.
+2. Keep holding Alt. Tab selects A and Shift+Tab returns to B. Press Esc, release Alt and type in C. The order should still be C, B, A.
+3. Repeat without Esc. Release Alt over B and type. B should be in front, named in the panel and receiving keys. A quick Alt+Tab should return directly to C.
+4. For a closing candidate, run `foot -T Test sleep 10 &` in a terminal. Click the original terminal and hold Alt+Tab over Test until it exits. The switcher should disappear and releasing Alt should leave typing in the original terminal. With only one window the shortcut does nothing.
+
+Set `AMELIE_PRIVATE_APPS=foot,firefox` before starting the compositor to suppress thumbnails for those Wayland app IDs. Use `AMELIE_PRIVATE_APPS='*'` for titles only. This affects the switcher only. Window titles remain visible and private browsing modes are not detected automatically.
+
+The [native client test](compositor/src/tests/native/switcher.rs) checks key delivery, panel updates, host focus loss and stack order. The [render test](compositor/src/switcher/tests.rs) writes `target/switcher.png` from three synthetic terminals. Compare it with the [reference](docs/design/surfaces/switcher.jpg). The third card deliberately uses the title-only fallback.
 
 ### Test native fullscreen
 

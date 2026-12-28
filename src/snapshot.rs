@@ -1,7 +1,5 @@
 use crate::{Desktop, Mode, ui};
-use iced::advanced::renderer::{Headless, Style};
-use iced::{Color, Font, Renderer, Size, Theme, mouse};
-use iced_runtime::user_interface::{Cache, UserInterface};
+use iced::{Color, Size, Theme};
 
 pub fn save(path: String) -> Result<(), Box<dyn std::error::Error>> {
 	let state = Desktop::new(Mode::Preview);
@@ -26,26 +24,8 @@ pub fn save_view<Message>(
 	logical: Size<u32>,
 	scale: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
-	let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
-		Font::DEFAULT,
-		16.into(),
-		Some("tiny-skia"),
-	))
-	.ok_or("Missing software renderer")?;
+	let pixels = amelie_desktop::rasterize(view, theme, logical, scale, Color::BLACK)?;
 	let size = Size::new(logical.width * scale, logical.height * scale);
-	let mut ui = UserInterface::build(
-		view,
-		Size::new(logical.width as f32, logical.height as f32),
-		Cache::default(),
-		&mut renderer,
-	);
-	ui.draw(
-		&mut renderer,
-		theme,
-		&Style::default(),
-		mouse::Cursor::Unavailable,
-	);
-	let pixels = renderer.screenshot(size, scale as f32, Color::BLACK);
 	image::save_buffer_with_format(
 		path,
 		&pixels,
@@ -109,6 +89,7 @@ fn specimen() -> Desktop {
 	});
 	d.volume = Some("65 %".into());
 	d.panel_channel = true;
+	d.active_title = "Poznámky".into();
 	d.planner = Some(crate::Planner::Codex);
 	d
 }
@@ -147,11 +128,14 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 mod tests {
 	use super::*;
 	use crate::Msg;
+	use iced::advanced::renderer::Headless;
 	use iced::{
 		Event, Point,
 		advanced::{clipboard, widget::operation::focusable},
 		keyboard::{self, Key, key},
 	};
+	use iced::{Font, Renderer, mouse};
+	use iced_runtime::user_interface::{Cache, UserInterface};
 
 	#[test]
 	fn home_matches_d2_and_the_query_stays_put_across_views() {

@@ -18,7 +18,7 @@ impl XdgDialogHandler for Desktop {
 	fn modal_changed(&mut self, surface: ToplevelSurface, modal: bool) {
 		if let Some(w) = self.windows.iter_mut().find(|w| w.surface == surface) {
 			w.modal = modal;
-			self.cycle.clear();
+			self.cancel_switch();
 			self.layout();
 		}
 	}
@@ -69,7 +69,7 @@ impl Desktop {
 		};
 		self.windows[index].parent = parent;
 		self.place_dialog(index);
-		self.cycle.clear();
+		self.cancel_switch();
 		self.layout();
 	}
 

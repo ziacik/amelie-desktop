@@ -112,6 +112,23 @@ pub(super) struct Launcher {
 }
 
 impl Desktop {
+	/// Group updates are one byte (0 or 1). A title is a bounded UTF-8 line
+	/// prefixed with T. Client control characters never enter the protocol.
+	pub fn publish_title(&mut self) {
+		let Some(mut channel) = self.panel_channel.as_ref() else {
+			return;
+		};
+		let title = self
+			.front_to_back()
+			.next()
+			.map(super::Mapped::label)
+			.unwrap_or_default();
+		if self.panel_title != title && channel.write_all(format!("T{title}\n").as_bytes()).is_ok()
+		{
+			self.panel_title = title;
+		}
+	}
+
 	pub(super) fn cancel_focus(&mut self) {
 		if let Some(launcher) = &mut self.launcher {
 			launcher.preview.pending = None;
@@ -195,7 +212,8 @@ impl<B: 'static> Server<B> {
 					Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
 					_ => {
 						desktop.panel_pid = None;
-						desktop.panel_layout = None;
+						desktop.panel_channel = None;
+						desktop.panel_title.clear();
 						return Ok(PostAction::Remove);
 					}
 				}
@@ -203,8 +221,9 @@ impl<B: 'static> Server<B> {
 			},
 		)?;
 		self.state.desktop.panel_pid = Some(pid);
-		self.state.desktop.panel_layout = Some(output);
+		self.state.desktop.panel_channel = Some(output);
 		self.state.desktop.publish_layout();
+		self.state.desktop.publish_title();
 		Ok(())
 	}
 

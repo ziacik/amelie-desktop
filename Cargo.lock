@@ -56,8 +56,10 @@ name = "amelie-compositor"
 version = "0.1.0"
 dependencies = [
  "amelie-actions",
+ "amelie-desktop",
  "calloop 0.14.5",
  "getrandom 0.3.4",
+ "image",
  "smithay",
  "tempfile",
  "wayland-client",

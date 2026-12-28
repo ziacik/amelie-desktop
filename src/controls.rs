@@ -382,3 +382,23 @@ pub fn flat<'a, M: Clone + 'a>(
 			}
 		})
 }
+
+pub fn key<M: 'static>(label: &'static str) -> Element<'static, M> {
+	container(Type::Key.text(label).font(theme::BOLD))
+		.padding([0, 10])
+		.center_y(theme::KEY_HEIGHT)
+		.style(|_| {
+			container::background(theme::KEY).border(iced::border::rounded(theme::KEY_RADIUS))
+		})
+		.into()
+}
+
+pub fn hint<M: 'static>(shortcut: &'static str, label: &'static str) -> Element<'static, M> {
+	row![
+		key(shortcut),
+		Type::Hint.text(label).color(theme::SECONDARY)
+	]
+	.spacing(theme::GAP)
+	.align_y(Center)
+	.into()
+}

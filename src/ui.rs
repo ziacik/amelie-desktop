@@ -203,6 +203,17 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 	}
 	bar = if notice && !(tiny && d.confirm_logout) {
 		bar.push(indicator(d, compact || d.battery.is_some_and(|b| b.low())))
+	} else if !compact && !d.confirm_logout && !d.active_title.is_empty() {
+		bar.push(
+			container(
+				Type::Section
+					.text(&d.active_title)
+					.wrapping(iced::widget::text::Wrapping::None),
+			)
+			.center_x(Fill)
+			.height(22)
+			.clip(true),
+		)
 	} else {
 		bar.push(space().width(Fill))
 	};
@@ -315,37 +326,7 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 // Measure once in the wider selected face so the label does not reflow on focus.
 impl App {
 	pub fn label(&self) -> &str {
-		self.tile_label.get_or_init(|| tile_label(&self.name))
-	}
-}
-fn tile_label(name: &str) -> String {
-	use iced::advanced::text::{self, Paragraph};
-	let fits = |content: &str| {
-		let p = iced::advanced::graphics::text::Paragraph::with_text(text::Text {
-			content,
-			bounds: iced::Size::new(theme::TILE_SIZE.0 - 6., f32::INFINITY),
-			size: 15.into(),
-			line_height: text::LineHeight::Absolute(20.into()),
-			font: theme::BOLD,
-			align_x: text::Alignment::Center,
-			align_y: iced::alignment::Vertical::Center,
-			shaping: text::Shaping::Advanced,
-			wrapping: text::Wrapping::WordOrGlyph,
-		});
-		p.min_height() <= 40.
-	};
-	if fits(name) {
-		return name.into();
-	}
-	let mut short: String = name.chars().take(40).collect();
-	loop {
-		short.push('…');
-		if fits(&short) {
-			return short;
-		}
-		short.pop();
-		if short.pop().is_none() {
-			return "…".into();
-		}
+		self.tile_label
+			.get_or_init(|| theme::two_lines(&self.name, theme::TILE_SIZE.0 - 6., Type::Label))
 	}
 }

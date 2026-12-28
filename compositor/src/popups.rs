@@ -280,6 +280,7 @@ impl Desktop {
 		}
 		pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
 		keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+		self.cancel_switch();
 		keyboard.set_focus(self, grab.current_grab(), SERIAL_COUNTER.next_serial());
 		self.popups.grab = Some(grab);
 	}

@@ -297,7 +297,7 @@ impl Desktop {
 				return;
 			}
 			w.minimized = true;
-			self.cycle.clear();
+			self.cancel_switch();
 			self.layout();
 		}
 	}
@@ -440,7 +440,7 @@ impl Desktop {
 				},
 			);
 			self.place_dialog(index);
-			self.cycle.clear();
+			self.cancel_switch();
 			self.layout();
 		} else if !window.is_initial_configure_sent() {
 			self.configure_size(&window, None);
@@ -462,12 +462,13 @@ impl Desktop {
 		if let Some(screen) = removed.output.and_then(|id| self.screen(id)) {
 			screen.output.leave(window.wl_surface());
 		}
-		self.cycle.clear();
+		self.cancel_switch();
 		self.layout();
 	}
 
 	pub fn layout(&mut self) {
 		self.arrange_dialogs();
+		self.publish_title();
 		let active = self.front_to_back().next().map(|w| w.id);
 		if self
 			.drag
@@ -490,6 +491,7 @@ impl Desktop {
 		let keyboard = self.seat.get_keyboard().unwrap();
 		let target = self.popup_focus(focus.as_ref()).or_else(|| focus.clone());
 		if keyboard.current_focus() != target {
+			self.cancel_switch();
 			keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
 		}
 		for index in 0..self.windows.len() {
@@ -578,6 +580,12 @@ impl XdgShellHandler for Desktop {
 		self.minimize(surface);
 	}
 	fn new_toplevel(&mut self, _: ToplevelSurface) {}
+	fn title_changed(&mut self, _: ToplevelSurface) {
+		self.publish_title();
+	}
+	fn app_id_changed(&mut self, _: ToplevelSurface) {
+		self.publish_title();
+	}
 	fn parent_changed(&mut self, surface: ToplevelSurface) {
 		self.reparent(surface);
 	}

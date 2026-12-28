@@ -204,7 +204,7 @@ impl Desktop {
 			return;
 		}
 		self.drag = None;
-		self.cycle.clear();
+		self.cancel_switch();
 		// A tap spanning a layer change must not undo the change on release.
 		if self.exclusive != focus && self.exclusive.is_some() {
 			self.super_tap = None;

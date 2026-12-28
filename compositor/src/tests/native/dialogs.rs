@@ -1,49 +1,5 @@
 use super::*;
 
-struct Window {
-	root: wl_surface::WlSurface,
-	xdg: xdg_surface::XdgSurface,
-	top: xdg_toplevel::XdgToplevel,
-	id: WindowId,
-}
-
-impl Window {
-	fn close(self) {
-		self.top.destroy();
-		self.xdg.destroy();
-		self.root.destroy();
-	}
-}
-
-fn open(
-	d: &mut Desktop,
-	c: &mut Client,
-	q: &QueueHandle<Client>,
-	sync: &mut impl FnMut(&mut Desktop, &mut Client),
-	parent: Option<&Window>,
-	(w, h): (i32, i32),
-) -> Window {
-	let root = c.compositor.as_ref().unwrap().create_surface(q, ());
-	let xdg = c.wm.as_ref().unwrap().get_xdg_surface(&root, q, ());
-	let top = xdg.get_toplevel(q, ());
-	top.set_parent(parent.map(|p| &p.top));
-	root.commit();
-	sync(d, c);
-	buffer_mapper(c, q)(&root, &xdg, w, h);
-	sync(d, c);
-	assert_eq!(c.keyboard.as_ref(), Some(&root));
-	Window {
-		root,
-		xdg,
-		top,
-		id: d.windows.last().unwrap().id,
-	}
-}
-
-fn scene(d: &Desktop, output: usize) -> Vec<WindowId> {
-	d.scene_windows(&d.screens[output]).map(|w| w.id).collect()
-}
-
 fn click(d: &mut Desktop, x: f64, y: f64) {
 	d.motion((x, y).into(), 1);
 	d.button(0x110, ButtonState::Pressed, 2);

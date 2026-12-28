@@ -91,7 +91,7 @@ impl Desktop {
 		});
 		self.launch_focus = false;
 		self.super_tap = None;
-		self.cycle.clear();
+		self.cancel_switch();
 		self.drag = None;
 		self.cancel_focus();
 		keyboard.unset_grab(self);

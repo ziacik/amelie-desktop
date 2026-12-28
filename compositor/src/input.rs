@@ -313,6 +313,7 @@ impl Desktop {
 			return;
 		}
 		if state == ButtonState::Pressed {
+			self.cancel_switch();
 			self.dismiss_outside_popup();
 			self.click();
 			let location = pointer.current_location();
@@ -380,6 +381,7 @@ impl Desktop {
 	pub fn host_focus(&mut self, focused: bool) {
 		self.focused = focused;
 		if !focused {
+			self.cancel_switch();
 			self.super_tap = None;
 			self.launch_focus = false;
 			for button in std::mem::take(&mut self.pressed_buttons) {
@@ -471,7 +473,7 @@ impl Desktop {
 		if !pointer.is_grabbed()
 			&& let Some((_, _, id)) = self.hit(pointer.current_location())
 		{
-			self.cycle.clear();
+			self.cancel_switch();
 			let _ = self.manual(Action::ActivateWindow {
 				window: self.modal_target(id),
 			});
@@ -486,7 +488,7 @@ impl Desktop {
 
 	pub(super) fn publish_layout(&self) {
 		use std::io::Write;
-		if let Some(mut channel) = self.panel_layout.as_ref() {
+		if let Some(mut channel) = self.panel_channel.as_ref() {
 			let group = self
 				.seat
 				.get_keyboard()
@@ -528,8 +530,13 @@ impl Desktop {
 			keyboard_serial,
 			time,
 			|desktop, mods, key| {
-				if !mods.alt {
-					desktop.cycle.clear();
+				if desktop.selection.is_some()
+					&& state == KeyState::Pressed
+					&& key.modified_sym() == Keysym::Escape
+				{
+					desktop.cancel_switch();
+					desktop.consumed.push(code);
+					return FilterResult::Intercept(None);
 				}
 				// Consume repeats and the matching release even after modifier release.
 				if desktop.consumed.contains(&code) {
@@ -602,7 +609,15 @@ impl Desktop {
 				state == KeyState::Pressed,
 			);
 		}
+		// Smithay first forwards the matching Alt release to its original recipient.
+		if self.selection.is_some() && state == KeyState::Released && !keyboard.modifier_state().alt
+		{
+			self.finish_switch();
+		}
 		let Some(Some(action)) = shortcut else { return };
+		if !matches!(action, Shortcut::Cycle(_)) {
+			self.cancel_switch();
+		}
 		if !self.focused || (self.drag.is_some() && !matches!(action, Shortcut::Lock)) {
 			return;
 		}
@@ -650,7 +665,6 @@ impl Desktop {
 					.find(|w| w.minimized)
 					.map(|w| w.id)
 				{
-					self.cycle.clear();
 					let _ = self.manual(Action::ActivateWindow { window });
 				}
 			}
@@ -676,28 +690,6 @@ impl Desktop {
 		}
 	}
 
-	fn switch(&mut self, reverse: bool) {
-		if self.front_to_back().count() < 2 {
-			return;
-		}
-		// Freeze most-recent order while Alt is held so raising cannot skip a window.
-		if self.cycle.is_empty() {
-			self.cycle = self
-				.front_to_back()
-				.filter(|w| self.modal_target(w.id) == w.id)
-				.map(|w| w.id)
-				.collect();
-		}
-		if reverse {
-			self.cycle.rotate_right(1);
-		} else {
-			self.cycle.rotate_left(1);
-		}
-		let _ = self.manual(Action::ActivateWindow {
-			window: self.cycle[0],
-		});
-	}
-
 	pub fn pointer_motion(&mut self, mut location: Point<f64, Logical>, time: u32) {
 		if self.size.is_empty() {
 			return;
@@ -720,7 +712,10 @@ impl Desktop {
 	pub fn input<B: InputBackend>(&mut self, event: InputEvent<B>) {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
-			InputEvent::DeviceRemoved { .. } => self.super_tap = None,
+			InputEvent::DeviceRemoved { .. } => {
+				self.super_tap = None;
+				self.cancel_switch();
+			}
 			InputEvent::Keyboard { event } => {
 				self.key(event.key_code(), event.state(), event.time_msec());
 			}
