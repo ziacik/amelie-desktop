@@ -287,6 +287,14 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 }
 
 pub fn view(d: &Desktop) -> Ui<'_> {
+	scene(d, false)
+}
+
+pub fn snapshot(d: &Desktop) -> Ui<'_> {
+	scene(d, true)
+}
+
+fn scene(d: &Desktop, snapshot: bool) -> Ui<'_> {
 	responsive(move |size| {
 		if d.mode == Mode::Panel {
 			return panel(d, size.width);
@@ -316,7 +324,7 @@ pub fn view(d: &Desktop) -> Ui<'_> {
 			layers = layers.push(panel(d, size.width));
 		}
 		if d.open {
-			layers = layers.push(focus::view(d, size));
+			layers = layers.push(focus::view(d, size, snapshot));
 		}
 		layers.into()
 	})

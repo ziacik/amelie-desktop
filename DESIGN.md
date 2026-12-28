@@ -11,7 +11,7 @@ The owner selected D2 with one field for search, actions and questions. These im
 - At 1920 × 1080, Focus starts at (558, 230), width 804. Keep the 90 high search row fixed. Home height is 597, including a 65 high shortcut row. Results can change the body height. On smaller outputs reserve 16 at each edge, move the field up as needed and scroll the body.
 - Seven pinned tiles followed by two rows of seven frequent apps, excluding pins. Use 52 icons, 98 × 94 tiles, radius 14 and 108 × 104 center spacing. Center the grid. Reduce columns to fit before shrinking labels. “Všetky aplikácie” opens the scrolling catalog.
 - Window previews use two 368 × 288 cards with a 22 gap and radius 15. Stack when both no longer fit. Fall back to titles for unavailable or private previews. Primary buttons are 48 high with radius 13. Key hints are 30 high with radius 7.
-- Elevation starts with flat controls. The panel is opaque with no shadow. Focus has radius 24, a 1 px light rim (#A7DFDB at 25%) and a shadow (0, 12, blur 36, #100B15 at 38%). Behind Focus use blur 10 and #090F18 at 45%. Readability must survive disabling blur.
+- Elevation starts with flat controls. The panel is opaque with no shadow. Focus has radius 24, a 1 px light rim (#A7DFDB at 25%) and a shadow (0, 12, blur 36, #100B15 at 38%). On the [interactive tiny-skia fallback](docs/decisions/0053-focus-search.md), keep the rim and omit the shadow. Behind Focus use blur 10 and #090F18 at 45%. Readability must survive disabling blur.
 
 ## Type and color
 

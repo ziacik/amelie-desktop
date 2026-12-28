@@ -10,9 +10,10 @@ use amelie_desktop::{
 };
 use iced::{
 	Alignment::Center,
-	Fill, Padding, Size,
+	Fill, Length, Padding, Rectangle, Renderer, Size, Theme,
+	advanced::{Layout, Widget, layout, mouse, renderer, widget::Tree},
 	keyboard::{self, Key, key::Named},
-	widget::{column, container, mouse_area, opaque, row, scrollable, space, svg, tooltip},
+	widget::{column, container, mouse_area, opaque, row, scrollable, space, stack, svg, tooltip},
 };
 
 fn shortcut(event: &keyboard::Event, empty: bool, attached: bool, browsing: bool) -> Option<Msg> {
@@ -496,7 +497,40 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 	(scrollable(body).height(Fill).into(), actions.into())
 }
 
-pub fn view(d: &Desktop, size: Size) -> Ui<'_> {
+struct Surface {
+	snapshot: bool,
+}
+
+impl Widget<Msg, Theme, Renderer> for Surface {
+	fn size(&self) -> Size<Length> {
+		Size::new(Fill, Fill)
+	}
+
+	fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+		layout::atomic(limits, Fill, Fill)
+	}
+
+	fn draw(
+		&self,
+		_: &Tree,
+		renderer: &mut Renderer,
+		theme: &Theme,
+		_: &renderer::Style,
+		layout: Layout<'_>,
+		_: mouse::Cursor,
+		_: &Rectangle,
+	) {
+		let mut style = theme::focus(theme);
+		// On partial redraws tiny-skia 0.14 paints shadows outside the damaged
+		// region. Check the actual renderer, including fallback after wgpu fails.
+		if !self.snapshot && matches!(renderer, Renderer::Secondary(_)) {
+			style.shadow = iced::Shadow::default();
+		}
+		container::draw_background(renderer, &style, layout.bounds());
+	}
+}
+
+pub fn view(d: &Desktop, size: Size, snapshot: bool) -> Ui<'_> {
 	let grid = Grid::new(d, size);
 	let compact = grid.width < 680.;
 	let (body, footer) = if matches!(d.proposal, Proposal::Idle) {
@@ -504,16 +538,12 @@ pub fn view(d: &Desktop, size: Size) -> Ui<'_> {
 	} else {
 		proposal(d)
 	};
-	let card = container(column![
-		query(d, compact),
-		divider(),
-		body,
-		divider(),
-		footer
-	])
+	let card = stack![
+		Ui::new(Surface { snapshot }),
+		column![query(d, compact), divider(), body, divider(), footer]
+	]
 	.width(grid.width)
-	.height(grid.height)
-	.style(theme::focus);
+	.height(grid.height);
 	container(opaque(card))
 		.center_x(Fill)
 		.padding(Padding::default().top(grid.top))

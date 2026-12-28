@@ -219,6 +219,8 @@ fn local_focus_search() -> Result<()> {
 	let compact = capture::frame(&server.state.desktop, &mut renderer, "focus-small.png")?;
 	assert_eq!(&compact[(295 * 540 + 270) * 4..][..3], [182, 86, 24]);
 	assert_eq!(&compact[(252 * 540 + 270) * 4..][..3], [117, 239, 208]);
+	// Scrolling the results must not darken the stationary query icon.
+	assert_eq!(&compact[(132 * 540 + 42) * 4..][..3], [117, 239, 208]);
 	chord(&mut server.state.desktop, &[116]); // Down to the separate app row.
 	chord(&mut server.state.desktop, &[36]);
 	wait(&mut server, |d| closed(d) && root.join("launch").exists());

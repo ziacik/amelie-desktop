@@ -10,7 +10,7 @@ fn render(path: String, state: &Desktop) -> Result<(), Box<dyn std::error::Error
 	crate::gallery::load_fonts();
 	save_view(
 		path,
-		ui::view(state),
+		ui::snapshot(state),
 		&state.theme(),
 		Size::new(1440, 900),
 		1,
@@ -116,7 +116,7 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	let save = |name: &str, d: &Desktop, size| {
 		save_view(
 			dir.join(format!("{name}-{scale}x.png")),
-			ui::view(d),
+			ui::snapshot(d),
 			&d.theme(),
 			size,
 			scale,
