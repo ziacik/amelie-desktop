@@ -1,6 +1,6 @@
 # Amélie Desktop
 
-A small Rust desktop shell for Wayland. The Focus launcher arranges up to seven apps in an arc over the desktop. Scroll to bring an app to the center or start typing to filter the arc. The interface is in Slovak. The [Amélie login session](#sign-in-to-amelie) uses Smithay to manage windows, input and displays. Amélie uses Iced and the layer-shell protocol.
+A small Rust desktop shell for Wayland. Focus opens a grid of pinned and frequently launched applications. Type to search the local catalog or explicitly request a proposal from the same field. The interface is in Slovak. The [Amélie login session](#sign-in-to-amelie) uses Smithay to manage windows, input and displays. Amélie uses Iced and the layer-shell protocol.
 
 ## Project direction
 
@@ -21,9 +21,13 @@ cargo run --locked -- preview
 Preview runs as a regular window under GNOME, Plasma or another Wayland desktop. It leaves the session configuration and wallpaper alone. The launcher lists real installed apps and **will launch them**. Close the window to quit.
 
 - Type a name or keyword. Search ignores accents and case.
-- Scroll or use Up and Down to move apps along the arc. Left and Right move the selection until you start typing, then move the text cursor. Press Enter or click a result to open it.
-- F1 through F7 open visible apps from left to right. Page Up and Page Down jump seven places.
-- Press Escape or click outside the launcher to dismiss it. Click **Amélie** to reopen it.
+- Move with the arrows. While typing, Left and Right move the caret and Up and Down select a match. Enter or a click opens the application. F1 through F7 open the first seven entries. Page Up and Page Down jump seven places.
+- With an empty field, press Tab or click **Všetky aplikácie** for the alphabetical catalog. Scroll or use the arrows. The field stays in place. Esc returns home. Esc from home or search dismisses Focus. Click **Amélie** to reopen it.
+- Preview has no AI provider. The [offline exercise](#try-the-offline-focus-proposal) and [Codex trial](#try-codex-with-chatgpt) use the same field and separate review states.
+
+To choose pins, list up to seven desktop IDs, one per line without the `.desktop` suffix, in `$XDG_CONFIG_HOME/amelie/pins` (default `~/.config/amelie/pins`). For example, use `firefox` and `org.gnome.Nautilus`. Reopen the launcher to reload the file. [Defaults](src/catalog/home.rs) and then alphabetical order fill empty slots. Only installed, visible apps qualify.
+
+The launcher ranks up to fourteen other apps by successful launches, breaking ties alphabetically. It keeps only counts and desktop IDs in `$XDG_STATE_HOME/amelie/launches` (default `~/.local/state/amelie/launches`). Remove that file to reset the ranking. Preview reads the order without recording launches.
 
 ## Try the Iced gallery
 
@@ -45,6 +49,8 @@ Press **F2** or click “Ovládanie” for the [shared controls](src/controls.rs
 4. Open “Uložiť profil”. Tab cycles inside the dialog. Esc cancels and returns to the button. Reopen, Tab to “Uložiť” and press Enter. Check the confirmation. F2 returns to the window samples.
 
 The second command works without a display. Open `gallery-1x.png` and `gallery-2x.png` for the Montmartre scene. Compare `focus-1x.png` and `focus-2x.png` with the [approved checks](DESIGN.md#design-checks). Expect two lines per title, a bold selection and a 2 or 4 physical pixel outline. Compare the `controls`, `invalid` and `dialog` pairs for simultaneous hover and focus, validation with disabled save, and initial focus on “Zrušiť”. See [ADR 0049](docs/decisions/0049-gallery.md) for the rendering conditions and [ADR 0050](docs/decisions/0050-controls.md) for keyboard routing.
+
+The [shell snapshots](src/snapshot.rs) use fixed sample applications with letter icons, status and time. Compare both scales of `home` with the [approved D2 home](docs/design/context/home.jpg). At 1920 × 1080 the panel starts at (450, 17) and Focus at (558, 230). Check `catalog` for fixed pins, `small` for four columns, `results` and `share` for the same field position, and `panel` for volume feedback during logout confirmation. The live preview uses local icons. Neither snapshot export nor typing calls Codex.
 
 ## Run the nested compositor
 
@@ -107,9 +113,9 @@ cargo build --locked
 WAYLAND_DISPLAY=amelie-12345 target/debug/amelie-desktop panel &
 ```
 
-The terminal should shrink by the 42 px panel height and still receive typing. Click **Amélie** on the panel or run `WAYLAND_DISPLAY=amelie-12345 target/debug/amelie-desktop launcher`. Type in Focus and resize the host. Focus should cover the output. Press Escape and type in the terminal again. The panel stays and the search text should never reach the terminal.
+The terminal should shrink by 69 logical pixels (17 above the 52 px panel) and still receive typing. Click **Amélie** on the panel or run `WAYLAND_DISPLAY=amelie-12345 target/debug/amelie-desktop launcher`. Type in Focus and resize the host. Focus should cover the output. Press Escape and type in the terminal again. The panel stays and the search text should never reach the terminal.
 
-Only connect trusted clients. The nested panel has no logout control. The new visual system is scheduled for [#17](https://github.com/ziacik/amelie-desktop/issues/17).
+Only connect trusted clients. The nested panel has no logout control.
 
 ### Try the offline Focus proposal
 
@@ -173,6 +179,14 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.
 
 After an upgrade, choose **Amélie** in GDM once. Check that the menu has just one Amélie entry and that `echo "$XDG_SESSION_DESKTOP"` prints `amelie` after login. Rerun the install command to update. To remove the desktop, run `./scripts/standalone-session.sh uninstall` from GNOME.
+
+### Test the D2 launcher and panel
+
+After [installing and signing in](#sign-in-to-amelie), check [#17](https://github.com/ziacik/amelie-desktop/issues/17) with a terminal focused.
+
+1. Tap Super. Expect a fixed field above a grid, with up to seven pins and fourteen other apps. Check that the pointer highlight and keyboard outline can be on different tiles. Open **Všetky aplikácie**, move beyond the first visible rows and scroll back. On a smaller display expect fewer columns and a scrollable body. Esc returns home.
+2. Type part of a name. Check local results, use arrows and launch with Enter. Reopen and try a click. Open Focus again, type a synthetic line, press Ctrl+Enter and check the exact text and provider. Esc cancels before sending and preserves the line. Another Esc returns typing to the previous window.
+3. Check the [battery](#test-battery-status), [US/SK button](#test-slovak-input) and [volume keys](#test-audio-keys). The panel should stay centered with wallpaper visible around the ends. Check **Odhlásiť sa** then **Zrušiť**. Confirm logout only after saving work.
 
 ### Test native fullscreen
 
@@ -260,7 +274,7 @@ Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) 
 
 Open a maximized terminal and tap Super. The [wallpaper behind Focus](docs/decisions/0039-focus-wallpaper.md) should remain visible and video should keep moving. Check that windows on other monitors stay visible. Press Esc and verify the terminal returns with its original size and keyboard focus. Repeat with a still image.
 
-Focus [prefers wgpu](docs/decisions/0040-focus-alpha.md). If it falls back to tiny-skia, the launcher can hide the wallpaper. To check the actual video pixels behind Focus on a GPU with H.264 decoding, run `cargo build --locked -p amelie-desktop`, `./scripts/build-video.sh` and `XDG_RUNTIME_DIR=$(mktemp -d) cargo test --locked -p amelie-compositor --features standalone video_visible_through_focus -- --ignored`. This uses FFmpeg and a private runtime directory to isolate the launcher lock from the running session.
+Focus and the [floating panel](docs/decisions/0051-focus-grid.md) prefer wgpu. With tiny-skia fallback, launcher and panel margins can hide the wallpaper. To check the actual video pixels behind Focus on a GPU with H.264 decoding, run `cargo build --locked -p amelie-desktop`, `./scripts/build-video.sh` and `XDG_RUNTIME_DIR=$(mktemp -d) cargo test --locked -p amelie-compositor --features standalone video_visible_through_focus -- --ignored`. This uses FFmpeg and a private runtime directory to isolate the launcher lock from the running session.
 
 The installed desktop and lock screen use a still background if the player detects software rendering or decoding. During playback, check `cat "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.amelie-video"` for a hardware decoder such as `hwdec-current=vaapi` on each output. Check CPU use with `ps -C amelie-video -o pid,pcpu,comm`.
 

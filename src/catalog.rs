@@ -1,4 +1,6 @@
+mod home;
 use freedesktop_desktop_entry as xdg;
+pub use home::Home;
 use std::{
 	collections::HashSet,
 	env,
@@ -7,19 +9,21 @@ use std::{
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-#[cfg(test)]
 impl App {
 	pub fn sample(name: &str) -> Self {
 		Self {
 			name: name.into(),
+			id: name.into(),
 			key: fold(name),
 			terms: fold(name),
 			..Self::default()
 		}
 	}
 }
-#[cfg_attr(test, derive(Default))]
+#[derive(Default)]
 pub struct App {
+	id: String,
+	pub tile_label: std::sync::OnceLock<String>,
 	pub name: String,
 	pub icon: Option<String>,
 	path: PathBuf,
@@ -90,6 +94,8 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 			e.keywords(langs).unwrap_or_default().join(" ")
 		));
 		apps.push(App {
+			id: e.id().to_owned(),
+			tile_label: Default::default(),
 			key: fold(&name),
 			name,
 			terms,

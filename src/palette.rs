@@ -57,12 +57,6 @@ impl Palette {
 			b
 		};
 	}
-
-	pub fn tint(self, strength: f32) -> Color {
-		let channel = |x: f32| (0.045 + strength * (x - 0.35)).clamp(0., 1.);
-		let c = self.accent;
-		Color::from_rgb(channel(c.r), channel(c.g), channel(c.b))
-	}
 }
 
 pub fn read() -> Color {

@@ -438,7 +438,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 	Ok(())
 }
 
-fn load_fonts() {
+pub fn load_fonts() {
 	let mut fonts = iced::advanced::graphics::text::font_system()
 		.write()
 		.unwrap();
@@ -451,6 +451,7 @@ pub fn save(dir: PathBuf) -> Result<(), Box<dyn Error>> {
 	load_fonts();
 	let gallery = Gallery::fixed();
 	for scale in [1, 2] {
+		snapshot::shell(&dir, scale)?;
 		let mut controls = Gallery {
 			sound: Some(Sound::default()),
 			..Gallery::fixed()

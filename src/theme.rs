@@ -138,7 +138,7 @@ impl Type {
 		}
 	}
 
-	pub fn label<M>(self, value: &'static str, underline: bool) -> text::Rich<'static, (), M> {
+	pub fn label<'a, M>(self, value: &'a str, underline: bool) -> text::Rich<'a, (), M> {
 		let (size, height, face) = self.metrics();
 		rich_text([span(value).underline(underline)])
 			.font(face)

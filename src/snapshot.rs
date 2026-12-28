@@ -9,7 +9,14 @@ pub fn save(path: String) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn render(path: String, state: &Desktop) -> Result<(), Box<dyn std::error::Error>> {
-	save_view(path, ui::view(state), &Theme::Dark, Size::new(1440, 900), 1)
+	crate::gallery::load_fonts();
+	save_view(
+		path,
+		ui::view(state),
+		&state.theme(),
+		Size::new(1440, 900),
+		1,
+	)
 }
 
 pub fn save_view<Message>(
@@ -50,6 +57,92 @@ pub fn save_view<Message>(
 	Ok(())
 }
 
+fn specimen() -> Desktop {
+	use crate::{
+		battery::{Battery, State},
+		catalog::{App, Home},
+	};
+	use chrono::TimeZone;
+	let names = [
+		"Firefox",
+		"Súbory",
+		"Poznámky",
+		"Terminál",
+		"Hudba",
+		"Pošta",
+		"Kalendár",
+		"VS Code",
+		"Telegram",
+		"Kalkulačka",
+		"Fotky",
+		"Nastavenia",
+		"VLC",
+		"Dokumenty",
+		"Discord",
+		"Tabuľky",
+		"GIMP",
+		"Mapy",
+		"Počasie",
+		"Hodiny",
+		"Kamera",
+		"Správca rozšírení pracovného prostredia",
+	];
+	let mut apps = names.map(App::sample);
+	apps.sort_by(|a, b| a.name.cmp(&b.name));
+	let order = names.map(|name| apps.iter().position(|a| a.name == name).unwrap());
+	let mut d = Desktop::with_apps(
+		Mode::Preview,
+		apps.into(),
+		Home {
+			pins: order[..7].to_vec(),
+			frequent: order[7..21].to_vec(),
+		},
+	);
+	d.now = chrono::Local
+		.with_ymd_and_hms(2026, 9, 11, 18, 42, 0)
+		.unwrap();
+	d.palette.accent = amelie_desktop::theme::ACCENT;
+	d.layout = Some("SK");
+	d.battery = Some(Battery {
+		percent: Some(82),
+		state: State::Discharging,
+	});
+	d.volume = Some("65 %".into());
+	d.panel_channel = true;
+	d.planner = Some(crate::Planner::Codex);
+	d
+}
+
+pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error::Error>> {
+	let mut d = specimen();
+	let save = |name: &str, d: &Desktop, size| {
+		save_view(
+			dir.join(format!("{name}-{scale}x.png")),
+			ui::view(d),
+			&d.theme(),
+			size,
+			scale,
+		)
+	};
+	save("home", &d, Size::new(1920, 1080))?;
+	let small = Size::new(540, 480);
+	save("small", &d, small)?;
+	let _ = d.update(crate::Msg::Catalog);
+	save("catalog", &d, Size::new(1024, 720))?;
+	d.search("fire".into());
+	save("results", &d, small)?;
+	d.search("Prepni ma do Firefoxu".into());
+	d.proposal = crate::Proposal::Share;
+	save("share", &d, small)?;
+	d.open = false;
+	d.confirm_logout = true;
+	d.feedback = Some(crate::feedback::Notice {
+		label: "Hlasitosť".into(),
+		percent: Some(65),
+	});
+	save("panel", &d, Size::new(960, 100))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -59,6 +152,34 @@ mod tests {
 		advanced::{clipboard, widget::operation::focusable},
 		keyboard::{self, Key, key},
 	};
+
+	#[test]
+	fn home_matches_d2_and_the_query_stays_put_across_views() {
+		use crate::grid::Grid;
+		let mut d = specimen();
+		for (size, width, top, columns) in [
+			(Size::new(1920., 1080.), 804., 230., 7),
+			(Size::new(540., 480.), 508., 85., 4),
+		] {
+			d.search(String::new());
+			let grid = Grid::new(&d, size);
+			assert_eq!((grid.width, grid.top, grid.columns), (width, top, columns));
+			assert!(grid.height + top <= size.height - 16.);
+			let _ = d.update(Msg::Catalog);
+			let catalog = Grid::new(&d, size);
+			assert_eq!(catalog.top, top);
+			assert_eq!(catalog.fixed, columns == 7);
+			d.search("fire".into());
+			assert_eq!(Grid::new(&d, size).top, top);
+			assert_eq!(d.apps[d.results[0]].name, "Firefox");
+			let _ = d.update(Msg::Ask);
+			assert!(matches!(d.proposal, crate::Proposal::Share));
+			assert_eq!(Grid::new(&d, size).top, top);
+			let _ = d.update(Msg::Close);
+			assert_eq!(d.query, "fire");
+			assert_eq!(d.generation, 0);
+		}
+	}
 
 	#[test]
 	#[ignore = "manual Smithay panel render"]
@@ -104,13 +225,8 @@ mod tests {
 
 	#[test]
 	fn launcher_accepts_text_and_distinguishes_inside_and_outside_clicks() {
-		let mut state = Desktop::new(Mode::Panel);
+		let mut state = specimen();
 		state.mode = Mode::Launcher;
-		state.open = true;
-		state.apps = ["Browser", "Editor", "Terminal"]
-			.map(crate::catalog::App::sample)
-			.into();
-		state.results = (0..state.apps.len()).collect();
 		let mut renderer = futures::executor::block_on(<Renderer as Headless>::new(
 			Font::DEFAULT,
 			16.into(),
@@ -148,25 +264,34 @@ mod tests {
 		assert!(
 			matches!(send(mouse::Cursor::Unavailable,input).as_slice(),[Msg::Search(s)] if s=="a")
 		);
-		let wheel = Event::Mouse(mouse::Event::WheelScrolled {
-			delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
-		});
-		let right = mouse::Cursor::Available(Point::new(629., 539.));
-		assert!(matches!(send(right, wheel).as_slice(), [Msg::Step(1)]));
 		let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-		assert!(
-			send(
-				mouse::Cursor::Available(Point::new(512., 724.)),
-				press.clone()
-			)
-			.is_empty()
-		);
-		assert!(send(right, press.clone()).is_empty());
 		let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
-		assert!(matches!(send(right, release).as_slice(), [Msg::Select(1)]));
-		assert!(matches!(
-			send(mouse::Cursor::Available(Point::new(600., 120.)), press).as_slice(),
-			[Msg::Close]
-		));
+		let at = |x, y| mouse::Cursor::Available(Point::new(x, y));
+		assert!(
+			!send(at(512., 220.), press.clone())
+				.iter()
+				.any(|m| matches!(m, Msg::Close))
+		);
+		for (x, y, expected) in [
+			(296., 350., Some(1)),
+			(188., 520., Some(7)),
+			(820., 440., None),
+		] {
+			let _ = send(at(x, y), press.clone());
+			let messages = send(at(x, y), release.clone());
+			assert!(
+				messages.iter().any(|m| match m {
+					Msg::Select(i) => Some(*i) == expected,
+					Msg::Catalog => expected.is_none(),
+					_ => false,
+				}),
+				"{x} {y} {messages:?}"
+			);
+		}
+		assert!(
+			send(at(600., 120.), press)
+				.iter()
+				.any(|m| matches!(m, Msg::Close))
+		);
 	}
 }

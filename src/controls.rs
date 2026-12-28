@@ -160,18 +160,51 @@ impl<M: Clone + 'static> Control<M> {
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
 	) -> Element<'static, M> {
+		self.field(id, placeholder, value, edit, false)
+	}
+
+	/// A Focus query lives directly on the surface, beside the selection.
+	pub fn query(
+		self,
+		id: &'static str,
+		placeholder: &str,
+		value: &str,
+		edit: impl Fn(String) -> M + 'static,
+	) -> Element<'static, M> {
+		self.field(id, placeholder, value, edit, true)
+	}
+
+	fn field(
+		self,
+		id: &'static str,
+		placeholder: &str,
+		value: &str,
+		edit: impl Fn(String) -> M + 'static,
+		query: bool,
+	) -> Element<'static, M> {
 		let state = self.state;
-		let (size, height, face) = Type::Panel.metrics();
+		let (size, height, face) = if query { Type::Query } else { Type::Panel }.metrics();
 		let input = text_input(placeholder, value)
 			.id(id)
 			.on_input_maybe((!state.disabled).then_some(edit))
-			.font(if state.focused { theme::BOLD } else { face })
+			.font(if state.focused && !query {
+				theme::BOLD
+			} else {
+				face
+			})
 			.size(size)
 			.line_height(text::LineHeight::Absolute(height.into()))
-			.padding([(theme::BUTTON_HEIGHT - height as f32) / 2., theme::INSET])
+			.padding([
+				(theme::BUTTON_HEIGHT - height as f32) / 2.,
+				if query { 0. } else { theme::INSET },
+			])
 			.style(move |t: &Theme, _| text_input::Style {
-				background: state.fill().into(),
-				border: state.border(t),
+				background: if query { theme::SURFACE } else { state.fill() }.into(),
+				border: if query {
+					Default::default()
+				} else {
+					state.border(t)
+				},
 				icon: theme::SECONDARY,
 				placeholder: theme::SECONDARY,
 				value: theme::TEXT,
@@ -317,4 +350,35 @@ pub fn dialog<M: Clone + 'static>(
 		.width(480)
 		.style(|t: &Theme| theme::focus(t).shadow(iced::Shadow::default()))
 		.into()
+}
+
+/// Shell actions leave keyboard focus in the query or the active application.
+/// The surface routes shortcuts to the same action as the native button.
+pub fn flat<'a, M: Clone + 'a>(
+	content: impl Into<Element<'a, M>>,
+	action: M,
+	state: State,
+) -> button::Button<'a, M> {
+	button(content)
+		.padding(0)
+		.on_press_maybe((!state.disabled).then_some(action))
+		.style(move |t: &Theme, status| {
+			let mut edge = state.border(t).rounded(theme::TILE_RADIUS);
+			let fill = match status {
+				button::Status::Pressed => {
+					edge = edge.width(theme::OUTLINE).color(theme::TEXT);
+					theme::KEY
+				}
+				_ if state.focused => theme::SELECTION,
+				_ if state.hover.is_some() => state.fill(),
+				button::Status::Hovered => theme::SELECTION,
+				_ => Color::TRANSPARENT,
+			};
+			button::Style {
+				background: Some(fill.into()),
+				border: edge,
+				text_color: theme::TEXT,
+				..Default::default()
+			}
+		})
 }

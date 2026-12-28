@@ -2,6 +2,8 @@
 
 Accepted · [#27](https://github.com/ziacik/amelie-desktop/issues/27) · Extends [ADR 0039](0039-focus-wallpaper.md)
 
+[ADR 0051](0051-focus-grid.md) supersedes the renderer choice for the panel.
+
 ## Rationale
 
 Focus covers the output. The tiny-skia backend presents through softbuffer using Wayland XRGB, so transparent pixels in the Iced view can hide the entire wallpaper. Checking the order of surfaces cannot detect this.

@@ -522,10 +522,10 @@ fn panel_and_focus() {
 	let panel = launch(shell, &["panel"]);
 	wait(&mut desktop, &|d| {
 		d.visible_layers.len() == 1
-			&& d.windows[0].surface.current_state().size == Some((960, 558).into())
+			&& d.windows[0].surface.current_state().size == Some((960, 531).into())
 	});
 	assert_active(&desktop, id);
-	assert_eq!(desktop.origin(&desktop.windows[0]).y, 42);
+	assert_eq!(desktop.origin(&desktop.windows[0]).y, 69);
 	assert!(desktop.hit((100., 20.).into()).is_none());
 	let tap = |desktop: &mut Desktop, code| {
 		desktop.key(Keycode::new(code), Pressed, 1);
@@ -543,7 +543,7 @@ fn panel_and_focus() {
 		desktop.exclusive.as_ref().unwrap()
 	);
 	assert!(desktop.hit((480., 300.).into()).is_none());
-	assert_eq!(desktop.screens[0].area.size, (960, 558).into());
+	assert_eq!(desktop.screens[0].area.size, (960, 531).into());
 	desktop.host_focus(false);
 	assert!(keyboard.current_focus().is_none());
 	desktop.host_focus(true);
@@ -555,12 +555,12 @@ fn panel_and_focus() {
 			let height = if Some(l.wl_surface()) == d.exclusive.as_ref() {
 				540
 			} else {
-				42
+				69
 			};
 			l.layer_surface().current_state().size == Some((900, height).into())
 		})
 	});
-	assert_eq!(desktop.screens[0].area.size, (900, 498).into());
+	assert_eq!(desktop.screens[0].area.size, (900, 471).into());
 	assert_eq!(keyboard.current_focus(), desktop.exclusive);
 	chord(&mut desktop, &[133, 65]); // Switch to Slovak inside Focus.
 	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 1);
@@ -754,13 +754,13 @@ esac
 	let _panel = launch(shell, &["panel", "Virtual-3"]);
 	wait(&mut desktop, &|d| d.visible_layers.len() == 1);
 	assert_eq!(desktop.screens[0].area.size, (900, 540).into());
-	assert_eq!(desktop.screens[2].area.loc, (1800, 42).into());
-	assert_eq!(desktop.screens[2].area.size, (900, 498).into());
+	assert_eq!(desktop.screens[2].area.loc, (1800, 69).into());
+	assert_eq!(desktop.screens[2].area.size, (900, 471).into());
 	desktop.configure_nested((1800, 540).into(), 2);
 	wait(&mut desktop, &|d| {
-		d.windows[0].surface.current_state().size == Some((900, 498).into())
+		d.windows[0].surface.current_state().size == Some((900, 471).into())
 	});
-	assert_eq!(desktop.screens[0].area.loc, (0, 42).into());
+	assert_eq!(desktop.screens[0].area.loc, (0, 69).into());
 	assert_eq!(desktop.screens[1].area.size, (900, 540).into());
 	assert_active(&desktop, id);
 }
@@ -1106,7 +1106,7 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	});
 	let click = |server: &mut Server<()>, x: f64| {
 		let d = &mut server.state.desktop;
-		d.pointer_motion((x, 20.).into(), 1);
+		d.pointer_motion((x, 43.).into(), 1);
 		d.button(0x110, ButtonState::Pressed, 2);
 		d.button(0x110, ButtonState::Released, 3);
 	};
@@ -1218,17 +1218,17 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 		d.launcher.is_none() && d.exclusive.is_none()
 	});
 	assert_active(&server.state.desktop, id);
-	click(&mut server, 238.);
+	click(&mut server, 290.);
 	let start = Instant::now();
 	wait(&mut server, &|_| {
 		start.elapsed() > Duration::from_millis(300)
 	});
 	assert!(!server.state.desktop.quit);
-	click(&mut server, 215.);
+	click(&mut server, 290.);
 	wait(&mut server, &|d| d.quit);
 	// The test server has no hardware run loop. Keep it alive for a panel lock.
 	server.state.desktop.quit = false;
-	click(&mut server, 140.);
+	click(&mut server, 180.);
 	wait(&mut server, &|d| d.locked());
 	let d = &server.state.desktop;
 	assert!(!d.quit && !d.launch_focus);
@@ -1456,7 +1456,7 @@ fn native_fullscreen() {
 		),
 		"panel",
 	);
-	display.wait(&mut d, |d| d.screens[0].area.loc.y == 42);
+	display.wait(&mut d, |d| d.screens[0].area.loc.y == 69);
 	let _client = launch(
 		"/usr/bin/python3",
 		concat!(
@@ -1495,7 +1495,7 @@ fn native_fullscreen() {
 		}
 		let size = surface.current_state().size;
 		let origin = d.origin(&d.windows[0]);
-		assert_eq!(origin.y, 42);
+		assert_eq!(origin.y, 69);
 		for (key, output) in [(95, 0), (68, 1)] {
 			chord(&mut d, &[key]); // F11 or an explicit output
 			display.wait(&mut d, |_| is_fullscreen());

@@ -10,7 +10,7 @@ Test Smithay with the [console diagnostic](README.md#test-smithay-on-one-monitor
 
 The [installed session](README.md#sign-in-to-amelie) supports Super, [touchpad input](README.md#test-touchpad-input) including [Firefox scrolling #34](https://github.com/ziacik/amelie-desktop/issues/34), [GNOME application activation](README.md#test-gnome-application-activation) ([#35](https://github.com/ziacik/amelie-desktop/issues/35)), [brightness](README.md#test-brightness-keys), [audio keys](README.md#test-audio-keys) and [clipboard text](README.md#test-clipboard-text). Verify [keyboard LEDs #39](https://github.com/ziacik/amelie-desktop/issues/39) against [typing on hardware](README.md#test-keyboard-leds). The [native cursor #21](https://github.com/ziacik/amelie-desktop/issues/21) awaits [physical checks](README.md#test-the-pointer). Verify [wallpaper #27](https://github.com/ziacik/amelie-desktop/issues/27) and [Show Desktop #26](https://github.com/ziacik/amelie-desktop/issues/26) together on hardware using the [playback](README.md#test-the-wallpaper) and [Super+D](README.md#test-show-desktop) checks. Run the [physical lock checks](README.md#test-the-screen-lock) for [#22](https://github.com/ziacik/amelie-desktop/issues/22) before enabling [safe suspend #23](https://github.com/ziacik/amelie-desktop/issues/23).
 
-Check [battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) with a [charger](README.md#test-battery-status) and [Super+Space #47](https://github.com/ziacik/amelie-desktop/issues/47) with [Slovak QWERTY](README.md#test-slovak-input) in the updated session. Preserve both indicators in #17.
+Check [battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) with a [charger](README.md#test-battery-status) and [Super+Space #47](https://github.com/ziacik/amelie-desktop/issues/47) with [Slovak QWERTY](README.md#test-slovak-input) in the updated session. Check both indicators in the [new panel](README.md#test-the-d2-launcher-and-panel).
 
 ## Proposed implementation order
 
@@ -18,7 +18,7 @@ The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-des
 
 Verify [client-initiated move and resize #42](https://github.com/ziacik/amelie-desktop/issues/42) with [Firefox and GTK](README.md#test-native-move-and-resize) in the updated session. Check [Alt+F4 #43](https://github.com/ziacik/amelie-desktop/issues/43) with an [unsaved document](README.md#test-altf4). Verify [parented dialogs #44](https://github.com/ziacik/amelie-desktop/issues/44) with the [GTK file chooser](README.md#test-native-dialogs). Preserve Super drags and leave compositor borders and future window controls open.
 
-The [shared Iced theme and gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) and [keyboard-accessible controls #16](https://github.com/ziacik/amelie-desktop/issues/16) support [offline review at two scales](README.md#try-the-iced-gallery). Next migrate the panel and replace the carousel with the approved [D2 Focus grid #17](https://github.com/ziacik/amelie-desktop/issues/17). Preserve the battery and keyboard layout indicators and verify the installed session.
+The [shared Iced theme and gallery #15](https://github.com/ziacik/amelie-desktop/issues/15) and [keyboard-accessible controls #16](https://github.com/ziacik/amelie-desktop/issues/16) support [offline review at two scales](README.md#try-the-iced-gallery). Verify the [D2 Focus grid and panel #17](https://github.com/ziacik/amelie-desktop/issues/17) in the [installed session](README.md#test-the-d2-launcher-and-panel). Next is the [Alt+Tab preview #28](https://github.com/ziacik/amelie-desktop/issues/28).
 
 Prioritize daily use in Amélie across milestone boundaries. Check each change in the installed session. Use [hardware validation #18](https://github.com/ziacik/amelie-desktop/issues/18) for background and track [provider acceptance #14](https://github.com/ziacik/amelie-desktop/issues/14) separately.
 
@@ -30,7 +30,7 @@ Prioritize daily use in Amélie across milestone boundaries. Check each change i
 6. **Screenshots** · [Print Screen #25](https://github.com/ziacik/amelie-desktop/issues/25)
 7. **Codex** · [Typed app and window actions #30](https://github.com/ziacik/amelie-desktop/issues/30) → [General desktop proposals #31](https://github.com/ziacik/amelie-desktop/issues/31) → [Conversational answers #32](https://github.com/ziacik/amelie-desktop/issues/32) → [Multi-step requests #33](https://github.com/ziacik/amelie-desktop/issues/33)
 
-Confirm lock before enabling suspend. Preserve the battery indicator when migrating the panel. Chat can proceed independently after #14 and #17. Multi-step requests require #31.
+Confirm lock before enabling suspend. Chat can proceed independently after #14 and #17. Multi-step requests require #31.
 
 **Paused**
 
