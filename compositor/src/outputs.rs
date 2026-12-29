@@ -82,6 +82,7 @@ impl Desktop {
 	// connector gets a fresh Output object and a fresh handle when it comes back.
 	pub fn set_outputs(&mut self, outputs: Vec<(Output, Mode)>) {
 		self.cancel_switch();
+		self.cancel_capture();
 		let mut old = std::mem::take(&mut self.screens);
 		let mut offset = 0;
 		self.size = Size::default();

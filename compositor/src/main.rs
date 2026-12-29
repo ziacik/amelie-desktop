@@ -7,6 +7,7 @@ mod layers;
 mod lock;
 mod outputs;
 mod popups;
+mod screenshot;
 mod shell;
 #[cfg(feature = "standalone")]
 mod standalone;
@@ -96,6 +97,7 @@ struct Desktop {
 	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
 	guard: Option<lock::Guard>,
 	clipboard_owner: Option<ClientId>,
+	capture: screenshot::Capture,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	cursor: CursorImageStatus,
@@ -201,44 +203,110 @@ fn render(
 	transform: Transform,
 	theme: Option<&mut cursor::Theme>,
 ) -> Result<SyncPoint> {
+	render_scene(
+		desktop,
+		renderer,
+		buffer,
+		viewport,
+		transform,
+		Pass::Display(theme),
+	)
+}
+
+enum Pass<'a> {
+	Display(Option<&'a mut cursor::Theme>),
+	Capture(Option<WindowId>),
+}
+
+type SurfaceElement = CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+
+fn surface_elements(
+	renderer: &mut GlesRenderer,
+	root: &WlSurface,
+	position: geometry::Position,
+	clip: geometry::Rect,
+) -> impl Iterator<Item = SurfaceElement> {
+	let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = render_elements_from_surface_tree(
+		renderer,
+		root,
+		position.to_physical(1),
+		1.,
+		1.,
+		Kind::Unspecified,
+	);
+	tree.into_iter().filter_map(move |element| {
+		CropRenderElement::from_element(element, 1., clip.to_physical(1))
+	})
+}
+
+fn render_scene(
+	desktop: &Desktop,
+	renderer: &mut GlesRenderer,
+	buffer: &mut GlesTarget<'_>,
+	viewport: geometry::Rect,
+	transform: Transform,
+	pass: Pass<'_>,
+) -> Result<SyncPoint> {
 	let size = viewport.size.to_physical(1);
 	let mut elements = Vec::new();
-	for screen in &desktop.screens {
-		if !screen.rect.overlaps(viewport) {
-			continue;
-		}
-		let crop = Rectangle::new(
-			(screen.rect.loc - viewport.loc).to_physical(1),
-			screen.rect.size.to_physical(1),
-		);
-		for (root, position) in desktop.paint_order(screen) {
-			let location = (position - viewport.loc).to_physical(1);
-			let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-				render_elements_from_surface_tree(
+	let mut cards = Vec::new();
+	if !matches!(pass, Pass::Capture(Some(_))) {
+		for screen in &desktop.screens {
+			if !screen.rect.overlaps(viewport) {
+				continue;
+			}
+			let crop = geometry::Rect::new(screen.rect.loc - viewport.loc, screen.rect.size);
+			for (root, position) in desktop.paint_order(screen) {
+				elements.extend(surface_elements(
 					renderer,
 					root,
-					location,
-					1.0,
-					1.0,
-					Kind::Unspecified,
-				);
-			elements.extend(
-				tree.into_iter()
-					.filter_map(|element| CropRenderElement::from_element(element, 1.0, crop)),
-			);
+					position - viewport.loc,
+					crop,
+				));
+			}
 		}
+		desktop.focus_cards(viewport, |w, target, clip| {
+			w.add_thumbnail(renderer, target, clip, &mut cards);
+		});
 	}
-	let switcher = desktop.switcher_elements(renderer, viewport)?;
-	let mut cards = Vec::new();
-	desktop.focus_cards(viewport, |w, target, clip| {
-		w.add_thumbnail(renderer, target, clip, &mut cards);
+	// Repaint the selected root over any occluding windows without changing focus.
+	// Use precisely the same crop and background in the PNG.
+	let selected = match pass {
+		Pass::Capture(id) => id,
+		Pass::Display(_) => desktop.capture.selected_window(),
+	};
+	let isolated = selected.and_then(|id| {
+		let window = desktop.windows.iter().find(|w| w.id == id)?;
+		let mut clip = desktop.window_target(id)?.intersection(viewport)?;
+		clip.loc -= viewport.loc;
+		let origin = desktop.origin(window) - viewport.loc;
+		let tree = surface_elements(renderer, window.surface.wl_surface(), origin, clip)
+			.collect::<Vec<_>>();
+		Some((clip.to_physical(1), tree))
 	});
-	let cursor = desktop.cursor_elements(renderer, viewport, theme)?;
+	let overlays = if let Pass::Display(theme) = pass {
+		Some((
+			desktop.switcher_elements(renderer, viewport)?,
+			desktop.cursor_elements(renderer, viewport, theme)?,
+			desktop
+				.capture
+				.elements(renderer, viewport, &desktop.screens)?,
+		))
+	} else {
+		None
+	};
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &elements, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &cards, &[Rectangle::from_size(size)])?;
+	if let Some((bounds, isolated)) = isolated {
+		frame.draw_solid(bounds, &[Rectangle::from_size(bounds.size)], background)?;
+		draw_render_elements(&mut frame, 1., &isolated, &[Rectangle::from_size(size)])?;
+	}
+	let Some((switcher, cursor, controls)) = overlays else {
+		return Ok(frame.finish()?);
+	};
 	if let Some(mut bounds) = desktop.preview().and_then(|b| b.intersection(viewport)) {
 		bounds.loc -= viewport.loc;
 		let target = bounds.to_physical(1);
@@ -269,6 +337,8 @@ fn render(
 		draw_render_elements(&mut frame, 1., &[overlay.sheet], &damage)?;
 		draw_render_elements(&mut frame, 1., &overlay.previews, &damage)?;
 	}
+	desktop.capture.draw_selection(&mut frame, viewport)?;
+	draw_render_elements(&mut frame, 1., &controls, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
 	Ok(frame.finish()?)
 }
@@ -327,6 +397,7 @@ impl<B: 'static> Server<B> {
 		let events = EventLoop::<State<B>>::try_new()?;
 		let handle = events.handle();
 		desktop.switcher = Some(switcher::Worker::start(&handle)?);
+		desktop.capture.start(&handle)?;
 		handle.insert_source(signals, |signal, _, state| {
 			if signal.signal() != Signal::SIGCHLD {
 				state.desktop.quit = true;
@@ -359,7 +430,9 @@ impl<B: 'static> Server<B> {
 
 	fn dispatch(&mut self) -> Result<()> {
 		self.clients.flush_clients()?;
-		self.events.dispatch(None, &mut self.state)?;
+		let timeout = self.state.desktop.capture.timeout();
+		self.events.dispatch(timeout, &mut self.state)?;
+		self.state.desktop.expire_notice();
 		self.state.desktop.publish_windows();
 		if std::mem::take(&mut self.state.desktop.launch_focus)
 			&& let Some(mode) = self.state.desktop.focus_mode
@@ -505,6 +578,7 @@ fn draw_nested(
 	}
 	let size = host.window_size();
 	if !size.is_empty() {
+		desktop.prepare_capture(host.renderer());
 		let (renderer, mut buffer) = host.bind()?;
 		let _ = render(
 			desktop,
@@ -560,6 +634,7 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		lock_manager: lock::manager(&clients),
 		guard: None,
 		clipboard_owner: None,
+		capture: Default::default(),
 		seats,
 		seat,
 		cursor: CursorImageStatus::default_named(),

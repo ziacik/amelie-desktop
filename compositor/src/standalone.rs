@@ -299,6 +299,7 @@ impl Hardware {
 		}
 		// A connector can disappear between the probe and queue_buffer. Keep
 		// presenting on the other outputs while udev catches up.
+		desktop.prepare_capture(&mut self.renderer.borrow_mut());
 		let redraw = std::mem::take(&mut desktop.redraw);
 		for (scanout, screen) in self.scanouts.iter_mut().zip(&mut desktop.screens) {
 			scanout.dirty |= redraw | std::mem::take(&mut screen.frame_dirty);

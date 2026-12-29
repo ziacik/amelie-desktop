@@ -91,6 +91,8 @@ impl Drag {
 }
 
 enum Shortcut {
+	Screenshot(bool),
+	Picker(Keysym, bool),
 	Lock,
 	ShowDesktop,
 	SwitchLayout,
@@ -106,6 +108,17 @@ impl Desktop {
 	pub fn cursor_status(&self) -> CursorImageStatus {
 		if self.locked() {
 			return CursorImageStatus::Hidden;
+		}
+		if let Some(picker) = &self.capture.picker {
+			return CursorImageStatus::Named(
+				picker.cursor(
+					self.seat
+						.get_pointer()
+						.unwrap()
+						.current_location()
+						.to_i32_floor(),
+				),
+			);
 		}
 		match &self.drag {
 			Some(drag) => CursorImageStatus::Named(drag.cursor()),
@@ -290,6 +303,17 @@ impl Desktop {
 			ButtonState::Released => self.pressed_buttons.retain(|b| *b != button),
 		}
 		let pointer = self.seat.get_pointer().unwrap();
+		if self.capture.picker.is_some() {
+			if state == ButtonState::Pressed {
+				self.drag_buttons.push(button);
+			} else {
+				self.drag_buttons.retain(|b| *b != button);
+			}
+			if button == LEFT {
+				self.capture_button(state == ButtonState::Pressed);
+			}
+			return;
+		}
 		// Consume matching releases even if the window vanished mid-drag.
 		if state == ButtonState::Released && self.drag_buttons.contains(&button) {
 			self.drag_buttons.retain(|b| *b != button);
@@ -381,6 +405,7 @@ impl Desktop {
 	pub fn host_focus(&mut self, focused: bool) {
 		self.focused = focused;
 		if !focused {
+			self.cancel_capture();
 			self.cancel_switch();
 			self.super_tap = None;
 			self.launch_focus = false;
@@ -443,7 +468,11 @@ impl Desktop {
 		{
 			self.redraw = true;
 		}
-		let focus = if self.drag.is_some() {
+		let focus = if let Some(picker) = &mut self.capture.picker {
+			picker.motion(location.to_i32_floor(), self.size);
+			self.redraw = true;
+			None
+		} else if self.drag.is_some() {
 			self.drag_motion(location);
 			None
 		} else {
@@ -508,6 +537,7 @@ impl Desktop {
 		let pending = self.super_tap.take();
 		let is_super = matches!(code.raw(), 133 | 134); // XKB Super_L / Super_R
 		if standalone
+			&& self.capture.picker.is_none()
 			&& !self.locked()
 			&& self.focused
 			&& (self.exclusive.is_none() || self.launcher.is_some())
@@ -558,6 +588,22 @@ impl Desktop {
 				}
 				if desktop.locked() {
 					return FilterResult::Forward;
+				}
+				if state == KeyState::Pressed {
+					let key = key.modified_sym();
+					if desktop.capture.picker.is_some() {
+						desktop.consumed.push(code);
+						return FilterResult::Intercept(Some(Shortcut::Picker(key, mods.shift)));
+					}
+					// XKB maps the physical Print key to Sys_Req on some layouts.
+					if !mods.ctrl
+						&& !mods.alt
+						&& !mods.logo
+						&& (key == Keysym::Print || code == Keycode::new(107))
+					{
+						desktop.consumed.push(code);
+						return FilterResult::Intercept(Some(Shortcut::Screenshot(mods.shift)));
+					}
 				}
 				if !standalone
 					&& desktop.focus_mode.is_some()
@@ -627,6 +673,8 @@ impl Desktop {
 			.map(|w| (w.surface.clone(), w.placement));
 		match action {
 			Shortcut::Lock => self.request_lock(),
+			Shortcut::Screenshot(interactive) => self.start_capture(interactive),
+			Shortcut::Picker(key, shift) => self.capture_key(key, shift),
 			Shortcut::SwitchLayout => self.switch_layout(),
 			Shortcut::ShowDesktop => {
 				// An implicit grab keeps sending motion to the pressed surface.
@@ -703,6 +751,9 @@ impl Desktop {
 	}
 
 	pub(super) fn axis(&mut self, frame: AxisFrame) {
+		if self.capture.picker.is_some() {
+			return;
+		}
 		self.super_tap = None;
 		let pointer = self.seat.get_pointer().unwrap();
 		pointer.axis(self, frame);
@@ -713,6 +764,7 @@ impl Desktop {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
 			InputEvent::DeviceRemoved { .. } => {
+				self.cancel_capture();
 				self.super_tap = None;
 				self.cancel_switch();
 			}
@@ -770,7 +822,31 @@ impl SeatHandler for Desktop {
 	}
 }
 impl SelectionHandler for Desktop {
-	type SelectionUserData = ();
+	// Outstanding Wayland offers must not keep old screenshots alive.
+	type SelectionUserData = std::sync::Weak<Vec<u8>>;
+
+	fn send_selection(
+		&mut self,
+		target: SelectionTarget,
+		mime: String,
+		fd: std::os::fd::OwnedFd,
+		_seat: Seat<Self>,
+		data: &Self::SelectionUserData,
+	) {
+		if target == SelectionTarget::Clipboard
+			&& mime == "image/png"
+			&& !self.locked()
+			&& self.focused
+			&& let Some(png) = data.upgrade()
+			&& self
+				.capture
+				.png
+				.as_ref()
+				.is_some_and(|active| std::sync::Arc::ptr_eq(active, &png))
+		{
+			self.capture.send_png(fd, png);
+		}
+	}
 
 	fn new_selection(
 		&mut self,
@@ -779,6 +855,9 @@ impl SelectionHandler for Desktop {
 		seat: Seat<Self>,
 	) {
 		if target == SelectionTarget::Clipboard {
+			self.capture.png = None;
+			self.redraw |= self.capture.dismiss_notice();
+			self.capture.superseded();
 			// Smithay only accepts wl_data_device.set_selection from the focused client.
 			self.clipboard_owner = source.and_then(|_| {
 				seat.get_keyboard()?

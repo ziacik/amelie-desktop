@@ -330,6 +330,18 @@ Run `./scripts/standalone-session.sh install`, then sign in again to **Amélie**
 
 See [pointer rendering](docs/decisions/0032-cursor.md) for theme selection and fallback behavior.
 
+### Test screenshots
+
+After [installing and signing in](#sign-in-to-amelie), use a native Wayland image editor and non-sensitive content for [#25](https://github.com/ziacik/amelie-desktop/issues/25). Keep the images local.
+
+1. Press **Print**. When **Snímka je v schránke** appears, paste into the editor as a new image. Check orientation and colors. Repeat with two displays. Expect the sum of their widths and the taller height, with the outputs in desktop order.
+2. Press **Shift+Print**. Drag outside the selection to draw across both displays. Drag inside to move it or use the eight handles to resize it. The arrow keys move one pixel, Shift+arrow moves ten. Click **Zachytiť** or press Enter. Paste and compare the dimensions with the badge. Check both sides of the seam. The pointer, tint, border, handles and toolbar must be absent.
+3. Switch modes with Tab or the toolbar. In **Okno**, click the visible part of a partly covered window. Expect only that window when pasted, without raising it. In **Obrazovka**, click one monitor and confirm. Expect just that display.
+4. Copy a word. Cancel the picker with Esc and paste the word. Repeat while disconnecting an external display during selection. The picker should close and the word should survive. Reopen the picker and check that its controls fit the remaining display.
+5. Press Super+L during selection. Try both shortcuts while [locked](#test-the-screen-lock). Expect no picker or confirmation. Unlock and check the same word is still available.
+
+The [private tests](compositor/src/screenshot/tests.rs) run in `./scripts/test-compositor.sh`. Compare `target/screenshot-montmartre.png` and `target/screenshot-confirmation.png` with the [approved references](docs/design/screenshots/README.md). A host desktop may reserve Print when running nested.
+
 ### Test clipboard text
 
 After `./scripts/standalone-session.sh install`, sign in to **Amélie**. Open Firefox and GNOME Terminal from Focus. Keep both running for [#36](https://github.com/ziacik/amelie-desktop/issues/36).

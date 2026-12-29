@@ -30,7 +30,7 @@
 - [ADR 0028 — Publish the installed desktop socket before application activation](0028-activation.md)
 - [ADR 0029 — Handle brightness keys in the installed Smithay session](0029-brightness.md)
 - [ADR 0030 — Route Smithay audio keys through WirePlumber](0030-audio.md)
-- [ADR 0031 — Follow keyboard focus for Wayland clipboard offers](0031-clipboard.md)
+- [ADR 0031 — Follow keyboard focus for Wayland clipboard offers](0031-clipboard.md) (partly superseded by ADR 0055)
 - [ADR 0032 — Render the Wayland pointer above the desktop](0032-cursor.md)
 - [ADR 0033 — Ship one Amélie login session](0033-login-menu.md)
 - [ADR 0034 — Keep wallpaper playback outside Smithay](0034-wallpaper.md)
@@ -54,3 +54,4 @@
 - [ADR 0052 — Preview the selection until Alt is released](0052-switcher.md)
 - [ADR 0053 — Search apps and windows in one local field](0053-focus-search.md)
 - [ADR 0054 — Keep the screenshot selection clear](0054-screenshots.md)
+- [ADR 0055 — Offer a manually captured PNG on the Wayland seat](0055-capture.md)

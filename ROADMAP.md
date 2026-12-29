@@ -12,6 +12,8 @@ The [installed session](README.md#sign-in-to-amelie) supports Super, [touchpad i
 
 Check [battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) with a [charger](README.md#test-battery-status) and [Super+Space #47](https://github.com/ziacik/amelie-desktop/issues/47) with [Slovak QWERTY](README.md#test-slovak-input) in the updated session. Check both indicators in the [new panel](README.md#test-the-d2-launcher-and-panel).
 
+[Print Screen #25](https://github.com/ziacik/amelie-desktop/issues/25) has [native paste tests](compositor/src/screenshot/tests.rs). Verify [capture, monitor changes and lock on hardware](README.md#test-screenshots).
+
 ## Proposed implementation order
 
 The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) in the installed session. Verify [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) with [Firefox extension panels and context menus](README.md#test-native-popups) after signing in to the updated session.

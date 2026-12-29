@@ -92,6 +92,7 @@ impl Desktop {
 		self.launch_focus = false;
 		self.super_tap = None;
 		self.cancel_switch();
+		self.cancel_capture();
 		self.drag = None;
 		self.cancel_focus();
 		keyboard.unset_grab(self);

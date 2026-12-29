@@ -2,6 +2,8 @@
 
 Accepted · [#36](https://github.com/ziacik/amelie-desktop/issues/36) · Extends [ADR 0014](0014-stacking.md) and [ADR 0018](0018-layers.md)
 
+[ADR 0055](0055-capture.md) supersedes the no-content rule for the current screenshot. Client-owned clipboard transfers remain unchanged.
+
 ## Rationale
 
 Registering the data device manager lets clients publish a selection. Smithay also needs the receiving client when keyboard focus changes. The same seat callback covers clicks, Alt+Tab, exclusive layers and loss of host focus.
