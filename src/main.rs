@@ -273,7 +273,7 @@ impl Desktop {
 
 	fn search(&mut self, query: String) {
 		self.local.quick_enter = false;
-		self.proposal = Proposal::Idle;
+		self.cancel_proposal();
 		self.confirm_hover = false;
 		self.catalog = false;
 		self.confirm_logout = false;
@@ -290,6 +290,7 @@ impl Desktop {
 	}
 
 	fn close(&mut self) -> Task<Msg> {
+		self.dispatcher.cancel();
 		self.open = false;
 		self.local.quick_enter = false;
 		if self.mode == Mode::Launcher {
@@ -317,62 +318,11 @@ impl Desktop {
 				return self.update(Msg::Planned(None));
 			}
 			Msg::DismissFocus => return self.close(),
-			Msg::Proposed(id, plan) => {
-				if id == self.generation && matches!(self.proposal, Proposal::Planning { .. }) {
-					self.proposal = Proposal::Idle;
-					match plan {
-						Ok(Intent::ActivateFirefox) => {
-							return self
-								.request(Request::ProposeActivation(self.local.fixture_targets()));
-						}
-						Err(message) => self.error = Some(message.into()),
-					}
-				}
-			}
-			Msg::Planned(reply) => {
-				self.waiting = false;
-				let current = std::mem::take(&mut self.proposal);
-				match reply {
-					None => {
-						self.planner = None;
-						self.local = LocalSearch::default();
-						self.refresh_results();
-						self.selected = 0;
-						if matches!(current, Proposal::Loading | Proposal::Sending) {
-							self.error = Some(
-								"Odpoveď neprišla. Vyhľadávanie aplikácií funguje ďalej.".into(),
-							);
-						}
-					}
-					Some(Reply::Activated) if matches!(current, Proposal::Sending) => {
-						return self.close();
-					}
-					Some(
-						reply @ (Reply::Stale | Reply::Expired | Reply::Denied | Reply::NoMatch),
-					) if !matches!(current, Proposal::Idle) => {
-						let message = match reply {
-							Reply::Stale => "Okno už nie je otvorené. Vyber iné.",
-							Reply::Expired => "Čas na potvrdenie vypršal. Skús to znova.",
-							Reply::NoMatch => "Žiadne zodpovedajúce okno nie je otvorené.",
-							_ => "Akcia nie je povolená.",
-						};
-						self.error = Some(message.into());
-					}
-					Some(Reply::Choices(mut rows))
-						if !rows.is_empty() && matches!(current, Proposal::Loading) =>
-					{
-						self.proposal = if rows.len() == 1 {
-							Proposal::Review(rows.remove(0), 1)
-						} else {
-							Proposal::Choose(rows, 0)
-						};
-					}
-					_ => {}
-				}
-			}
-			_ if matches!(self.proposal, Proposal::Sending) => {}
+			Msg::Proposed(id, plan) => return self.proposed(id, plan),
+			Msg::Planned(reply) => return self.planned(reply),
+			_ if matches!(self.proposal, Proposal::Sending(_)) => {}
 			Msg::Close if !matches!(self.proposal, Proposal::Idle) => {
-				self.proposal = Proposal::Idle;
+				self.cancel_proposal();
 				return operation::focus("query");
 			}
 			Msg::Step(n) if let Proposal::Choose(rows, i) = &mut self.proposal => {
@@ -382,10 +332,10 @@ impl Desktop {
 				return self.plan(Planner::Codex);
 			}
 			Msg::Run if let Proposal::Choose(rows, i) = &self.proposal => {
-				self.proposal = Proposal::Review(rows[*i].clone(), (*i + 1) as u8)
+				self.proposal = Proposal::Review(rows[*i].clone())
 			}
-			Msg::Run if let Proposal::Review(_, choice) = self.proposal => {
-				return self.request(Request::Confirm(choice));
+			Msg::Run if let Proposal::Review(choice) = &self.proposal => {
+				return self.confirm(choice.target.clone());
 			}
 			Msg::Ask if self.local.stale && self.local.attached.is_some() => {}
 			Msg::Ask if self.open && !self.waiting && matches!(self.proposal, Proposal::Idle) => {

@@ -34,7 +34,7 @@ The [private Focus channel](docs/decisions/0053-focus-search.md) carries window 
 | Action dispatcher | Validate typed requests, authorize the caller, route to the owner and return observed results. |
 | Optional agent | Translate explicit intent into proposals through a local or hosted provider. Run outside the compositor. |
 
-The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously after a sharing review. Local discovery uses the manual dispatcher. A provider answer can request a separate, restricted set of action candidates. General IPC transport and provider SDKs remain open.
+The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously after a sharing review. Local discovery uses the manual dispatcher. A [structured provider answer](docs/decisions/0057-local-proposals.md) selects an operation and local search terms. The shell binds candidates to the snapshot taken when the user sent the request. Smithay resolves display preferences before review. General IPC transport and provider SDKs remain open.
 
 ## Desktop action contract
 

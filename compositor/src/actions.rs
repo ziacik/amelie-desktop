@@ -14,77 +14,112 @@ impl Desktop {
 			return Err(ActionError::Denied);
 		}
 		match action {
-			// XDG discovery and GIO belong to the launcher process.
-			Action::ListApps | Action::LaunchApp { .. } => Err(ActionError::UnknownAction),
-			Action::ListWindows => Ok(Outcome::Windows(
-				self.windows.iter().rev().filter_map(snapshot).collect(),
-			)),
-			Action::ListOutputs => Ok(Outcome::Outputs(
-				self.screens
-					.iter()
-					.map(|screen| Output {
-						id: screen.id,
-						name: screen.output.name(),
-					})
-					.collect(),
-			)),
-			Action::ActivateWindow { window } => self.activate_window(window),
-			Action::MoveWindowToOutput { window, output } => self.move_window(window, output),
-			Action::MinimizeWindow { window } => {
-				let index = self.target(window)?;
-				let w = &self.windows[index];
-				if w.modal && w.parent.is_some() {
-					return Err(ActionError::Denied);
-				}
+			Action::ListWindows => {
+				return Ok(Outcome::Windows(
+					self.windows.iter().rev().filter_map(snapshot).collect(),
+				));
+			}
+			Action::ListOutputs => {
+				return Ok(Outcome::Outputs(
+					self.screens
+						.iter()
+						.map(|screen| Output {
+							id: screen.id,
+							name: screen.output.name(),
+						})
+						.collect(),
+				));
+			}
+			_ => {}
+		}
+		if self.exclusive.is_some() {
+			return Err(ActionError::Denied);
+		}
+		let index = self.validate_target(&action)?;
+		let w = &self.windows[index];
+		let window = w.id;
+		match action {
+			Action::ActivateWindow { .. } => self.activate_window(index),
+			Action::MoveWindowToOutput { output, .. } => self.move_window(index, output),
+			Action::MinimizeWindow { .. } => {
 				self.minimize(w.surface.clone());
 				if !self.observed(window)?.minimized {
 					return Err(ActionError::Unconfirmed);
 				}
 				Ok(Outcome::Minimized { window })
 			}
-			Action::RestoreWindow { window } => {
-				// Alt+F8 reveals the previous placement. Alt+F10 restores the
-				// saved floating bounds of a visible maximized or tiled window.
-				if self.observed(window)?.minimized {
-					self.activate_window(window)?;
+			Action::RestoreWindow { .. } => {
+				// Revealing a minimized window preserves its previous placement.
+				if w.minimized {
+					self.activate_window(index)?;
 				} else {
-					self.place_window(window, Placement::Floating)?;
+					self.place_window(index, Placement::Floating)?;
 				}
 				Ok(Outcome::Restored { window })
 			}
-			Action::MaximizeWindow { window } => {
-				self.place_window(window, Placement::Maximized)?;
+			Action::MaximizeWindow { .. } => {
+				self.place_window(index, Placement::Maximized)?;
 				Ok(Outcome::Maximized { window })
 			}
-			Action::SnapWindow { window, side } => {
+			Action::SnapWindow { side, .. } => {
 				let placement = match side {
 					Side::Left => Placement::Left,
 					Side::Right => Placement::Right,
 				};
-				self.place_window(window, placement)?;
+				self.place_window(index, placement)?;
 				Ok(Outcome::Snapped { window, side })
 			}
+			_ => Err(ActionError::UnknownAction),
 		}
 	}
 
-	fn target(&self, window: WindowId) -> Result<usize, ActionError> {
+	// Focus can surface a stale target without first dismissing the review.
+	pub(super) fn validate_target(&self, action: &Action) -> Result<usize, ActionError> {
+		let window = match *action {
+			Action::ActivateWindow { window }
+			| Action::MoveWindowToOutput { window, .. }
+			| Action::MaximizeWindow { window }
+			| Action::MinimizeWindow { window }
+			| Action::RestoreWindow { window }
+			| Action::SnapWindow { window, .. } => window,
+			_ => return Err(ActionError::UnknownAction),
+		};
 		let index = self
 			.windows
 			.iter()
 			.position(|w| w.id == window && w.surface.alive())
 			.ok_or(ActionError::StaleWindow)?;
-		if self.windows[index].output.is_none() {
+		let w = &self.windows[index];
+		if w.output.is_none() {
 			return Err(ActionError::StaleOutput);
 		}
-		if !self.focused
-			|| self.exclusive.is_some()
+		if self.locked()
+			|| !self.focused
 			|| self.seat.get_keyboard().unwrap().is_grabbed()
 			|| self.capture.picker.is_some()
 			|| self.modal_target(window) != window
 		{
 			return Err(ActionError::Denied);
 		}
-		Ok(index)
+		match *action {
+			Action::MoveWindowToOutput { output, .. } if self.screen(output).is_none() => {
+				Err(ActionError::StaleOutput)
+			}
+			Action::MinimizeWindow { .. } if w.modal && w.parent.is_some() => {
+				Err(ActionError::Denied)
+			}
+			Action::MaximizeWindow { .. } | Action::SnapWindow { .. } if w.minimized => {
+				Err(ActionError::Minimized)
+			}
+			Action::MaximizeWindow { .. }
+			| Action::SnapWindow { .. }
+			| Action::RestoreWindow { .. }
+				if w.fullscreen && !w.minimized =>
+			{
+				Err(ActionError::Fullscreen)
+			}
+			_ => Ok(index),
+		}
 	}
 
 	// Layout may reorder windows when it redirects focus to a modal dialog.
@@ -95,8 +130,8 @@ impl Desktop {
 			.ok_or(ActionError::StaleWindow)
 	}
 
-	fn activate_window(&mut self, window: WindowId) -> Result<Outcome, ActionError> {
-		let index = self.target(window)?;
+	fn activate_window(&mut self, index: usize) -> Result<Outcome, ActionError> {
+		let window = self.windows[index].id;
 		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
 		self.showing_desktop = false;
 		self.windows[index].minimized = false;
@@ -110,9 +145,8 @@ impl Desktop {
 		Ok(Outcome::Activated { window, raised })
 	}
 
-	fn move_window(&mut self, window: WindowId, output: OutputId) -> Result<Outcome, ActionError> {
-		let index = self.target(window)?;
-		self.screen(output).ok_or(ActionError::StaleOutput)?;
+	fn move_window(&mut self, index: usize, output: OutputId) -> Result<Outcome, ActionError> {
+		let window = self.windows[index].id;
 		if self.windows[index].output != Some(output) {
 			// A deliberate desktop move supersedes the client's preferred display.
 			self.windows[index]
@@ -128,15 +162,9 @@ impl Desktop {
 		Ok(Outcome::Moved { window, output })
 	}
 
-	fn place_window(&mut self, window: WindowId, placement: Placement) -> Result<(), ActionError> {
-		let index = self.target(window)?;
+	fn place_window(&mut self, index: usize, placement: Placement) -> Result<(), ActionError> {
+		let window = self.windows[index].id;
 		let w = &mut self.windows[index];
-		if w.minimized {
-			return Err(ActionError::Minimized);
-		}
-		if w.fullscreen {
-			return Err(ActionError::Fullscreen);
-		}
 		w.resize = None;
 		w.placement = placement;
 		self.layout();

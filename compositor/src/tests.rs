@@ -23,7 +23,10 @@ impl Drop for TestClient {
 	}
 }
 
-fn dialog_client(dir: &std::path::Path, display: impl AsRef<std::ffi::OsStr>) -> TestClient {
+pub(super) fn dialog_client(
+	dir: &std::path::Path,
+	display: impl AsRef<std::ffi::OsStr>,
+) -> TestClient {
 	TestClient(
 		Command::new("/usr/bin/python3")
 			.arg(concat!(
@@ -650,7 +653,7 @@ fn panel_and_focus() {
 echo "$1" >> "$PATH/calls"
 case "$1" in
  login) echo 'Logged in using ChatGPT' >&2 ;;
- exec) /bin/cat > "$PATH/request"; echo ACTIVATE_FIREFOX ;;
+ exec) /bin/cat > "$PATH/request"; echo '{"action":"activate","window":"Firefox"}' ;;
  *) exit 1 ;;
 esac
 "#,
@@ -663,7 +666,7 @@ esac
 		let second = browser();
 		wait(&mut desktop, &|d| d.windows.len() == 3);
 		let selected = desktop.windows.last().unwrap().id;
-		use amelie_desktop::focus::{Event, Reply, Request, receive, send};
+		use amelie_desktop::focus::{Event, Operation, Reply, Request, receive, send};
 		use std::os::{fd::OwnedFd, unix::net::UnixStream};
 		let (mut channel, child) = UnixStream::pair().unwrap();
 		let mut overlay = TestClient(
@@ -688,24 +691,27 @@ esac
 		// The same private review accepts a non-browser target. No implicit
 		// fallback to other windows when the shell found no matches.
 		assert_eq!(
-			preview.request(&mut desktop, Request::ProposeActivation(vec![])),
+			preview.request(&mut desktop, Request::Propose(Operation::Activate, vec![])),
 			Err(ActionError::NoMatch)
 		);
 		let terminal = windows[2].handle;
 		assert_eq!(
 			preview.request(
 				&mut desktop,
-				Request::ProposeActivation(vec![terminal, terminal])
+				Request::Propose(Operation::Activate, vec![terminal, terminal])
 			),
 			Err(ActionError::InvalidTargets)
 		);
 		assert!(matches!(
-			preview.request(&mut desktop, Request::ProposeActivation(vec![terminal])),
+			preview.request(&mut desktop, Request::Propose(Operation::Activate, vec![terminal])),
 			Ok(Reply::Choices(rows)) if rows.len() == 1 && rows[0].contains("okno 3")
 		));
 		let attached = vec![windows[0].handle, windows[1].handle];
 		let Reply::Choices(rows) = preview
-			.request(&mut desktop, Request::ProposeActivation(attached.clone()))
+			.request(
+				&mut desktop,
+				Request::Propose(Operation::Activate, attached.clone()),
+			)
 			.unwrap()
 		else {
 			panic!()
@@ -733,7 +739,10 @@ esac
 			Err(ActionError::StaleWindow)
 		);
 		assert_eq!(
-			preview.request(&mut desktop, Request::ProposeActivation(attached)),
+			preview.request(
+				&mut desktop,
+				Request::Propose(Operation::Activate, attached)
+			),
 			Err(ActionError::StaleWindow)
 		);
 		let selection = vec![live[0].handle, live[1].handle];
@@ -794,7 +803,7 @@ esac
 		};
 		wait(
 			&mut desktop,
-			&received(Request::ProposeActivation(selection.clone())),
+			&received(Request::Propose(Operation::Activate, selection.clone())),
 		);
 		if mode == "codex" {
 			assert_eq!(
@@ -810,7 +819,10 @@ esac
 			wait(&mut desktop, &|d| d.windows.len() == 4);
 		}
 		let rows = preview
-			.request(&mut desktop, Request::ProposeActivation(selection))
+			.request(
+				&mut desktop,
+				Request::Propose(Operation::Activate, selection),
+			)
 			.unwrap();
 		// A replacement must have the same number on its card and in review.
 		let Reply::Choices(labels) = &rows else {
@@ -818,7 +830,10 @@ esac
 		};
 		assert_eq!(
 			labels,
-			&["Firefox · okno 4 · Inbox", "Firefox · okno 1 · Inbox"]
+			&[
+				"Aktivovať · Firefox · okno 4 · Inbox",
+				"Aktivovať · Firefox · okno 1 · Inbox"
+			]
 		);
 		send(&mut channel, &Event::Reply(rows)).unwrap();
 		let start = Instant::now();

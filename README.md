@@ -152,11 +152,25 @@ cargo build --locked
 target/debug/amelie-compositor --focus-codex
 ```
 
-Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm activation separately. Editing requires a fresh review. Local search and `--focus-fixture` never start Codex.
+Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm the exact effect separately. Editing requires a fresh review. Local search and `--focus-fixture` never start Codex.
 
 Focus gives Codex the reviewed line (up to 120 characters) and a fixed [classification instruction](src/provider.rs) over standard input. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
 
-After 45 seconds, a failed login or an unsupported answer, local search remains available. Only a single `ACTIVATE_FIREFOX` answer can start an action proposal. An attached group limits the local choices to its original handles. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
+After 45 seconds, a failed login or an unsupported answer, local search remains available. Only the [supported action schema](src/provider/intent.rs) can start a proposal. [Local selection and approval](docs/decisions/0057-local-proposals.md) use the original window handles. An attached group limits the local choices to its original handles. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
+
+### Test desktop proposals
+
+Try these requests with Super in the installed session or F7 in the nested Codex trial. Ctrl+Enter opens the outbound review. Only **Odoslať raz** starts the provider. Inspect the proposed effect and use ↑ or ↓ and Enter for ambiguous targets. **Potvrdiť** applies the displayed choice. Esc cancels.
+
+| Request | Expected local effect |
+| --- | --- |
+| Otvor IntelliJ | Review the installed desktop entry ID or get a missing-app message. |
+| Prepni ma do terminálu | Select one matching terminal window and check that typing reaches it. |
+| Maximalizuj aktuálne okno | Maximize the window active before Focus took the keyboard. |
+| Presuň Firefox na pravý monitor | Review the rightmost display name and number. Unplug it before confirming and expect a stale-display warning. |
+| Prichyť editor vľavo | Snap the chosen editor to the left half. Restore with Alt+F10. |
+
+For a repeatable offline test run the [compositor suite](#automated-checks). It uses a private fake CLI and exercises outbound review, confirmation, cancellation, stale handles and a reconnect. The separate [offline fixture](#try-the-offline-focus-proposal) continues to recognize only its recorded phrase.
 
 ### Automated checks
 
@@ -187,7 +201,7 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
 2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel over the current local wallpaper or the bundled Montmartre image. There is no startup terminal or one-minute keyboard deadline.
 3. Click **Amélie** or tap either **Super** key alone. Focus opens on release. Tap Super again or press Esc to return to the previous window, then reopen Focus. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
-4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and confirm **Aktivovať**.
+4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and press **Potvrdiť**.
 5. Save work and close applications. Click **Odhlásiť sa** on the panel, then confirm **Odhlásiť sa?**. Logout ends the compositor immediately. Ctrl+Alt+Backspace is the emergency exit while unlocked. Verify that GDM returns and the fallback session still starts.
 
 Check the shortcut with a terminal active. Hold Super and verify that Focus waits for release. With Focus open, try Super+A and verify it stays open. Tap the other Super key alone and type in the terminal. Open Focus from the panel and check that Super closes it too. Super with another key, a click or scrolling must leave Focus closed. Super + left drag moves a window and Super + right drag resizes it. Neither opens Focus on release. F7 goes to the application. The [nested Focus trials](#try-the-offline-focus-proposal) keep F7.

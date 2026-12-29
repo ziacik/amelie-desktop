@@ -1,13 +1,29 @@
+mod resolve;
 use crate::provider::Provider;
 use crate::{Desktop, Msg};
+use amelie_actions::{Action, ActionError, Approval, DesktopId, Outcome};
 use amelie_desktop::focus::{Event, Request, receive, send};
+use amelie_desktop::focus::{Reply, Window};
 use iced::Task;
+use std::time::Instant;
 use std::{
 	io,
 	os::{fd::AsFd, unix::net::UnixStream},
 	sync::mpsc,
 	time::Duration,
 };
+
+#[derive(Clone)]
+pub enum Target {
+	Window(u8),
+	App(DesktopId, Instant),
+}
+
+#[derive(Clone)]
+pub struct Choice {
+	pub label: String,
+	pub target: Target,
+}
 
 #[derive(Default)]
 pub enum Proposal {
@@ -16,11 +32,22 @@ pub enum Proposal {
 	Share,
 	Planning {
 		_handle: iced::task::Handle,
+		windows: Vec<Window>,
 	},
 	Loading,
-	Choose(Vec<String>, usize),
-	Review(String, u8),
-	Sending,
+	Choose(Vec<Choice>, usize),
+	Review(Choice),
+	Sending(Option<(Action, Approval)>),
+}
+
+impl Proposal {
+	fn options(mut rows: Vec<Choice>) -> Self {
+		if rows.len() == 1 {
+			Self::Review(rows.remove(0))
+		} else {
+			Self::Choose(rows, 0)
+		}
+	}
 }
 
 pub fn connect() -> io::Result<(mpsc::SyncSender<Request>, Task<Msg>)> {
@@ -51,11 +78,23 @@ pub fn connect() -> io::Result<(mpsc::SyncSender<Request>, Task<Msg>)> {
 }
 
 impl Desktop {
+	pub fn cancel_proposal(&mut self) {
+		if matches!(
+			self.proposal,
+			Proposal::Choose(..) | Proposal::Review(_) | Proposal::Loading
+		) && let Some(channel) = &self.connection
+		{
+			let _ = channel.try_send(Request::Cancel);
+		}
+		self.dispatcher.cancel();
+		self.proposal = Proposal::Idle;
+	}
+
 	pub fn request(&mut self, request: Request) -> Task<Msg> {
 		if self.waiting {
 			return Task::none();
 		}
-		let discovery = matches!(request, Request::ProposeActivation(_));
+		let discovery = matches!(request, Request::Propose(..));
 		if !self
 			.connection
 			.as_ref()
@@ -70,7 +109,7 @@ impl Desktop {
 		self.proposal = if discovery {
 			Proposal::Loading
 		} else {
-			Proposal::Sending
+			Proposal::Sending(None)
 		};
 		self.generation += 1;
 		let id = self.generation;
@@ -109,8 +148,119 @@ impl Desktop {
 		.abortable();
 		self.proposal = Proposal::Planning {
 			_handle: handle.abort_on_drop(),
+			windows: self.local.live.clone(),
 		};
 		task
+	}
+
+	pub fn proposed(&mut self, id: u64, plan: crate::Plan) -> Task<Msg> {
+		if id != self.generation || !matches!(self.proposal, Proposal::Planning { .. }) {
+			return Task::none();
+		}
+		let Proposal::Planning { windows, .. } = std::mem::take(&mut self.proposal) else {
+			unreachable!()
+		};
+		match plan {
+			Ok(intent) => self.resolve(intent, &windows),
+			Err(message) => {
+				self.error = Some(message.into());
+				Task::none()
+			}
+		}
+	}
+
+	pub fn confirm(&mut self, target: Target) -> Task<Msg> {
+		match target {
+			Target::Window(index) => self.request(Request::Confirm(index)),
+			Target::App(app, expires) => {
+				let action = Action::LaunchApp { app };
+				let Ok(approval) = self.dispatcher.approve(action.clone(), expires) else {
+					self.proposal = Proposal::Idle;
+					self.error = Some("Spustenie nie je povolené.".into());
+					return Task::none();
+				};
+				// Require the original exclusive Focus layer on an unlocked seat.
+				let task = self.request(Request::CheckLaunch);
+				if self.waiting {
+					self.proposal = Proposal::Sending(Some((action, approval)));
+				} else {
+					self.dispatcher.cancel();
+				}
+				task
+			}
+		}
+	}
+
+	pub fn planned(&mut self, reply: Option<Reply>) -> Task<Msg> {
+		self.waiting = false;
+		let current = std::mem::take(&mut self.proposal);
+		match (reply, current) {
+			(None, old) => {
+				self.planner = None;
+				self.local = Default::default();
+				self.refresh_results();
+				self.selected = 0;
+				if matches!(old, Proposal::Loading | Proposal::Sending(_)) {
+					self.error =
+						Some("Odpoveď neprišla. Vyhľadávanie aplikácií funguje ďalej.".into());
+				}
+			}
+			(Some(Reply::Done), Proposal::Sending(None)) => return self.close(),
+			(Some(Reply::Ready), Proposal::Sending(Some((action, approval)))) => {
+				match self.dispatcher.agent(
+					action,
+					Some(&approval),
+					crate::catalog::actions::execute,
+				) {
+					Ok(Outcome::LaunchAccepted { app }) => {
+						if self.mode == crate::Mode::Launcher
+							&& let Some(entry) = self
+								.apps
+								.iter()
+								.find(|e| e.desktop_id().as_ref() == Ok(&app))
+						{
+							entry.record_launch();
+						}
+						return self.close();
+					}
+					Err(ActionError::TimedOut) => {
+						self.error = Some("Čas na potvrdenie vypršal. Skús to znova.".into())
+					}
+					Err(ActionError::MissingApp) => {
+						self.error = Some("Aplikácia už nie je dostupná. Otvor Focus znova.".into())
+					}
+					_ => self.error = Some("Spustenie zlyhalo. Skontroluj aplikáciu a GIO.".into()),
+				}
+			}
+			(Some(Reply::Choices(rows)), Proposal::Loading) if (1..=255).contains(&rows.len()) => {
+				self.proposal = Proposal::options(
+					rows.into_iter()
+						.zip(1u8..=255)
+						.map(|(label, index)| Choice {
+							label,
+							target: Target::Window(index),
+						})
+						.collect(),
+				);
+			}
+			(_, Proposal::Idle) => {}
+			(Some(reply), _) => {
+				let message = match reply {
+					Reply::Stale => "Okno už nie je otvorené. Vyber iné.",
+					Reply::Expired => "Čas na potvrdenie vypršal. Skús to znova.",
+					Reply::NoMatch => "Žiadne zodpovedajúce okno nie je otvorené.",
+					Reply::MissingOutput => {
+						"Monitor nie je dostupný. Skontroluj pripojenie a vyber iný."
+					}
+					Reply::Fullscreen => "Najprv ukonči režim celej obrazovky.",
+					Reply::Minimized => "Najprv obnov minimalizované okno.",
+					_ => "Akcia nie je povolená.",
+				};
+				self.error = Some(message.into());
+			}
+		}
+		self.dispatcher.cancel();
+		Task::none()
 	}
 }
 
@@ -118,7 +268,6 @@ impl Desktop {
 mod tests {
 	use super::*;
 	use crate::{Mode, catalog::App};
-	use amelie_desktop::focus::Reply;
 
 	#[test]
 	fn cancelled_model_cannot_replace_new_plan() {
@@ -138,14 +287,11 @@ mod tests {
 		let _ = d.update(Msg::Close);
 		let _ = d.update(Msg::Ask);
 		let _second = d.update(Msg::Run);
-		let _ = d.update(Msg::Proposed(old, Ok(crate::Intent::ActivateFirefox)));
+		let _ = d.update(Msg::Proposed(old, Ok(crate::Intent::Fixture)));
 		assert!(matches!(d.proposal, Proposal::Planning { .. }));
 		assert!(!d.waiting);
 		d.search("editor".into());
-		let _ = d.update(Msg::Proposed(
-			d.generation,
-			Ok(crate::Intent::ActivateFirefox),
-		));
+		let _ = d.update(Msg::Proposed(d.generation, Ok(crate::Intent::Fixture)));
 		assert!(matches!(d.proposal, Proposal::Idle));
 		assert!(!d.waiting);
 	}
@@ -189,7 +335,9 @@ mod tests {
 		]))));
 		let _ = d.update(Msg::Step(1));
 		let _ = d.update(Msg::Run);
-		assert!(matches!(&d.proposal,Proposal::Review(label,2) if label=="B"));
+		assert!(
+			matches!(&d.proposal,Proposal::Review(Choice {label, target: Target::Window(2)}) if label=="B")
+		);
 		let _ = d.update(Msg::Close);
 		assert!(matches!(d.proposal, Proposal::Idle));
 		assert!(!d.waiting);

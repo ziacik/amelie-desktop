@@ -3,7 +3,7 @@ use crate::{
 	Desktop, Msg, Proposal,
 	catalog::{self, App},
 };
-use amelie_desktop::focus::{Handle, Window, fixture_app};
+use amelie_desktop::focus::{Handle, Window};
 use iced::{Task, widget::operation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,7 +14,7 @@ pub enum Target {
 
 #[derive(Default)]
 pub struct Local {
-	live: Vec<Window>,
+	pub live: Vec<Window>,
 	pub groups: Vec<Group>,
 	pub attached: Option<Attachment>,
 	pub stale: bool,
@@ -42,21 +42,6 @@ impl Local {
 
 	pub fn selection(&self) -> &[Handle] {
 		self.attached.as_ref().map_or(&[], |a| &a.handles)
-	}
-
-	pub fn fixture_targets(&self) -> Vec<Handle> {
-		let selected = self.selection();
-		let matches: Vec<_> = self
-			.live
-			.iter()
-			.filter(|w| selected.is_empty() || selected.contains(&w.handle))
-			.filter(|w| fixture_app(&w.app_id).is_some())
-			.map(|w| w.handle)
-			.collect();
-		if !selected.is_empty() && matches.len() != selected.len() {
-			return Vec::new();
-		}
-		matches
 	}
 
 	fn filter(&mut self, apps: &[App], query: &str, results: &[usize]) {
@@ -186,9 +171,9 @@ impl Desktop {
 		}
 		if self.local.attached.is_some()
 			&& self.local.stale
-			&& !matches!(self.proposal, Proposal::Sending)
+			&& !matches!(self.proposal, Proposal::Sending(_))
 		{
-			self.proposal = Proposal::Idle;
+			self.cancel_proposal();
 		}
 		if first
 			&& std::mem::take(&mut self.local.quick_enter)
@@ -256,6 +241,7 @@ mod tests {
 	fn window(id: u64, app: &str, title: &str) -> Window {
 		Window {
 			handle: Handle(id),
+			active: id == 1,
 			app_id: app.into(),
 			title: title.into(),
 			preview: false,
@@ -387,13 +373,13 @@ mod tests {
 		let mut live = d.local.live.clone();
 		live.insert(0, window(10, "firefox", "Inbox"));
 		let _ = d.update(Msg::Windows(live));
-		let _ = d.update(Msg::Proposed(
-			d.generation,
-			Ok(crate::Intent::ActivateFirefox),
-		));
+		let _ = d.update(Msg::Proposed(d.generation, Ok(crate::Intent::Fixture)));
 		assert_eq!(
 			rx.try_recv().unwrap(),
-			amelie_desktop::focus::Request::ProposeActivation(vec![Handle(1), Handle(3)])
+			amelie_desktop::focus::Request::Propose(
+				amelie_desktop::focus::Operation::Activate,
+				vec![Handle(1), Handle(3)]
+			)
 		);
 		assert!(rx.try_recv().is_err());
 	}

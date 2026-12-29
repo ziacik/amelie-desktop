@@ -1,3 +1,4 @@
+mod proposals;
 use super::*;
 use crate::{
 	Result, send_frames,

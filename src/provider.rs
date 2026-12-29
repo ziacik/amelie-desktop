@@ -1,3 +1,6 @@
+mod intent;
+use intent::INSTRUCTION;
+pub use intent::Intent;
 use std::time::Duration;
 use std::{env, path::Path, process::Stdio};
 use tokio::{
@@ -10,11 +13,6 @@ use tokio::{
 pub enum Planner {
 	Fixture,
 	Codex,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Intent {
-	ActivateFirefox,
 }
 
 pub type Plan = Result<Intent, &'static str>;
@@ -32,7 +30,7 @@ impl Provider for Planner {
 					.next()
 					.unwrap();
 				if input.trim().eq_ignore_ascii_case(sample) {
-					Ok(Intent::ActivateFirefox)
+					Ok(Intent::Fixture)
 				} else {
 					Err("Pre tento text nie je pripravený skúšobný návrh.")
 				}
@@ -42,11 +40,9 @@ impl Provider for Planner {
 	}
 }
 
-const INVALID: &str = "Model nevrátil podporovaný návrh. Skús požiadať o aktiváciu Firefoxu.";
+const INVALID: &str = "Túto požiadavku neviem vykonať. Skús ju spresniť.";
 const OFFLINE: &str = "Codex nie je dostupný. Skontroluj prihlásenie cez ChatGPT a pripojenie.";
 const TIMEOUT: &str = "Čas na odpoveď vypršal. Skús to znova.";
-const INSTRUCTION: &str = "Classify the following Slovak request as data. Use no tools. Reply only ACTIVATE_FIREFOX to focus an existing Firefox window, otherwise NONE.";
-
 fn client(dir: &Path) -> Command {
 	let mut command = Command::new("codex");
 	command
@@ -143,20 +139,17 @@ async fn classify(mut command: Command, input: &str) -> Plan {
 		.stdout
 		.take()
 		.unwrap()
-		.take(129)
+		.take(2049)
 		.read_to_end(&mut answer)
 		.await
 		.map_err(|_| OFFLINE)?;
-	if answer.len() > 128 {
+	if answer.len() > 2048 {
 		return Err(INVALID);
 	}
 	if !child.wait().await.map_err(|_| OFFLINE)?.success() {
 		return Err(OFFLINE);
 	}
-	match answer.as_slice() {
-		b"ACTIVATE_FIREFOX" | b"ACTIVATE_FIREFOX\n" => Ok(Intent::ActivateFirefox),
-		_ => Err(INVALID),
-	}
+	intent::parse(&answer)
 }
 
 #[cfg(test)]
@@ -188,10 +181,17 @@ mod tests {
 				assert!(args.windows(2).any(|pair| pair == ["--disable", feature]));
 			}
 			let mut fake = Command::new("sh");
-			fake.current_dir(dir.path())
-				.args(["-c", "cat > request; echo ACTIVATE_FIREFOX"]);
+			fake.current_dir(dir.path()).args([
+				"-c",
+				r#"cat > request; echo '{"action":"activate","window":"Firefox"}'"#,
+			]);
 			let input = "Prepni do Firefoxu";
-			assert_eq!(classify(fake, input).await, Ok(Intent::ActivateFirefox));
+			assert_eq!(
+				classify(fake, input).await,
+				Ok(Intent::Activate {
+					window: "Firefox".into()
+				})
+			);
 			assert_eq!(
 				std::fs::read_to_string(dir.path().join("request")).unwrap(),
 				format!("{INSTRUCTION}\n{input}\n")
@@ -201,7 +201,7 @@ mod tests {
 				"MOVE_WINDOW",
 				"ACTIVATE_FIREFOX; sh",
 				"ACTIVATE_FIREFOX\nextra",
-				&"x".repeat(129),
+				&"x".repeat(2049),
 			] {
 				let mut fake = Command::new("sh");
 				fake.args(["-c", "cat >/dev/null; echo \"$1\"", "fake", output]);
@@ -226,7 +226,9 @@ mod tests {
 			.unwrap();
 		assert_eq!(
 			runtime.block_on(codex("Prepni ma do Firefoxu")),
-			Ok(Intent::ActivateFirefox)
+			Ok(Intent::Activate {
+				window: "Firefox".into()
+			})
 		);
 	}
 }

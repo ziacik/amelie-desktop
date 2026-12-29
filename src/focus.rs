@@ -21,6 +21,7 @@ pub fn fixture_app(id: &str) -> Option<&'static str> {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
 	pub handle: Handle,
+	pub active: bool,
 	pub app_id: String,
 	pub title: String,
 	pub preview: bool,
@@ -46,12 +47,25 @@ pub struct Thumbnail {
 	pub clip_bottom: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Operation {
+	Activate,
+	Minimize,
+	Maximize,
+	Restore,
+	SnapLeft,
+	SnapRight,
+	Move(String),
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
 	Activate(Handle),
 	Thumbnails(Vec<Thumbnail>),
 	/// An explicit set of candidates. An empty set never widens the scope.
-	ProposeActivation(Vec<Handle>),
+	Propose(Operation, Vec<Handle>),
+	CheckLaunch,
+	Cancel,
 	Confirm(u8),
 }
 
@@ -64,7 +78,11 @@ pub enum Event {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reply {
 	Choices(Vec<String>),
-	Activated,
+	Done,
+	Ready,
+	MissingOutput,
+	Fullscreen,
+	Minimized,
 	Stale,
 	Expired,
 	Denied,
@@ -113,6 +131,7 @@ mod tests {
 			&mut bytes,
 			&Event::Windows(vec![Window {
 				handle: Handle(1),
+				active: true,
 				app_id: "org.test".into(),
 				title: title.into(),
 				preview: true,

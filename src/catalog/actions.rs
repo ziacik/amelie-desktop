@@ -4,9 +4,23 @@ use amelie_actions::{Action, ActionError, Application, DesktopId, Dispatcher, Ou
 use std::process::{Command, Stdio};
 
 impl App {
-	fn desktop_id(&self) -> Result<DesktopId, ActionError> {
+	pub fn desktop_id(&self) -> Result<DesktopId, ActionError> {
 		// freedesktop-desktop-entry returns the ID without its final suffix.
 		DesktopId::new(&format!("{}.desktop", self.id))
+	}
+
+	pub fn matches_selector(&self, selector: &str) -> bool {
+		let category = match selector {
+			"@terminal" => "TerminalEmulator",
+			"@editor" => "TextEditor",
+			"@browser" => "WebBrowser",
+			_ => {
+				let value = super::fold(selector);
+				return !value.is_empty()
+					&& (self.key.contains(&value) || super::fold(&self.id).contains(&value));
+			}
+		};
+		self.categories.iter().any(|c| c == category)
 	}
 
 	pub fn launch(&self, dispatcher: &Dispatcher) -> Result<(), String> {

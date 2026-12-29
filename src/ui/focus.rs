@@ -108,7 +108,7 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 			key("Esc"),
 			Msg::Close,
 			State {
-				disabled: matches!(d.proposal, Proposal::Sending),
+				disabled: matches!(d.proposal, Proposal::Sending(_)),
 				..State::default()
 			}
 		)
@@ -422,18 +422,22 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 			Some("Odoslať raz"),
 		),
 		Proposal::Choose(rows, i) => (
-			format!("Vyber okno ({} z {})", i + 1, rows.len()),
-			rows[*i].as_str(),
+			format!("Vyber cieľ ({} z {})", i + 1, rows.len()),
+			rows[*i].label.as_str(),
 			Some("Vybrať"),
 		),
-		Proposal::Review(label, _) => ("Aktivovať okno?".into(), label.as_str(), Some("Aktivovať")),
+		Proposal::Review(choice) => (
+			"Potvrdiť akciu?".into(),
+			choice.label.as_str(),
+			Some("Potvrdiť"),
+		),
 		Proposal::Loading => ("Hľadám okná…".into(), "", None),
 		Proposal::Planning { .. } => ("Pripravujem návrh…".into(), "", None),
-		Proposal::Sending => ("Aktivujem okno…".into(), "", None),
+		Proposal::Sending(_) => ("Vykonávam akciu…".into(), "", None),
 		Proposal::Idle => unreachable!(),
 	};
 	let origin = match d.planner {
-		_ if matches!(d.proposal, Proposal::Sending) => "Len na tomto zariadení",
+		_ if matches!(d.proposal, Proposal::Sending(_)) => "Len na tomto zariadení",
 		Some(Planner::Codex) => "Externá AI · OpenAI · Codex cez ChatGPT",
 		_ => "Skúšobný návrh · Len na tomto zariadení",
 	};
@@ -475,7 +479,7 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 		.align_y(Center)
 		.height(SHORTCUT_HEIGHT)
 		.padding([0., INSET]);
-	if !matches!(d.proposal, Proposal::Sending) {
+	if !matches!(d.proposal, Proposal::Sending(_)) {
 		actions =
 			actions.push(flat(hint("Esc", "Zrušiť"), Msg::Close, State::default()).padding(GAP));
 	}

@@ -38,6 +38,10 @@ impl Launcher {
 		if self.cancelled {
 			return;
 		}
+		if request == Request::Cancel {
+			self.preview.dismiss();
+			return;
+		}
 		if let Request::Thumbnails(slots) = request {
 			if self.preview.overlay(desktop).is_ok() {
 				self.thumbnails = slots;
@@ -48,6 +52,9 @@ impl Launcher {
 		let reply = match self.preview.request(desktop, request) {
 			Ok(reply) => reply,
 			Err(ActionError::StaleWindow) => Reply::Stale,
+			Err(ActionError::StaleOutput) => Reply::MissingOutput,
+			Err(ActionError::Minimized) => Reply::Minimized,
+			Err(ActionError::Fullscreen) => Reply::Fullscreen,
 			Err(ActionError::TimedOut) => Reply::Expired,
 			Err(ActionError::NoMatch) => Reply::NoMatch,
 			Err(_) => Reply::Denied,
@@ -311,7 +318,9 @@ fn locking_discards_pending_focus_requests_and_closes_the_channel() {
 	let mut preview = Preview::new(1);
 	preview.pending = Some((
 		Instant::now() + Duration::from_secs(60),
-		vec![d.ids.window()],
+		vec![amelie_actions::Action::ActivateWindow {
+			window: d.ids.window(),
+		}],
 	));
 	d.launcher = Some(Launcher {
 		pid: 1,

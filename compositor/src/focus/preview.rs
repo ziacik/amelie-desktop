@@ -1,15 +1,15 @@
 //! Local discovery and manual activation never enter the agent dispatcher.
 //! The optional proposal retains its own, single-use set of session handles.
 use crate::Desktop;
-use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, WindowId};
-use amelie_desktop::focus::{Handle, Reply, Request, Window, fixture_app};
+use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, Output, Side, WindowId};
+use amelie_desktop::focus::{Handle, Operation, Reply, Request, Window, fixture_app};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::{Duration, Instant};
 
 pub(crate) struct Preview {
 	pid: u32,
 	dispatcher: Dispatcher,
-	pub(super) pending: Option<(Instant, Vec<WindowId>)>,
+	pub(super) pending: Option<(Instant, Vec<Action>)>,
 	// Append only for this launcher's lifetime. Never assign a retired slot again.
 	handles: Vec<WindowId>,
 }
@@ -39,8 +39,13 @@ impl Preview {
 		}
 	}
 
-	pub(super) fn cancel(&mut self) {
+	pub(super) fn dismiss(&mut self) {
 		self.pending = None;
+		self.dispatcher.cancel();
+	}
+
+	pub(super) fn cancel(&mut self) {
+		self.dismiss();
 		self.dispatcher.set_locked(true);
 	}
 
@@ -75,6 +80,7 @@ impl Preview {
 		let Outcome::Windows(windows) = desktop.manual(Action::ListWindows)? else {
 			return Err(ActionError::Denied);
 		};
+		let active = desktop.front_to_back().next().map(|w| w.id);
 		let mut result = Vec::new();
 		for w in windows {
 			if desktop.modal_target(w.id) != w.id {
@@ -82,6 +88,7 @@ impl Preview {
 			}
 			result.push(Window {
 				handle: self.handle(w.id),
+				active: active == Some(w.id),
 				app_id: label(w.app_id, 256),
 				title: label(w.title, 512),
 				preview: desktop.preview_window(w.id).is_some(),
@@ -129,29 +136,33 @@ impl Preview {
 				desktop.remove_layer(&overlay);
 				desktop.manual(Action::ActivateWindow { window })?;
 			}
-			Request::ProposeActivation(selection) => return self.propose(desktop, selection),
+			Request::Propose(operation, selection) => {
+				return self.propose(desktop, operation, selection);
+			}
+			Request::CheckLaunch => return Ok(Reply::Ready),
 			Request::Confirm(choice) => {
 				let (expires, targets) = pending.ok_or(ActionError::Denied)?;
 				let index = choice.checked_sub(1).ok_or(ActionError::InvalidTargets)?;
-				let window = *targets
-					.get(usize::from(index))
+				let action = targets
+					.into_iter()
+					.nth(usize::from(index))
 					.ok_or(ActionError::InvalidTargets)?;
-				let action = Action::ActivateWindow { window };
 				let approval = self.dispatcher.approve(action.clone(), expires)?;
 				self.dispatcher.agent(action, Some(&approval), |action| {
-					Self::check(desktop, window)?;
+					desktop.validate_target(&action)?;
 					desktop.remove_layer(&overlay);
 					desktop.execute(action)
 				})?;
 			}
-			Request::Thumbnails(_) => return Err(ActionError::Denied),
+			Request::Cancel | Request::Thumbnails(_) => return Err(ActionError::Denied),
 		}
-		Ok(Reply::Activated)
+		Ok(Reply::Done)
 	}
 
 	fn propose(
 		&mut self,
 		desktop: &mut Desktop,
+		operation: Operation,
 		selection: Vec<Handle>,
 	) -> Result<Reply, ActionError> {
 		if selection.is_empty() {
@@ -175,6 +186,17 @@ impl Preview {
 		else {
 			return Err(ActionError::Denied);
 		};
+		let outputs = if let Operation::Move(ref selector) = operation {
+			let Outcome::Outputs(outputs) =
+				self.dispatcher
+					.agent(Action::ListOutputs, None, |a| desktop.execute(a))?
+			else {
+				return Err(ActionError::Denied);
+			};
+			destinations(outputs, selector)?
+		} else {
+			vec![]
+		};
 		let mut targets = Vec::new();
 		let mut rows = Vec::new();
 		for w in windows {
@@ -183,17 +205,96 @@ impl Preview {
 			}
 			let id = label(w.app_id, 100);
 			let app = fixture_app(&id).unwrap_or(if id.is_empty() { "Aplikácia" } else { &id });
-			targets.push(w.id);
-			rows.push(format!(
+			let name = format!(
 				"{app} · okno {} · {}",
 				self.handle(w.id).0,
 				label(w.title, 100)
-			));
+			);
+			let window = w.id;
+			let (verb, action) = match operation {
+				Operation::Activate => ("Aktivovať", Action::ActivateWindow { window }),
+				Operation::Maximize => ("Maximalizovať", Action::MaximizeWindow { window }),
+				Operation::Minimize => ("Minimalizovať", Action::MinimizeWindow { window }),
+				Operation::Restore => ("Obnoviť", Action::RestoreWindow { window }),
+				Operation::SnapLeft => (
+					"Prichytiť vľavo",
+					Action::SnapWindow {
+						window,
+						side: Side::Left,
+					},
+				),
+				Operation::SnapRight => (
+					"Prichytiť vpravo",
+					Action::SnapWindow {
+						window,
+						side: Side::Right,
+					},
+				),
+				Operation::Move(_) => {
+					for (number, output) in &outputs {
+						targets.push(Action::MoveWindowToOutput {
+							window,
+							output: output.id,
+						});
+						rows.push(format!(
+							"Presunúť na monitor {number} ({}) · {name}",
+							output.name
+						));
+					}
+					continue;
+				}
+			};
+			targets.push(action);
+			rows.push(format!("{verb} · {name}"));
 		}
-		if targets.len() != selected.len() {
+		if targets.len() != selected.len() * outputs.len().max(1) {
 			return Err(ActionError::NoMatch);
+		}
+		if targets.len() > u8::MAX as usize {
+			return Err(ActionError::InvalidTargets);
 		}
 		self.pending = Some((Instant::now() + Duration::from_secs(60), targets));
 		Ok(Reply::Choices(rows))
 	}
+}
+
+fn destinations(outputs: Vec<Output>, selector: &str) -> Result<Vec<(usize, Output)>, ActionError> {
+	let count = outputs.len();
+	let choices: Vec<_> = (1..)
+		.zip(outputs)
+		.filter(|(i, output)| match selector {
+			"@left" => count > 1 && *i == 1,
+			"@right" => count > 1 && *i == count,
+			"@choose" => true,
+			_ => output.name.eq_ignore_ascii_case(selector),
+		})
+		.collect();
+	if choices.is_empty() {
+		return Err(ActionError::StaleOutput);
+	}
+	Ok(choices)
+}
+
+#[test]
+fn resolve_display_order_and_preserve_ambiguous_names() {
+	let mut ids = amelie_actions::SessionIds::new(1);
+	let outputs = ["Dock", "Panel", "Dock"].map(|name| Output {
+		id: ids.output(),
+		name: name.into(),
+	});
+	let choices = |selector| {
+		destinations(outputs.to_vec(), selector)
+			.unwrap()
+			.into_iter()
+			.map(|(i, o)| (i, o.id))
+			.collect::<Vec<_>>()
+	};
+	assert_eq!(choices("@left"), [(1, outputs[0].id)]);
+	assert_eq!(choices("@right"), [(3, outputs[2].id)]);
+	assert_eq!(choices("dock"), [(1, outputs[0].id), (3, outputs[2].id)]);
+	assert_eq!(choices("@choose").len(), 3);
+	assert_eq!(
+		destinations(outputs.to_vec(), "missing").err(),
+		Some(ActionError::StaleOutput)
+	);
 }

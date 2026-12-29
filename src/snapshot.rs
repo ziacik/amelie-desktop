@@ -101,6 +101,7 @@ fn window_results(preview: bool) -> Desktop {
 		[7, 9]
 			.map(|id| Window {
 				handle: Handle(id),
+				active: id == 1,
 				app_id: "firefox".into(),
 				title: "Inbox".into(),
 				preview,
@@ -314,7 +315,10 @@ mod tests {
 	fn render_proposal() {
 		let mut state = Desktop::new(Mode::Preview);
 		state.query = "Aktivuj Firefox".into();
-		state.proposal = crate::Proposal::Review("Firefox · okno 2 · Doručená pošta".into(), 2);
+		state.proposal = crate::Proposal::Review(crate::proposal::Choice {
+			label: "Aktivovať · Firefox · okno 2 · Doručená pošta".into(),
+			target: crate::proposal::Target::Window(2),
+		});
 		render("target/fixture.png".into(), &state).unwrap();
 		state.planner = Some(crate::Planner::Codex);
 		state.proposal = crate::Proposal::Share;

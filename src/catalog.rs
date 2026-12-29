@@ -25,6 +25,7 @@ impl App {
 pub struct App {
 	id: String,
 	wm_class: Option<String>,
+	categories: Vec<String>,
 	pub tile_label: std::sync::OnceLock<String>,
 	pub name: String,
 	pub icon: Option<String>,
@@ -100,6 +101,12 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 		apps.push(App {
 			id: e.id().to_owned(),
 			wm_class: e.startup_wm_class().map(str::to_owned),
+			categories: e
+				.categories()
+				.unwrap_or_default()
+				.into_iter()
+				.map(str::to_owned)
+				.collect(),
 			tile_label: Default::default(),
 			key: fold(&name),
 			name,
