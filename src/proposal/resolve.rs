@@ -45,6 +45,7 @@ impl Desktop {
 	pub(super) fn resolve(&mut self, intent: Intent, windows: &[Window]) -> Task<Msg> {
 		let selected = self.local.selection();
 		let (operation, selector) = match intent {
+			Intent::Answer { .. } => return Task::none(),
 			Intent::Fixture => {
 				let mut handles: Vec<_> = windows
 					.iter()

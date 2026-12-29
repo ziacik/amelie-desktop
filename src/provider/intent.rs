@@ -3,13 +3,30 @@ use super::{INVALID, Plan};
 use serde::Deserialize;
 use std::fmt;
 
-pub const INSTRUCTION: &str = "Interpret the next Slovak line as a desktop request. Use no tools. Return exactly one JSON object, no Markdown or extra fields. Use {\"action\":\"launch\",\"app\":\"name\"} to open an installed application, or {\"action\":\"activate\",\"window\":\"name\"} to switch to a running window. Window actions also include maximize, minimize, restore, snap_left, snap_right and move. Only move requires an additional field \"output\", a connector name, @left for the leftmost display, @right for the rightmost or @choose when unspecified. Use a short uninflected app name or title, @active for the current window, @selected for an attached selection, or @choose for an ambiguous window. For generic terminal, text editor and browser use @terminal, @editor, @browser. Never provide IDs of live objects, commands, paths or arguments. For anything else return {\"action\":\"unsupported\"}.";
+pub const INSTRUCTION: &str = concat!(
+	"Interpret the next Slovak line as a desktop request or a question. Use no tools. ",
+	"Return exactly one JSON object, no Markdown or extra fields. ",
+	r#"For a question reply in Slovak as {"action":"answer","text":"plain text"}. "#,
+	"Never propose a mutation in an answer. ",
+	r#"Use {"action":"launch","app":"name"} to open an installed application, "#,
+	r#"or {"action":"activate","window":"name"} to switch to a running window. "#,
+	"Window actions also include maximize, minimize, restore, snap_left, snap_right and move. ",
+	r#"Only move requires an additional field "output", a connector name, @left for the leftmost "#,
+	"display, @right for the rightmost or @choose when unspecified. Use a short uninflected app ",
+	"name or title, @active for the current window, @selected for an attached selection, or ",
+	"@choose for an ambiguous window. For generic terminal, text editor and browser use ",
+	"@terminal, @editor, @browser. Never provide IDs of live objects, commands, paths or arguments. ",
+	r#"For unsupported desktop actions return {"action":"unsupported"}."#,
+);
 
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Intent {
 	#[serde(skip)]
 	Fixture,
+	Answer {
+		text: String,
+	},
 	Launch {
 		app: String,
 	},
@@ -66,6 +83,7 @@ pub fn parse(bytes: &[u8]) -> Plan {
 	let intent: Intent = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
 	let valid = match &intent {
 		Intent::Fixture => false,
+		Intent::Answer { text } => super::valid_answer(text),
 		Intent::Launch { app } => application(app),
 		Intent::Activate { window }
 		| Intent::Maximize { window }

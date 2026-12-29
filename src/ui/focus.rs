@@ -1,4 +1,5 @@
 use super::{Ui, icon};
+mod conversation;
 mod windows;
 use crate::{
 	Desktop, Msg, Planner, Proposal,
@@ -76,7 +77,9 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 	let browsing = matches!(d.proposal, Proposal::Idle);
 	let input = Control::new(state, Msg::Editing, Msg::Editing, Msg::Editing).query(
 		"query",
-		if attached {
+		if d.conversation.is_some() {
+			"Ďalšia otázka…"
+		} else if attached {
 			"Zadaj pokyn…"
 		} else if compact {
 			"Hľadaj…"
@@ -415,10 +418,16 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 }
 
 fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
+	let shared = matches!(d.proposal, Proposal::Share).then(|| d.outbound());
 	let (title, details, confirm) = match &d.proposal {
 		Proposal::Share => (
-			"Odoslať tento text do OpenAI?".to_string(),
-			d.query.as_str(),
+			if d.conversation.is_some() {
+				"Odoslať otázku aj uvedenú históriu?"
+			} else {
+				"Odoslať tento text do OpenAI?"
+			}
+			.into(),
+			shared.as_deref().unwrap_or_default(),
 			Some("Odoslať raz"),
 		),
 		Proposal::Choose(rows, i) => (
@@ -432,9 +441,9 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 			Some("Potvrdiť"),
 		),
 		Proposal::Loading => ("Hľadám okná…".into(), "", None),
-		Proposal::Planning { .. } => ("Pripravujem návrh…".into(), "", None),
+		Proposal::Planning { .. } => ("Čakám na odpoveď…".into(), "", None),
 		Proposal::Sending(_) => ("Vykonávam akciu…".into(), "", None),
-		Proposal::Idle => unreachable!(),
+		Proposal::Idle | Proposal::Conversation => unreachable!(),
 	};
 	let origin = match d.planner {
 		_ if matches!(d.proposal, Proposal::Sending(_)) => "Len na tomto zariadení",
@@ -452,7 +461,7 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 		body = body.push(
 			container(
 				Type::Answer
-					.text(details)
+					.text(details.to_owned())
 					.wrapping(iced::widget::text::Wrapping::WordOrGlyph),
 			)
 			.width(Fill)
@@ -463,9 +472,7 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 	if matches!(d.proposal, Proposal::Share) {
 		body = body.push(
 			Type::Hint
-				.text(
-					"Amélie pridá len pokyn na rozpoznanie akcie. Názvy ani obsah okien neodošle.",
-				)
+				.text("Amélie pridá pokyn pre Codex. Názvy ani obsah okien neodošle.")
 				.color(SECONDARY),
 		);
 	}
@@ -498,7 +505,10 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 			.push(space().width(Fill))
 			.push(container(action).width(180));
 	}
-	(scrollable(body).height(Fill).into(), actions.into())
+	(
+		scrollable(body).id("reply").height(Fill).into(),
+		actions.into(),
+	)
 }
 
 struct Surface {
@@ -539,6 +549,8 @@ pub fn view(d: &Desktop, size: Size, snapshot: bool) -> Ui<'_> {
 	let compact = grid.width < 680.;
 	let (body, footer) = if matches!(d.proposal, Proposal::Idle) {
 		(local(d, grid, compact), shortcuts(d, compact))
+	} else if matches!(d.proposal, Proposal::Conversation) {
+		conversation::view(d, compact)
 	} else {
 		proposal(d)
 	};

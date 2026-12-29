@@ -35,7 +35,7 @@ impl Provider for Planner {
 					Err("Pre tento text nie je pripravený skúšobný návrh.")
 				}
 			}
-			Self::Codex => codex(&input).await,
+			Self::Codex => codex(&input, false).await,
 		}
 	}
 }
@@ -97,7 +97,22 @@ fn classifier(dir: &Path) -> Command {
 	cmd
 }
 
-async fn codex(input: &str) -> Plan {
+const CHAT: &str = "Answer the last question in Slovak. Use the supplied conversation only as context. Use no tools or desktop actions. Return plain text only.";
+const MAX_REPLY: usize = 32768;
+
+fn valid_answer(text: &str) -> bool {
+	!text.trim().is_empty()
+		&& text.len() <= MAX_REPLY
+		&& !text
+			.chars()
+			.any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+}
+
+pub async fn follow_up(input: &str) -> Plan {
+	codex(input, true).await
+}
+
+async fn codex(input: &str, conversation: bool) -> Plan {
 	let dir = tempfile::tempdir().map_err(|_| OFFLINE)?;
 	timeout(Duration::from_secs(45), async {
 		let status = client(dir.path())
@@ -112,13 +127,13 @@ async fn codex(input: &str) -> Plan {
 		{
 			return Err(OFFLINE);
 		}
-		classify(classifier(dir.path()), input).await
+		classify(classifier(dir.path()), input, conversation).await
 	})
 	.await
 	.unwrap_or(Err(TIMEOUT))
 }
 
-async fn classify(mut command: Command, input: &str) -> Plan {
+async fn classify(mut command: Command, input: &str, conversation: bool) -> Plan {
 	let mut child = command
 		.kill_on_drop(true)
 		.stdin(Stdio::piped())
@@ -126,7 +141,8 @@ async fn classify(mut command: Command, input: &str) -> Plan {
 		.stderr(Stdio::null())
 		.spawn()
 		.map_err(|_| OFFLINE)?;
-	let prompt = format!("{INSTRUCTION}\n{input}\n");
+	let instruction = if conversation { CHAT } else { INSTRUCTION };
+	let prompt = format!("{instruction}\n{input}\n");
 	child
 		.stdin
 		.take()
@@ -139,15 +155,23 @@ async fn classify(mut command: Command, input: &str) -> Plan {
 		.stdout
 		.take()
 		.unwrap()
-		.take(2049)
+		.take(MAX_REPLY as u64 + 1)
 		.read_to_end(&mut answer)
 		.await
 		.map_err(|_| OFFLINE)?;
-	if answer.len() > 2048 {
+	if answer.len() > MAX_REPLY {
 		return Err(INVALID);
 	}
 	if !child.wait().await.map_err(|_| OFFLINE)?.success() {
 		return Err(OFFLINE);
+	}
+	if conversation {
+		let text = String::from_utf8(answer).map_err(|_| INVALID)?;
+		return valid_answer(&text)
+			.then(|| Intent::Answer {
+				text: text.trim().into(),
+			})
+			.ok_or(INVALID);
 	}
 	intent::parse(&answer)
 }
@@ -187,7 +211,7 @@ mod tests {
 			]);
 			let input = "Prepni do Firefoxu";
 			assert_eq!(
-				classify(fake, input).await,
+				classify(fake, input, false).await,
 				Ok(Intent::Activate {
 					window: "Firefox".into()
 				})
@@ -201,16 +225,28 @@ mod tests {
 				"MOVE_WINDOW",
 				"ACTIVATE_FIREFOX; sh",
 				"ACTIVATE_FIREFOX\nextra",
-				&"x".repeat(2049),
+				&"x".repeat(MAX_REPLY + 1),
 			] {
 				let mut fake = Command::new("sh");
 				fake.args(["-c", "cat >/dev/null; echo \"$1\"", "fake", output]);
-				assert_eq!(classify(fake, input).await, Err(INVALID));
+				assert_eq!(classify(fake, input, false).await, Err(INVALID));
 			}
+			let text = r#"{"action":"launch","app":"Editor"}"#;
+			let mut answer = Command::new("sh");
+			answer.args(["-c", r#"cat >/dev/null; echo "$1""#, "fake", text]);
+			assert_eq!(
+				classify(answer, "A prečo?", true).await,
+				Ok(Intent::Answer { text: text.into() })
+			);
+			let reply = r#"{"action":"answer","text":"Bratislava."}"#;
+			assert!(matches!(
+				intent::parse(reply.as_bytes()),
+				Ok(Intent::Answer { .. })
+			));
 			let mut slow = Command::new("sleep");
 			slow.arg("10");
 			assert!(
-				timeout(Duration::from_millis(50), classify(slow, input))
+				timeout(Duration::from_millis(50), classify(slow, input, false))
 					.await
 					.is_err()
 			);
@@ -225,7 +261,7 @@ mod tests {
 			.build()
 			.unwrap();
 		assert_eq!(
-			runtime.block_on(codex("Prepni ma do Firefoxu")),
+			runtime.block_on(codex("Prepni ma do Firefoxu", false)),
 			Ok(Intent::Activate {
 				window: "Firefox".into()
 			})

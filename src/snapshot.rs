@@ -140,6 +140,13 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	d.search("Prepni ma do Firefoxu".into());
 	d.proposal = crate::Proposal::Share;
 	save("share", &d, small)?;
+	let mut answer = specimen();
+	answer.query = "Ktorá ponuka vyjde lacnejšie na dva roky?".into();
+	let _ = answer.show_answer("S ponukou B ušetríš za dva roky 48 €.\n\nPonuka A  ·  24 × 19 € + 60 € = 516 €\nPonuka B  ·  6 × 12 € + 18 × 22 € = 468 €\n\nVýpočet zahŕňa inštaláciu. Router je v oboch cenách.".into());
+	save("answer", &answer, Size::new(1920, 1080))?;
+	answer.query = "Aká je cena po polroku?".into();
+	let _ = answer.ask();
+	save("follow-up", &answer, small)?;
 	d.open = false;
 	d.confirm_logout = true;
 	d.feedback = Some(crate::feedback::Notice {

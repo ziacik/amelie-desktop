@@ -152,6 +152,9 @@ impl Desktop {
 		let first = !self.local.received;
 		self.local.received = true;
 		self.local.live = windows;
+		if self.conversation.is_some() {
+			return Task::none();
+		}
 		if self.query.trim().is_empty() && self.local.attached.is_none() {
 			return Task::none();
 		}

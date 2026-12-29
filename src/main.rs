@@ -1,3 +1,4 @@
+mod conversation;
 mod provider;
 use provider::{Intent, Plan, Planner};
 mod proposal;
@@ -38,6 +39,7 @@ enum Mode {
 #[derive(Clone, Debug)]
 enum Msg {
 	Ask,
+	NewConversation,
 	Proposed(u64, Plan),
 	Planned(Option<Reply>),
 	Timeout(u64),
@@ -89,6 +91,7 @@ struct Desktop {
 	generation: u64,
 	waiting: bool,
 	proposal: Proposal,
+	conversation: Option<conversation::Conversation>,
 	palette: palette::Palette,
 	motion: Motion,
 	mode: Mode,
@@ -223,6 +226,7 @@ impl Desktop {
 			generation: 0,
 			waiting: false,
 			proposal: Proposal::Idle,
+			conversation: None,
 			motion: Motion::preference(),
 			palette: palette::Palette::new(mode == Mode::Preview),
 			open: mode != Mode::Panel,
@@ -290,7 +294,8 @@ impl Desktop {
 	}
 
 	fn close(&mut self) -> Task<Msg> {
-		self.dispatcher.cancel();
+		self.conversation = None;
+		self.cancel_proposal();
 		self.open = false;
 		self.local.quick_enter = false;
 		if self.mode == Mode::Launcher {
@@ -321,6 +326,40 @@ impl Desktop {
 			Msg::Proposed(id, plan) => return self.proposed(id, plan),
 			Msg::Planned(reply) => return self.planned(reply),
 			_ if matches!(self.proposal, Proposal::Sending(_)) => {}
+			Msg::Close if matches!(self.proposal, Proposal::Conversation) => {
+				self.conversation = None;
+				let draft = std::mem::take(&mut self.query);
+				self.search(draft);
+				return operation::focus("query");
+			}
+			Msg::NewConversation | Msg::NewWindow
+				if matches!(self.proposal, Proposal::Conversation) =>
+			{
+				self.conversation = Some(conversation::Conversation::default());
+				self.query.clear();
+				self.error = None;
+				return self.top_of_reply();
+			}
+			Msg::Search(text) if self.conversation.is_some() => {
+				self.cancel_proposal();
+				self.query = text;
+				self.error = None;
+			}
+			Msg::Ask | Msg::Run if matches!(self.proposal, Proposal::Conversation) => {
+				return self.ask();
+			}
+			Msg::Page(step)
+				if matches!(self.proposal, Proposal::Conversation | Proposal::Share) =>
+			{
+				let height = grid::Grid::new(self, self.size).viewport.max(80.);
+				return operation::scroll_by(
+					"reply",
+					operation::AbsoluteOffset {
+						x: 0.,
+						y: step as f32 * height * 0.8,
+					},
+				);
+			}
 			Msg::Close if !matches!(self.proposal, Proposal::Idle) => {
 				self.cancel_proposal();
 				return operation::focus("query");

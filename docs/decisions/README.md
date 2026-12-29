@@ -57,3 +57,4 @@
 - [ADR 0055 — Offer a manually captured PNG on the Wayland seat](0055-capture.md)
 - [ADR 0056 — Resolve each desktop action at its owner](0056-desktop-operations.md)
 - [ADR 0057 — Resolve desktop proposals from a private local snapshot](0057-local-proposals.md)
+- [ADR 0058 — Keep conversations in the current Focus](0058-focus-conversation.md)

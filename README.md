@@ -154,9 +154,17 @@ target/debug/amelie-compositor --focus-codex
 
 Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm the exact effect separately. Editing requires a fresh review. Local search and `--focus-fixture` never start Codex.
 
-Focus gives Codex the reviewed line (up to 120 characters) and a fixed [classification instruction](src/provider.rs) over standard input. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
+Focus gives Codex the reviewed text and a fixed [instruction](src/provider.rs) over standard input. Each new question fits on one line of up to 2,048 UTF-8 bytes. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
 
 After 45 seconds, a failed login or an unsupported answer, local search remains available. Only the [supported action schema](src/provider/intent.rs) can start a proposal. [Local selection and approval](docs/decisions/0057-local-proposals.md) use the original window handles. An attached group limits the local choices to its original handles. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
+
+### Ask a question in Focus
+
+With the [Codex provider](#try-codex-with-chatgpt), tap Super in Amélie or F7 in the nested session. Ask `Koľko kusov má tucet?` with Ctrl+Enter or **Opýtať sa Amélie**. Check the text and choose **Odoslať raz**. The answer appears in the same window. Scroll using the wheel or Page Up and Page Down.
+
+Type `A dva tucty?` and press Ctrl+Enter. Review the entire transcript, including the previous answer. Esc cancels and preserves the draft. Confirming sends that text once. Replies in a conversation are plain text. Ctrl+N clears the thread and starts a fresh one. Esc from the answer returns to local search and discards the history. Closing Focus forgets it too. Amélie keeps no chat log. Beyond 64 KiB of reviewed text, start a new conversation. Responses above 32 KiB are rejected.
+
+The `answer` and `follow-up` gallery scenes use fixed examples. The [Wayland test](compositor/src/focus/tests/proposals.rs) uses a local stand-in for the CLI. Check `target/focus-chat.png`, `target/focus-history.png` and `target/focus-chat-{start,page}.png` for the actual composed frames. None of these tests needs your account.
 
 ### Test desktop proposals
 

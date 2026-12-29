@@ -29,6 +29,7 @@ pub struct Choice {
 pub enum Proposal {
 	#[default]
 	Idle,
+	Conversation,
 	Share,
 	Planning {
 		_handle: iced::task::Handle,
@@ -87,7 +88,11 @@ impl Desktop {
 			let _ = channel.try_send(Request::Cancel);
 		}
 		self.dispatcher.cancel();
-		self.proposal = Proposal::Idle;
+		self.proposal = if self.conversation.is_some() {
+			Proposal::Conversation
+		} else {
+			Proposal::Idle
+		};
 	}
 
 	pub fn request(&mut self, request: Request) -> Task<Msg> {
@@ -130,25 +135,42 @@ impl Desktop {
 		}
 		self.error = None;
 		if matches!(provider, crate::Planner::Codex) {
-			if self.query.chars().count() > 120 || self.query.chars().any(char::is_control) {
-				self.error = Some("Zadaj jeden riadok do 120 znakov.".into());
+			if self.query.chars().any(char::is_control) {
+				self.error = Some("Zadaj otázku v jednom riadku.".into());
+				return Task::none();
+			}
+			if self.outbound().len() > crate::conversation::MAX_CONTEXT {
+				self.error = Some("Rozhovor je príliš dlhý. Začni nový cez Ctrl+N.".into());
 				return Task::none();
 			}
 			self.proposal = Proposal::Share;
-			return Task::none();
+			return self.top_of_reply();
 		}
 		self.plan(provider)
 	}
 	pub fn plan(&mut self, provider: crate::Planner) -> Task<Msg> {
 		self.generation += 1;
 		let id = self.generation;
-		let (task, handle) = Task::perform(provider.propose(self.query.clone()), move |plan| {
-			Msg::Proposed(id, plan)
-		})
+		let input = self.outbound();
+		let chat = self.conversation.is_some();
+		let (task, handle) = Task::perform(
+			async move {
+				if chat {
+					crate::provider::follow_up(&input).await
+				} else {
+					provider.propose(input).await
+				}
+			},
+			move |plan| Msg::Proposed(id, plan),
+		)
 		.abortable();
 		self.proposal = Proposal::Planning {
 			_handle: handle.abort_on_drop(),
-			windows: self.local.live.clone(),
+			windows: if chat {
+				Vec::new()
+			} else {
+				self.local.live.clone()
+			},
 		};
 		task
 	}
@@ -160,7 +182,15 @@ impl Desktop {
 		let Proposal::Planning { windows, .. } = std::mem::take(&mut self.proposal) else {
 			unreachable!()
 		};
+		if self.conversation.is_some() {
+			self.proposal = Proposal::Conversation;
+		}
 		match plan {
+			Ok(crate::Intent::Answer { text }) => self.show_answer(text),
+			Ok(_) if self.conversation.is_some() => {
+				self.error = Some("V rozhovore sú dostupné len textové odpovede.".into());
+				Task::none()
+			}
 			Ok(intent) => self.resolve(intent, &windows),
 			Err(message) => {
 				self.error = Some(message.into());
