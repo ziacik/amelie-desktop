@@ -60,3 +60,4 @@
 - [ADR 0058 — Keep conversations in the current Focus](0058-focus-conversation.md)
 - [ADR 0059 — Authorize one step at a time in a reviewed window plan](0059-window-plans.md)
 - [ADR 0060 — Keep app sandboxing optional at launch](0060-app-launch.md)
+- [ADR 0061 — Request suspend only behind the confirmed session lock](0061-guarded-suspend.md)

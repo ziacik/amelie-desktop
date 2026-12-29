@@ -228,6 +228,8 @@ impl<B: 'static> Server<B> {
 							desktop.switch_layout()
 						}
 						b'L' => desktop.request_lock(),
+						#[cfg(feature = "standalone")]
+						b'S' => desktop.request_suspend(),
 						b'F' => desktop.launch_focus = true,
 						b'Q' if desktop.focused && desktop.exclusive.is_none() => {
 							desktop.quit = true
@@ -247,6 +249,12 @@ impl<B: 'static> Server<B> {
 		)?;
 		self.state.desktop.panel_pid = Some(pid);
 		self.state.desktop.panel_channel = Some(output);
+		#[cfg(feature = "standalone")]
+		if self.state.desktop.suspend_events.is_some()
+			&& let Some(channel) = &mut self.state.desktop.panel_channel
+		{
+			channel.write_all(b"S")?;
+		}
 		self.state.desktop.publish_layout();
 		self.state.desktop.publish_title();
 		Ok(())

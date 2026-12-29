@@ -166,6 +166,17 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	});
 	save("partial", &plan, small)?;
 	d.open = false;
+	d.suspend_available = true;
+	save("suspend", &d, Size::new(1120, 100))?;
+	save("suspend-small", &d, Size::new(540, 100))?;
+	save_view(
+		dir.join(format!("lock-error-{scale}x.png")),
+		amelie_desktop::suspend::Failure::Lock.view(),
+		&d.theme(),
+		amelie_desktop::suspend::SIZE,
+		scale,
+	)?;
+	d.suspend_available = false;
 	d.confirm_logout = true;
 	d.feedback = Some(crate::feedback::Notice {
 		label: "Hlasitosť".into(),

@@ -73,6 +73,8 @@ enum Msg {
 	Shortcut(usize),
 	Select(usize),
 	Lock,
+	SuspendAvailable,
+	Suspend,
 	Logout,
 	CancelLogout,
 	Run,
@@ -87,6 +89,7 @@ enum Msg {
 
 struct Desktop {
 	panel_channel: bool,
+	suspend_available: bool,
 	active_title: String,
 	planner: Option<Planner>,
 	generation: u64,
@@ -172,6 +175,7 @@ fn panel_updates() -> Task<Msg> {
 			let update = match byte[0] {
 				0 => Msg::Layout("US"),
 				1 => Msg::Layout("SK"),
+				b'S' => Msg::SuspendAvailable,
 				b'T' => {
 					let mut line = String::new();
 					if input.read_line(&mut line).is_err() {
@@ -222,6 +226,7 @@ impl Desktop {
 		Self {
 			mode,
 			panel_channel: false,
+			suspend_available: false,
 			active_title: String::new(),
 			planner: None,
 			generation: 0,
@@ -414,6 +419,15 @@ impl Desktop {
 			Msg::Lock if self.panel_channel && self.mode == Mode::Panel => {
 				self.confirm_logout = false;
 				panel_request(b'L');
+			}
+			Msg::SuspendAvailable if self.panel_channel && self.mode == Mode::Panel => {
+				self.suspend_available = true;
+			}
+			Msg::Suspend
+				if self.suspend_available && self.panel_channel && self.mode == Mode::Panel =>
+			{
+				self.confirm_logout = false;
+				panel_request(b'S');
 			}
 			Msg::CancelLogout => self.confirm_logout = false,
 			Msg::Logout if self.panel_channel && self.mode == Mode::Panel => {
@@ -794,6 +808,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn suspend_needs_a_capability_from_the_standalone_compositor() {
+		let mut panel = Desktop::new(Mode::Panel);
+		let _ = panel.update(Msg::SuspendAvailable);
+		assert!(!panel.suspend_available);
+		panel.panel_channel = true;
+		let _ = panel.update(Msg::Suspend);
+		assert!(!panel.suspend_available);
+		let _ = panel.update(Msg::SuspendAvailable);
+		assert!(panel.suspend_available);
+	}
 
 	#[test]
 	fn only_the_session_panel_can_request_logout() {

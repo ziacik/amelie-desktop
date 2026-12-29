@@ -7,6 +7,10 @@ publish = false
 
 [features]
 standalone = [
+	"dep:async-channel",
+	"dep:async-io",
+	"dep:futures-lite",
+	"dep:zbus",
 	"smithay/backend_gbm",
 	"smithay/backend_libinput",
 	"smithay/backend_udev",
@@ -14,6 +18,10 @@ standalone = [
 ]
 
 [dependencies]
+async-channel = { version = "2", optional = true }
+async-io = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
+zbus = { version = "5", optional = true }
 calloop = { version = "0.14", features = ["signals"] }
 smithay = { version = "0.7.1", default-features = false, features = ["backend_winit", "wayland_frontend", "desktop"] }
 amelie-actions = { path = "../actions" }

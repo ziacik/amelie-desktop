@@ -2,6 +2,7 @@
 pub mod controls;
 pub mod focus;
 pub mod screenshot;
+pub mod suspend;
 pub mod switcher;
 pub mod theme;
 

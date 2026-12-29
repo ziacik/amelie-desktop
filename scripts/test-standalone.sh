@@ -48,8 +48,16 @@ test ! -e "$retired/controls.sh"
 test -f "$retired/keep"
 test ! -e "$menu/amelie-standalone.desktop"
 test ! -e "$menu/amelie-smithay.desktop"
+# Upgrade only an exact, marked registration from before lock support.
+sed -i '/^Comment=/s/$/ Zamykanie obrazovky nie je k dispozícii./' "$entry"
+cp "$entry" "$tmp/old.desktop"
+echo '# local edit' >> "$entry"
+if run install || run uninstall; then exit 1; fi
+grep -Fxq '# local edit' "$entry"
+cp "$tmp/old.desktop" "$entry"
 run install
 cmp session/amelie.desktop "$entry"
+if grep -Fq 'nie je k dispozícii' "$entry"; then exit 1; fi
 grep -Fxq 'Name=Amélie' "$entry"
 grep -Fxq 'Exec=/usr/local/lib/amelie/amelie-compositor --desktop' "$entry"
 test -x "$dir/amelie-desktop"

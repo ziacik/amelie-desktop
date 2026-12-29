@@ -297,6 +297,16 @@ impl Hardware {
 		if !self.outputs_incomplete {
 			desktop.confirm_lock(self.scanouts.iter().map(|s| s.lock_presented.as_ref()));
 		}
+		if desktop.locked() {
+			let presented = !self.outputs_incomplete
+				&& self.scanouts.len() == desktop.screens.len()
+				&& desktop.lock_client().is_some_and(|id| {
+					self.scanouts
+						.iter()
+						.all(|s| s.lock_presented.as_ref() == Some(id))
+				});
+			desktop.check_suspend(presented);
+		}
 		// A connector can disappear between the probe and queue_buffer. Keep
 		// presenting on the other outputs while udev catches up.
 		desktop.prepare_capture(&mut self.renderer.borrow_mut());
@@ -340,6 +350,7 @@ impl Hardware {
 	fn session_event(&mut self, desktop: &mut Desktop, event: Event) -> Result<()> {
 		match event {
 			Event::PauseSession => {
+				desktop.abort_pending_suspend();
 				if let Some(controls) = &mut self.controls {
 					controls.reset();
 				}
@@ -552,6 +563,22 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
 	let mut wallpaper = None;
 	if smithay_shell {
+		// Opt in only on a test seat that has passed the physical lock checks.
+		if env::var_os("AMELIE_TEST_SUSPEND").as_deref() == Some(std::ffi::OsStr::new("1")) {
+			let (tx, rx) = calloop::channel::channel();
+			server.state.desktop.suspend_events = Some(tx);
+			handle.insert_source(rx, |event, _, state| {
+				if let calloop::channel::Event::Msg(event) = event
+					&& state.desktop.suspend_event(event)
+				{
+					state.backend.rescan = true;
+					for output in &mut state.backend.scanouts {
+						output.lock_presented = None;
+						output.dirty = true;
+					}
+				}
+			})?;
+		}
 		server.launch_panel()?;
 		let helper = env::current_exe()?.with_file_name("wallpaper");
 		let mut command = server

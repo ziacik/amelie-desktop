@@ -66,6 +66,7 @@ fn lock_on_smithay() -> Result<()> {
 	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 1);
 	d.pointer_motion((200., 220.).into(), 0);
 	chord(&mut d, &[133, 46]);
+	let (attempt, suspended) = suspend::arm_test(&mut d);
 	chord(&mut d, &[133, 65]);
 	assert_eq!(keyboard.modifier_state().serialized.layout_effective, 0);
 	assert!(d.locked() && keyboard.current_focus().is_none());
@@ -98,8 +99,31 @@ fn lock_on_smithay() -> Result<()> {
 	wait(&mut d, &mut dispatch, &mapped)?;
 	let first = d.lock_client().unwrap().clone();
 	d.confirm_lock([Some(&first), None, Some(&first)].into_iter());
+	d.check_suspend(true);
+	assert!(suspended.is_empty());
 	assert!(keyboard.current_focus().is_none());
 	d.confirm_lock([Some(&first); 3].into_iter());
+	d.check_suspend(false);
+	assert!(keyboard.current_focus().is_none() && suspended.is_empty());
+	let start = Instant::now();
+	while suspended.is_empty() {
+		assert!(
+			start.elapsed() < Duration::from_secs(8),
+			"missing locker acknowledgment"
+		);
+		dispatch(&mut d)?;
+		d.check_suspend(true);
+	}
+	suspended.try_recv().unwrap();
+	d.check_suspend(true);
+	d.unlock();
+	assert!(d.locked() && suspended.is_empty() && keyboard.current_focus().is_none());
+	d.configure_nested((1440, 480).into(), 2);
+	assert!(d.suspend_event(suspend::Event::Finished(attempt, Ok(()))));
+	assert!(d.locked() && d.front_to_back().next().is_none());
+	d.configure_nested((1440, 480).into(), 3);
+	assert!(d.paint_order(&d.screens[2]).next().is_none());
+	wait(&mut d, &mut dispatch, &mapped)?;
 	assert_eq!(keyboard.current_focus().as_ref(), d.screens[0].lock_root());
 
 	// SAFETY: this test owns a surfaceless EGL context on this thread.

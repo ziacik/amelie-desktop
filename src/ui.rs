@@ -153,7 +153,7 @@ fn battery_status(battery: crate::battery::Battery, compact: bool) -> Ui<'static
 fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 	let width = (width - 2. * theme::INSET).min(theme::PANEL_WIDTH);
 	let compact = width < 880.;
-	let narrow = width < 690.;
+	let narrow = width < if d.suspend_available { 780. } else { 690. };
 	let tiny = width < 490.;
 	let notice = d.feedback.is_some();
 	let logo = svg(svg::Handle::from_memory(
@@ -188,17 +188,23 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 				.push(control("Zrušiť", "", Msg::CancelLogout))
 				.push(control("Odhlásiť sa?", "", Msg::Logout));
 		} else {
-			bar = bar
-				.push(control(
-					"Zamknúť",
-					"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
-					Msg::Lock,
-				))
-				.push(control(
-					"Odhlásiť sa",
-					"M9 4H4v16h5 M10 12h11m-5-5 5 5-5 5",
-					Msg::Logout,
+			bar = bar.push(control(
+				"Zamknúť",
+				"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
+				Msg::Lock,
+			));
+			if d.suspend_available {
+				bar = bar.push(control(
+					"Uspať",
+					"M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z",
+					Msg::Suspend,
 				));
+			}
+			bar = bar.push(control(
+				"Odhlásiť sa",
+				"M9 4H4v16h5 M10 12h11m-5-5 5 5-5 5",
+				Msg::Logout,
+			));
 		}
 	}
 	bar = if notice && !(tiny && d.confirm_logout) {

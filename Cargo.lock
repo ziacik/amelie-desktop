@@ -57,7 +57,10 @@ version = "0.1.0"
 dependencies = [
  "amelie-actions",
  "amelie-desktop",
+ "async-channel",
+ "async-io",
  "calloop 0.14.5",
+ "futures-lite",
  "getrandom 0.3.4",
  "image",
  "smithay",
@@ -65,6 +68,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "xcursor",
+ "zbus",
 ]
 
 [[package]]

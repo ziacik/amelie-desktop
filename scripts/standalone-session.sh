@@ -44,6 +44,12 @@ check_dir() {
 	done
 }
 
+known_entry() {
+	# The original single-session registration predated the screen lock.
+	local previous_entry=ba1ffd477f549a7ce84520e15474a6daa2cbd5ef22a1ab792b55876a65fbff2d
+	cmp -s session/amelie.desktop "$entry" || [[ $(sha256sum < "$entry") == "$previous_entry  -" ]]
+}
+
 [[ ! -L $retired && ( ! -e $retired || -d $retired ) ]] || refuse "$retired"
 if [[ -L $probe ]]; then
 	[[ -f $marker && $(readlink "$probe") == "$target" ]] || refuse "$probe"
@@ -54,7 +60,7 @@ fi
 if [[ $1 == uninstall ]]; then
 	check_dir "$dir" "$marker"
 	if [[ -e $entry ]]; then
-		[[ -f $marker ]] && cmp -s session/amelie.desktop "$entry" || refuse "$entry"
+		[[ -f $marker ]] && known_entry || refuse "$entry"
 	fi
 	[[ -f $marker ]] || exit 0
 	if [[ -L $probe ]]; then
@@ -96,7 +102,7 @@ check_old_entry "$menu/amelie-smithay.desktop" "$panel_marker" \
 check_old_entry "$menu/amelie-standalone.desktop" "$trial/.amelie-standalone-v1" \
 	'/usr/local/lib/amelie-standalone/amelie-compositor --standalone( --refresh [0-9]+)?'
 if [[ -e $entry ]]; then
-	if cmp -s session/amelie.desktop "$entry"; then
+	if known_entry; then
 		[[ -f $marker ]] || refuse "$entry"
 	else
 		# Only replace the exact v1 desktop file that originally held this ID.

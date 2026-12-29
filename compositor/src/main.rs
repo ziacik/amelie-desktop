@@ -97,6 +97,8 @@ struct Desktop {
 	devices: DataDeviceState,
 	lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
 	guard: Option<lock::Guard>,
+	#[cfg(feature = "standalone")]
+	suspend_events: Option<calloop::channel::Sender<lock::suspend::Event>>,
 	clipboard_owner: Option<ClientId>,
 	capture: screenshot::Capture,
 	seats: SeatState<Self>,
@@ -296,6 +298,12 @@ fn render_scene(
 	} else {
 		None
 	};
+	#[cfg(feature = "standalone")]
+	let notice = if overlays.is_some() {
+		desktop.lock_notice(renderer, viewport)?
+	} else {
+		None
+	};
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
@@ -341,6 +349,10 @@ fn render_scene(
 	desktop.capture.draw_selection(&mut frame, viewport)?;
 	draw_render_elements(&mut frame, 1., &controls, &[Rectangle::from_size(size)])?;
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
+	#[cfg(feature = "standalone")]
+	if let Some(notice) = notice {
+		draw_render_elements(&mut frame, 1., &[notice], &[Rectangle::from_size(size)])?;
+	}
 	Ok(frame.finish()?)
 }
 
@@ -634,6 +646,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		devices: DataDeviceState::new::<Desktop>(&clients),
 		lock_manager: lock::manager(&clients),
 		guard: None,
+		#[cfg(feature = "standalone")]
+		suspend_events: None,
 		clipboard_owner: None,
 		capture: Default::default(),
 		seats,

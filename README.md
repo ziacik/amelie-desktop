@@ -212,7 +212,7 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 ## Sign in to Amelie
 
-**Amélie** runs directly on the hardware. The [screen lock](#test-the-screen-lock) needs hardware validation. Safe suspend is still unavailable. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
+**Amélie** runs directly on the hardware. The [screen lock](#test-the-screen-lock) needs hardware validation. [Suspend](#test-suspend-and-resume) is disabled by default until the physical lock checks pass. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
 1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
 2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel over the current local wallpaper or the bundled Montmartre image. There is no startup terminal or one-minute keyboard deadline.
@@ -322,6 +322,17 @@ Use the [updated GDM session](#sign-in-to-amelie) for [#22](https://github.com/z
 4. In a disposable session, lock and use a separate authenticated VT to identify the exact `amelie-lock` PID for that session. Terminate only that helper. Returning to Amélie should show a fresh prompt or a solid background. No application should appear before authentication.
 
 **Recovery.** The compositor retries the helper once. If the screen stays blank, press Super+L again. If recovery fails, sign in on another VT, identify the affected session using `loginctl list-sessions` and `loginctl session-status ID`, then use `loginctl terminate-session ID` only for that Amélie session. This ends its applications and can lose unsaved work. Sign in through GDM again. Never type a password into a blank screen.
+
+### Test suspend and resume
+
+The panel command for [#23](https://github.com/ziacik/amelie-desktop/issues/23) is gated by the [physical lock tests](#test-the-screen-lock). It only covers suspend requested through Amélie. Lid switches, idle timers and sleep requests from other programs stay outside this flow.
+
+1. Complete [#22](https://github.com/ziacik/amelie-desktop/issues/22) first. Save work and keep another login available. After installing the matching binaries, use a free active text console with no graphical session running for that account. Start the isolated hardware trial with `AMELIE_TEST_SUSPEND=1 /usr/local/lib/amelie/amelie-compositor --desktop`. Normal GDM startup does not set this flag.
+2. Open a terminal and another window on separate displays. Check the keyboard layout and note the window positions. Click **Uspať** on the panel (the moon on narrow screens). Only a confirmed lock on every active output may release the suspend request.
+3. Wake the machine. Verify the screen stays opaque until a lock prompt appears on each output. No keys should reach apps. Authenticate and check keyboard input, pointer, layout, focus, window positions and refresh on both displays.
+4. Repeat with an external monitor removed during sleep, then reconnect before unlocking. Expect a protected returning screen and reachable windows after unlock. On any failure keep the machine supervised and follow [lock recovery](#test-the-screen-lock). Log out of the trial to return to the default configuration.
+
+The [private login service test](compositor/src/lock/suspend/worker/tests.rs) never contacts system logind. The [Smithay lock test](compositor/src/lock/tests.rs) substitutes a channel for sleep, checks the real lock acknowledgment and simulates resume with a connector change. The gallery includes `suspend`, `suspend-small` and `lock-error`. The composed startup failure is in `target/suspend-failed.png`.
 
 ### Test Show Desktop
 

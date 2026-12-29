@@ -20,6 +20,8 @@ use smithay::{
 };
 use std::process::Child;
 #[cfg(feature = "standalone")]
+pub(crate) mod suspend;
+#[cfg(feature = "standalone")]
 use std::{
 	os::{fd::OwnedFd, unix::net::UnixStream},
 	process::{Command, Stdio},
@@ -35,12 +37,18 @@ pub(super) fn manager(display: &DisplayHandle) -> SessionLockManagerState {
 
 #[derive(Default)]
 pub(super) struct Guard {
+	#[cfg(feature = "standalone")]
+	suspend: Option<suspend::Attempt>,
 	locker: Option<Locker>,
 	attempts: u8,
 	desktop_group: u32,
 }
 
 struct Locker {
+	#[cfg(feature = "standalone")]
+	status: UnixStream,
+	#[cfg(feature = "standalone")]
+	ready: bool,
 	client: ClientId,
 	child: Child,
 	#[cfg(feature = "standalone")]
@@ -136,6 +144,10 @@ impl Desktop {
 	}
 
 	pub fn lock_keyboard_focus(&self) -> Option<WlSurface> {
+		#[cfg(feature = "standalone")]
+		if self.suspending() {
+			return None;
+		}
 		let locker = self.guard.as_ref()?.locker.as_ref()?;
 		if !locker.confirmed {
 			return None;
@@ -183,6 +195,7 @@ impl Desktop {
 			for screen in &mut self.screens {
 				screen.lock_surface = None;
 			}
+			self.abort_pending_suspend();
 			self.layout();
 			eprintln!("Zámok neodpovedá. Skúste Super+L.");
 		}
@@ -193,7 +206,10 @@ impl Desktop {
 		guard.attempts += 1;
 		match command().and_then(|mut cmd| Locker::start(&mut self.clients, &mut cmd)) {
 			Ok(locker) => guard.locker = Some(locker),
-			Err(error) => eprintln!("Zámok sa nepodarilo spustiť: {error}. Skúste Super+L."),
+			Err(error) => {
+				self.abort_pending_suspend();
+				eprintln!("Zámok sa nepodarilo spustiť: {error}. Skúste Super+L.");
+			}
 		}
 	}
 
@@ -229,6 +245,8 @@ impl Desktop {
 impl Locker {
 	fn start(display: &mut DisplayHandle, command: &mut Command) -> Result<Self> {
 		let (server, socket) = UnixStream::pair()?;
+		let (status, writer) = UnixStream::pair()?;
+		status.set_nonblocking(true)?;
 		let client = display.insert_client(
 			server,
 			Arc::new(ClientState {
@@ -241,9 +259,11 @@ impl Locker {
 			.env_remove("WAYLAND_DEBUG")
 			.env("WAYLAND_SOCKET", "0")
 			.stdin(OwnedFd::from(socket))
-			.stdout(Stdio::null())
+			.stdout(Stdio::from(OwnedFd::from(writer)))
 			.spawn()?;
 		Ok(Self {
+			status,
+			ready: false,
 			child,
 			client: client.id(),
 			started: Instant::now(),
@@ -286,6 +306,10 @@ impl SessionLockHandler for Desktop {
 	}
 
 	fn unlock(&mut self) {
+		#[cfg(feature = "standalone")]
+		if self.suspending() {
+			return;
+		}
 		if !self
 			.guard
 			.as_ref()

@@ -35,7 +35,7 @@ Prioritize daily use in Amélie across milestone boundaries. Check each change i
 9. **Daily use** · [Settings and sound #49](https://github.com/ziacik/amelie-desktop/issues/49) → [Network and Bluetooth #50](https://github.com/ziacik/amelie-desktop/issues/50) → [Notifications #51](https://github.com/ziacik/amelie-desktop/issues/51) → [Power profiles #52](https://github.com/ziacik/amelie-desktop/issues/52) → [Latency, memory and battery #53](https://github.com/ziacik/amelie-desktop/issues/53)
 10. **Workspace tools** · [Evaluate scoped options #54](https://github.com/ziacik/amelie-desktop/issues/54)
 
-Confirm lock before enabling suspend. Multi-step requests require #31.
+Keep [the suspend trial](README.md#test-suspend-and-resume) opt-in until the physical lock checks pass. Multi-step requests require #31.
 
 **Paused**
 
