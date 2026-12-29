@@ -1,3 +1,4 @@
+pub mod actions;
 mod home;
 use freedesktop_desktop_entry as xdg;
 pub use home::Home;
@@ -188,21 +189,6 @@ impl App {
 		});
 		Ok(())
 	}
-
-	pub fn launch(&self) -> Result<(), String> {
-		// GIO handles quoting, field codes, terminal applications and D-Bus activation.
-		let result = Command::new("gio")
-			.stdin(std::process::Stdio::null())
-			.arg("launch")
-			.arg(&self.path)
-			.status()
-			.map_err(|e| format!("gio launch – {e}"))?;
-		if result.success() {
-			Ok(())
-		} else {
-			Err(format!("Nepodarilo sa spustiť {}", self.name))
-		}
-	}
 }
 
 #[cfg(test)]
@@ -313,30 +299,5 @@ mod tests {
 			std::thread::sleep(std::time::Duration::from_millis(10));
 		}
 		assert!(marker.exists());
-	}
-
-	#[test]
-	fn gio_passes_quoted_arguments_to_an_application() {
-		let dir = std::env::temp_dir().join(format!("amelie-launch-{}", std::process::id()));
-		std::fs::create_dir(&dir).unwrap();
-		let launcher = dir.join("example.desktop");
-		let result = dir.join("opened from Amélie");
-		let content = format!(
-			"[Desktop Entry]\nType=Application\nName=Probe\nExec=/usr/bin/touch \"{}\"\n",
-			result.display()
-		);
-		std::fs::write(&launcher, &content).unwrap();
-		let entry = xdg::DesktopEntry::from_str::<String>(&launcher, &content, None).unwrap();
-		let apps = collect(vec![entry], &[], "");
-		apps[0].launch().unwrap();
-		for _ in 0..100 {
-			if result.exists() {
-				break;
-			}
-			std::thread::sleep(std::time::Duration::from_millis(10));
-		}
-		let launched = result.exists();
-		std::fs::remove_dir_all(dir).unwrap();
-		assert!(launched);
 	}
 }

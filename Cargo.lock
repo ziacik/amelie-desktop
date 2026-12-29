@@ -71,6 +71,7 @@ dependencies = [
 name = "amelie-desktop"
 version = "0.1.0"
 dependencies = [
+ "amelie-actions",
  "chrono",
  "freedesktop-desktop-entry",
  "freedesktop-icons",

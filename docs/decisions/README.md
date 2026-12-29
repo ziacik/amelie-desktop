@@ -55,3 +55,4 @@
 - [ADR 0053 — Search apps and windows in one local field](0053-focus-search.md)
 - [ADR 0054 — Keep the screenshot selection clear](0054-screenshots.md)
 - [ADR 0055 — Offer a manually captured PNG on the Wayland seat](0055-capture.md)
+- [ADR 0056 — Resolve each desktop action at its owner](0056-desktop-operations.md)

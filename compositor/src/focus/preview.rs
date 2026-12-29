@@ -2,7 +2,7 @@
 //! The optional proposal retains its own, single-use set of session handles.
 use crate::Desktop;
 use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, WindowId};
-use amelie_desktop::focus::{Handle, Reply, Request, Window};
+use amelie_desktop::focus::{Handle, Reply, Request, Window, fixture_app};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::{Duration, Instant};
 
@@ -129,7 +129,7 @@ impl Preview {
 				desktop.remove_layer(&overlay);
 				desktop.manual(Action::ActivateWindow { window })?;
 			}
-			Request::Propose(selection) => return self.propose(desktop, selection),
+			Request::ProposeActivation(selection) => return self.propose(desktop, selection),
 			Request::Confirm(choice) => {
 				let (expires, targets) = pending.ok_or(ActionError::Denied)?;
 				let index = choice.checked_sub(1).ok_or(ActionError::InvalidTargets)?;
@@ -137,7 +137,7 @@ impl Preview {
 					.get(usize::from(index))
 					.ok_or(ActionError::InvalidTargets)?;
 				let action = Action::ActivateWindow { window };
-				let approval = self.dispatcher.approve(action, expires)?;
+				let approval = self.dispatcher.approve(action.clone(), expires)?;
 				self.dispatcher.agent(action, Some(&approval), |action| {
 					Self::check(desktop, window)?;
 					desktop.remove_layer(&overlay);
@@ -154,10 +154,19 @@ impl Preview {
 		desktop: &mut Desktop,
 		selection: Vec<Handle>,
 	) -> Result<Reply, ActionError> {
+		if selection.is_empty() {
+			return Err(ActionError::NoMatch);
+		}
+		if selection.len() > u8::MAX as usize {
+			return Err(ActionError::InvalidTargets);
+		}
 		let mut selected = Vec::new();
 		for handle in selection {
 			let id = self.resolve(handle)?;
 			Self::check(desktop, id)?;
+			if selected.contains(&id) {
+				return Err(ActionError::InvalidTargets);
+			}
 			selected.push(id);
 		}
 		let Outcome::Windows(windows) = self
@@ -166,25 +175,14 @@ impl Preview {
 		else {
 			return Err(ActionError::Denied);
 		};
-		let mut fixture = include_str!("../../../fixtures/activate.tsv")
-			.trim()
-			.split('\t');
-		let app = fixture.nth(1).unwrap();
 		let mut targets = Vec::new();
 		let mut rows = Vec::new();
 		for w in windows {
-			if (!selected.is_empty() && !selected.contains(&w.id))
-				|| !w
-					.app_id
-					.as_ref()
-					.is_some_and(|id| fixture.clone().any(|a| id.eq_ignore_ascii_case(a)))
-				|| desktop.modal_target(w.id) != w.id
-			{
+			if !selected.contains(&w.id) {
 				continue;
 			}
-			if targets.len() == u8::MAX as usize {
-				return Err(ActionError::Denied);
-			}
+			let id = label(w.app_id, 100);
+			let app = fixture_app(&id).unwrap_or(if id.is_empty() { "Aplikácia" } else { &id });
 			targets.push(w.id);
 			rows.push(format!(
 				"{app} · okno {} · {}",
@@ -192,7 +190,7 @@ impl Preview {
 				label(w.title, 100)
 			));
 		}
-		if rows.is_empty() || (!selected.is_empty() && targets.len() != selected.len()) {
+		if targets.len() != selected.len() {
 			return Err(ActionError::NoMatch);
 		}
 		self.pending = Some((Instant::now() + Duration::from_secs(60), targets));

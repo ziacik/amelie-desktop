@@ -36,13 +36,19 @@ The [private Focus channel](docs/decisions/0053-focus-search.md) carries window 
 
 The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract. The [nested fixture](docs/decisions/0021-focus-fixture.md) and [optional Codex provider](docs/decisions/0023-focus-codex.md) share the same private channel per launcher. Only Focus talks to the model, asynchronously after a sharing review. Local discovery uses the manual dispatcher. A provider answer can request a separate, restricted set of action candidates. General IPC transport and provider SDKs remain open.
 
-## First action contract
+## Desktop action contract
 
 | Operation | Inputs | Successful result |
 | --- | --- | --- |
+| ListApps | Authorized scope | Visible XDG IDs and local names |
+| LaunchApp | Desktop file ID | GIO accepted the launch request |
+| ListOutputs | Authorized scope | Session handles and names in layout order |
 | ListWindows | Authorized scope | Session handles, app IDs and permitted titles |
 | ActivateWindow | Window handle | Confirmed active handle and stacking change where needed |
 | MoveWindowToOutput | Window and output handles | Confirmed destination |
+| MaximizeWindow, MinimizeWindow | Window handle | Observed placement or hidden window |
+| RestoreWindow | Window handle | Revealed previous placement or restored floating bounds |
+| SnapLeft, SnapRight | Window handle | Observed left or right placement |
 
 [Session handles](docs/decisions/0010-action-handles.md) expire with their objects. A title can help a person choose a window. It cannot authorize or uniquely identify a target.
 
@@ -50,6 +56,8 @@ The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract.
 2. A fixture planner first, then an optional provider, proposes a typed action. Only explicitly shared fields may cross the provider boundary. Prefer resolving opaque references locally.
 3. The shell displays the exact target and permits cancellation. The dispatcher derives caller identity from the trusted entry point, checks the grant, session state and target lifetime, then consumes a one-use approval for the agent mutation.
 4. The compositor performs the same operation as a manual activation. Report success only after focus and stacking agree. On stale target, denial or timeout show the actual state and allow a fresh selection. Never retry a mutation blindly.
+
+The [resource owners](docs/decisions/0056-desktop-operations.md) recheck XDG visibility, seat state and live targets at execution. Each operation reports what its owner can confirm. A launch can reuse an existing window. A client can commit new buffers after the compositor sets placement.
 
 The [dispatcher](actions/src/dispatcher.rs) has separate manual and agent entry points. The shell controls discovery, title access and mutation independently. Apply the [approval lifecycle](docs/decisions/0012-approvals.md) at the point of execution.
 

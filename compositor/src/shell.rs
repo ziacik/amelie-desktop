@@ -3,7 +3,7 @@ use super::{
 	geometry::{self, Extent, Placement, Rect, ResizeEdge},
 	input::Operation,
 };
-use amelie_actions::{Action, ActionError, Outcome, OutputId};
+use amelie_actions::OutputId;
 use smithay::{
 	backend::renderer::utils::with_renderer_surface_state,
 	delegate_output, delegate_shm, delegate_xdg_shell,
@@ -88,80 +88,6 @@ impl Desktop {
 
 	pub fn front_to_back(&self) -> impl Iterator<Item = &Mapped> {
 		self.windows.iter().rev().filter(|w| self.visible(w))
-	}
-
-	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
-		let dispatcher = self.dispatcher.clone();
-		dispatcher.manual(action, |action| self.execute(action))
-	}
-
-	pub(super) fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
-		if self.locked() {
-			return Err(ActionError::Denied);
-		}
-		let window = match action {
-			Action::ActivateWindow { window } | Action::MoveWindowToOutput { window, .. } => window,
-			Action::ListWindows => {
-				let windows = self
-					.windows
-					.iter()
-					.rev()
-					.filter(|w| w.surface.alive())
-					.filter_map(|w| {
-						let output = w.output?;
-						with_states(w.surface.wl_surface(), |states| {
-							let attributes = states
-								.data_map
-								.get::<XdgToplevelSurfaceData>()?
-								.lock()
-								.ok()?;
-							Some(amelie_actions::Window {
-								id: w.id,
-								output,
-								app_id: attributes.app_id.clone(),
-								title: attributes.title.clone(),
-							})
-						})
-					})
-					.collect();
-				return Ok(Outcome::Windows(windows));
-			}
-		};
-		let index = self
-			.windows
-			.iter()
-			.position(|w| w.id == window && w.surface.alive())
-			.ok_or(ActionError::StaleWindow)?;
-		let keyboard = self.seat.get_keyboard().unwrap();
-		if !self.focused || self.exclusive.is_some() || keyboard.is_grabbed() {
-			return Err(ActionError::Denied);
-		}
-		if let Action::MoveWindowToOutput { output, .. } = action {
-			self.screen(output).ok_or(ActionError::StaleOutput)?;
-			if self.windows[index].output != Some(output) {
-				// A deliberate desktop move supersedes the client's preferred display.
-				self.windows[index]
-					.surface
-					.with_pending_state(|state| state.fullscreen_output = None);
-				self.windows[index].restore_output = None;
-				self.move_to_output(index, output);
-				self.layout();
-			}
-			return Ok(Outcome::Moved { window, output });
-		}
-		if self.screens.is_empty() || self.modal_target(window) != window {
-			return Err(ActionError::Denied);
-		}
-		let raised = self.windows[index].minimized || index + 1 != self.windows.len();
-		self.showing_desktop = false;
-		self.windows[index].minimized = false;
-		self.windows[index..].rotate_left(1);
-		self.layout();
-		let top = self.windows.last().unwrap();
-		if top.id != window || keyboard.current_focus().as_ref() != Some(top.surface.wl_surface()) {
-			return Err(ActionError::Denied);
-		}
-		Ok(Outcome::Activated { window, raised })
 	}
 
 	pub(super) fn move_to_output(&mut self, index: usize, output: OutputId) {

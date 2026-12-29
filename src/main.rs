@@ -1,6 +1,7 @@
 mod provider;
 use provider::{Intent, Plan, Planner};
 mod proposal;
+use amelie_actions::Dispatcher;
 use amelie_desktop::focus::{Handle, Reply, Request, Thumbnail, Window};
 use proposal::Proposal;
 use search::{Local as LocalSearch, Target};
@@ -106,6 +107,7 @@ struct Desktop {
 	battery: Option<battery::Battery>,
 	layout: Option<&'static str>,
 	feedback: Option<feedback::Notice>,
+	dispatcher: Dispatcher,
 	apps: Vec<catalog::App>,
 	results: Vec<usize>,
 	local: LocalSearch,
@@ -243,6 +245,7 @@ impl Desktop {
 			drawn_previews: vec![],
 			previews_pending: false,
 			home,
+			dispatcher: Dispatcher::default(),
 			apps,
 			selected: 0,
 			query: String::new(),
@@ -319,7 +322,8 @@ impl Desktop {
 					self.proposal = Proposal::Idle;
 					match plan {
 						Ok(Intent::ActivateFirefox) => {
-							return self.request(Request::Propose(self.local.selection().to_vec()));
+							return self
+								.request(Request::ProposeActivation(self.local.fixture_targets()));
 						}
 						Err(message) => self.error = Some(message.into()),
 					}
@@ -582,11 +586,14 @@ impl Desktop {
 	}
 
 	fn launch(&mut self, app: usize, new_window: bool) -> Task<Msg> {
-		let app = &self.apps[app];
+		let Some(app) = self.apps.get(app) else {
+			self.error = Some("Aplikácia už nie je dostupná. Otvor Focus znova.".into());
+			return Task::none();
+		};
 		let result = if new_window {
 			app.open_new()
 		} else {
-			app.launch()
+			app.launch(&self.dispatcher)
 		};
 		match result {
 			Ok(()) => {

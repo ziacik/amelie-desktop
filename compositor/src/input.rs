@@ -3,7 +3,7 @@ use super::{
 	geometry::{self, Placement, Position, Rect, ResizeEdge},
 	shell::{Resize, hints},
 };
-use amelie_actions::{Action, WindowId};
+use amelie_actions::{Action, Side, WindowId};
 use smithay::{
 	backend::input::{
 		AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
@@ -296,6 +296,29 @@ impl Desktop {
 		self.layout();
 	}
 
+	fn finish_drag(&mut self, drag: Drag) {
+		let window = drag.id;
+		let side = match drag.snap {
+			Some(Placement::Left) => Side::Left,
+			Some(Placement::Right) => Side::Right,
+			Some(edge) => {
+				if let Some(w) = self.windows.iter_mut().find(|w| w.id == window) {
+					w.placement = edge;
+					w.floating = drag.saved;
+				}
+				return self.layout();
+			}
+			None => return self.layout(),
+		};
+		if self.manual(Action::SnapWindow { window, side }).is_err() {
+			return self.layout();
+		}
+		// Tiled bounds are independent of the restore rectangle.
+		if let Some(w) = self.windows.iter_mut().find(|w| w.id == window) {
+			w.floating = drag.saved;
+		}
+	}
+
 	pub(super) fn button(&mut self, button: u32, state: ButtonState, time: u32) {
 		self.super_tap = None;
 		match state {
@@ -317,16 +340,8 @@ impl Desktop {
 		// Consume matching releases even if the window vanished mid-drag.
 		if state == ButtonState::Released && self.drag_buttons.contains(&button) {
 			self.drag_buttons.retain(|b| *b != button);
-			if let Some(drag) = &self.drag
-				&& button == drag.button
-			{
-				if let Some(edge) = drag.snap {
-					let window = self.windows.iter_mut().find(|w| w.id == drag.id).unwrap();
-					window.placement = edge;
-					window.floating = drag.saved;
-				}
-				self.drag = None;
-				self.layout();
+			if let Some(drag) = self.drag.take_if(|drag| drag.button == button) {
+				self.finish_drag(drag);
 			}
 			return;
 		}
@@ -670,7 +685,7 @@ impl Desktop {
 		let active = self
 			.front_to_back()
 			.next()
-			.map(|w| (w.surface.clone(), w.placement));
+			.map(|w| (w.id, w.surface.clone(), w.placement));
 		match action {
 			Shortcut::Lock => self.request_lock(),
 			Shortcut::Screenshot(interactive) => self.start_capture(interactive),
@@ -713,11 +728,11 @@ impl Desktop {
 					.find(|w| w.minimized)
 					.map(|w| w.id)
 				{
-					let _ = self.manual(Action::ActivateWindow { window });
+					let _ = self.manual(Action::RestoreWindow { window });
 				}
 			}
 			Shortcut::Close => {
-				if let Some((surface, _)) = active
+				if let Some((_, surface, _)) = active
 					&& self.exclusive.is_none()
 					&& !keyboard.is_grabbed()
 					&& keyboard.current_focus().as_ref() == Some(surface.wl_surface())
@@ -726,13 +741,17 @@ impl Desktop {
 				}
 			}
 			Shortcut::Minimize => {
-				if let Some((surface, _)) = active {
-					self.minimize(surface);
+				if let Some((window, _, _)) = active {
+					let _ = self.manual(Action::MinimizeWindow { window });
 				}
 			}
 			Shortcut::Maximize => {
-				if let Some((surface, placement)) = active {
-					self.maximize(surface, placement == Placement::Floating);
+				if let Some((window, _, placement)) = active {
+					let _ = self.manual(if placement == Placement::Floating {
+						Action::MaximizeWindow { window }
+					} else {
+						Action::RestoreWindow { window }
+					});
 				}
 			}
 		}

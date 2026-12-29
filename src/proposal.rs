@@ -55,7 +55,7 @@ impl Desktop {
 		if self.waiting {
 			return Task::none();
 		}
-		let discovery = matches!(request, Request::Propose(_));
+		let discovery = matches!(request, Request::ProposeActivation(_));
 		if !self
 			.connection
 			.as_ref()

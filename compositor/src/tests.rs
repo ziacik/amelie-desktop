@@ -119,11 +119,11 @@ fn overlapping_clients() {
 	assert_active(&desktop, back);
 	assert_eq!(desktop.origin(&desktop.windows[0]), origin);
 	assert!(
-		matches!(desktop.manual(select_editor), Ok(Outcome::Activated {window, raised: true}) if window == front)
+		matches!(desktop.manual(select_editor.clone()), Ok(Outcome::Activated {window, raised: true}) if window == front)
 	);
 	assert_active(&desktop, front);
 	assert!(matches!(
-		desktop.manual(select_editor),
+		desktop.manual(select_editor.clone()),
 		Ok(Outcome::Activated { raised: false, .. })
 	));
 
@@ -685,9 +685,27 @@ esac
 		let windows = preview.windows(&mut desktop).unwrap();
 		assert_eq!(windows.len(), 3);
 		assert_ne!(windows[0].handle, windows[1].handle);
+		// The same private review accepts a non-browser target. No implicit
+		// fallback to other windows when the shell found no matches.
+		assert_eq!(
+			preview.request(&mut desktop, Request::ProposeActivation(vec![])),
+			Err(ActionError::NoMatch)
+		);
+		let terminal = windows[2].handle;
+		assert_eq!(
+			preview.request(
+				&mut desktop,
+				Request::ProposeActivation(vec![terminal, terminal])
+			),
+			Err(ActionError::InvalidTargets)
+		);
+		assert!(matches!(
+			preview.request(&mut desktop, Request::ProposeActivation(vec![terminal])),
+			Ok(Reply::Choices(rows)) if rows.len() == 1 && rows[0].contains("okno 3")
+		));
 		let attached = vec![windows[0].handle, windows[1].handle];
 		let Reply::Choices(rows) = preview
-			.request(&mut desktop, Request::Propose(attached.clone()))
+			.request(&mut desktop, Request::ProposeActivation(attached.clone()))
 			.unwrap()
 		else {
 			panic!()
@@ -715,14 +733,10 @@ esac
 			Err(ActionError::StaleWindow)
 		);
 		assert_eq!(
-			preview.request(&mut desktop, Request::Propose(attached)),
+			preview.request(&mut desktop, Request::ProposeActivation(attached)),
 			Err(ActionError::StaleWindow)
 		);
-		let selection = if mode == "codex" {
-			vec![live[0].handle, live[1].handle]
-		} else {
-			Vec::new()
-		};
+		let selection = vec![live[0].handle, live[1].handle];
 		send(&mut channel, &Event::Windows(live)).unwrap();
 		assert_eq!(desktop.windows.last().unwrap().id, before);
 		assert!(desktop.exclusive.is_some());
@@ -778,7 +792,10 @@ esac
 				Err(_) => panic!("{mode} Focus disconnected before {expected:?}"),
 			}
 		};
-		wait(&mut desktop, &received(Request::Propose(selection.clone())));
+		wait(
+			&mut desktop,
+			&received(Request::ProposeActivation(selection.clone())),
+		);
 		if mode == "codex" {
 			assert_eq!(
 				std::fs::read_to_string(dir.path().join("calls")).unwrap(),
@@ -793,7 +810,7 @@ esac
 			wait(&mut desktop, &|d| d.windows.len() == 4);
 		}
 		let rows = preview
-			.request(&mut desktop, Request::Propose(selection))
+			.request(&mut desktop, Request::ProposeActivation(selection))
 			.unwrap();
 		// A replacement must have the same number on its card and in review.
 		let Reply::Choices(labels) = &rows else {

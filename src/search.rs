@@ -3,7 +3,7 @@ use crate::{
 	Desktop, Msg, Proposal,
 	catalog::{self, App},
 };
-use amelie_desktop::focus::{Handle, Window};
+use amelie_desktop::focus::{Handle, Window, fixture_app};
 use iced::{Task, widget::operation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,21 @@ impl Local {
 
 	pub fn selection(&self) -> &[Handle] {
 		self.attached.as_ref().map_or(&[], |a| &a.handles)
+	}
+
+	pub fn fixture_targets(&self) -> Vec<Handle> {
+		let selected = self.selection();
+		let matches: Vec<_> = self
+			.live
+			.iter()
+			.filter(|w| selected.is_empty() || selected.contains(&w.handle))
+			.filter(|w| fixture_app(&w.app_id).is_some())
+			.map(|w| w.handle)
+			.collect();
+		if !selected.is_empty() && matches.len() != selected.len() {
+			return Vec::new();
+		}
+		matches
 	}
 
 	fn filter(&mut self, apps: &[App], query: &str, results: &[usize]) {
@@ -378,7 +393,7 @@ mod tests {
 		));
 		assert_eq!(
 			rx.try_recv().unwrap(),
-			amelie_desktop::focus::Request::Propose(vec![Handle(1), Handle(3)])
+			amelie_desktop::focus::Request::ProposeActivation(vec![Handle(1), Handle(3)])
 		);
 		assert!(rx.try_recv().is_err());
 	}

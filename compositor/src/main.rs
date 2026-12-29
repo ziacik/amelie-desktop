@@ -1,3 +1,4 @@
+mod actions;
 mod cursor;
 mod dialogs;
 mod focus;

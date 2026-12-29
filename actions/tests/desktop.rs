@@ -60,6 +60,7 @@ impl Desktop {
 				self.windows[index].output = output;
 				Ok(Outcome::Moved { window, output })
 			}
+			_ => Err(ActionError::UnknownAction),
 		}
 	}
 }
@@ -87,7 +88,7 @@ fn rejects_unknown_or_malformed_proposals_before_execution() {
 			ActionError::InvalidTargets,
 		),
 	] {
-		let result = Action::from_parts(name, w, o).and_then(|action| desktop.run(action));
+		let result = Action::from_parts(name, w, o, None).and_then(|action| desktop.run(action));
 		assert_eq!(result.err(), Some(error));
 		assert!(desktop == before);
 	}
@@ -96,7 +97,7 @@ fn rejects_unknown_or_malformed_proposals_before_execution() {
 #[test]
 fn duplicate_names_require_explicit_selection_and_only_that_window_changes() {
 	let mut desktop = Desktop::new(&mut SessionIds::new(1));
-	let list = Action::from_parts("ListWindows", None, None).unwrap();
+	let list = Action::from_parts("ListWindows", None, None, None).unwrap();
 	let Outcome::Windows(snapshot) = desktop.run(list).unwrap() else {
 		panic!()
 	};
@@ -111,14 +112,15 @@ fn duplicate_names_require_explicit_selection_and_only_that_window_changes() {
 	);
 
 	let window = snapshot[1].id;
-	let activate = Action::from_parts("ActivateWindow", Some(window), None).unwrap();
+	let activate = Action::from_parts("ActivateWindow", Some(window), None, None).unwrap();
 	for raised in [true, false] {
-		assert!(desktop.run(activate).unwrap() == Outcome::Activated { window, raised });
+		assert!(desktop.run(activate.clone()).unwrap() == Outcome::Activated { window, raised });
 		assert_eq!(desktop.active, window);
 		assert_eq!(desktop.windows.last().unwrap().id, window);
 	}
 	let output = desktop.outputs[1];
-	let action = Action::from_parts("MoveWindowToOutput", Some(window), Some(output)).unwrap();
+	let action =
+		Action::from_parts("MoveWindowToOutput", Some(window), Some(output), None).unwrap();
 	assert!(desktop.run(action).unwrap() == Outcome::Moved { window, output });
 	assert_eq!(desktop.windows.last().unwrap().output, output);
 	assert!(desktop.windows[0] == snapshot[0]);
@@ -195,7 +197,7 @@ fn approval_is_bound_to_the_caller_operation_and_both_targets() {
 	let action = Action::MoveWindowToOutput { window, output };
 	let mut dispatcher = Dispatcher::default();
 	assert_eq!(
-		dispatcher.approve(action, expiry()).err(),
+		dispatcher.approve(action.clone(), expiry()).err(),
 		Some(ActionError::Denied)
 	);
 	let grants = Grants {
@@ -203,18 +205,20 @@ fn approval_is_bound_to_the_caller_operation_and_both_targets() {
 		..Grants::default()
 	};
 	dispatcher.set_grants(grants);
-	let approval = dispatcher.approve(action, expiry()).unwrap();
+	let approval = dispatcher.approve(action.clone(), expiry()).unwrap();
 	let mut other = Dispatcher::default();
 	other.set_grants(grants);
-	let _other_approval = other.approve(action, expiry()).unwrap();
+	let _other_approval = other.approve(action.clone(), expiry()).unwrap();
 	assert_eq!(
 		other
-			.agent(action, Some(&approval), |_| unreachable!())
+			.agent(action.clone(), Some(&approval), |_| unreachable!())
 			.err(),
 		Some(ActionError::Denied)
 	);
 	assert_eq!(
-		dispatcher.agent(action, None, |_| unreachable!()).err(),
+		dispatcher
+			.agent(action.clone(), None, |_| unreachable!())
+			.err(),
 		Some(ActionError::Denied)
 	);
 	for changed in [
@@ -236,13 +240,13 @@ fn approval_is_bound_to_the_caller_operation_and_both_targets() {
 		);
 	}
 	assert!(matches!(
-		dispatcher.agent(action, Some(&approval), |a| desktop.run(a)),
+		dispatcher.agent(action.clone(), Some(&approval), |a| desktop.run(a)),
 		Ok(Outcome::Moved { .. })
 	));
 	assert_eq!(desktop.windows[0].output, output);
 	assert_eq!(
 		dispatcher
-			.agent(action, Some(&approval), |_| unreachable!())
+			.agent(action.clone(), Some(&approval), |_| unreachable!())
 			.err(),
 		Some(ActionError::Denied)
 	);
@@ -260,47 +264,47 @@ fn expired_revoked_cancelled_and_locked_approvals_cannot_run() {
 		..Grants::default()
 	};
 	dispatcher.set_grants(grants);
-	let expired = dispatcher.approve(action, Instant::now()).unwrap();
+	let expired = dispatcher.approve(action.clone(), Instant::now()).unwrap();
 	assert_eq!(
 		dispatcher
-			.agent(action, Some(&expired), |_| unreachable!())
+			.agent(action.clone(), Some(&expired), |_| unreachable!())
 			.err(),
 		Some(ActionError::TimedOut)
 	);
 	let assert_denied = |dispatcher: &mut Dispatcher, old: &amelie_actions::Approval| {
 		assert_eq!(
 			dispatcher
-				.agent(action, Some(old), |_| unreachable!())
+				.agent(action.clone(), Some(old), |_| unreachable!())
 				.err(),
 			Some(ActionError::Denied)
 		);
 	};
-	let revoked = dispatcher.approve(action, expiry()).unwrap();
+	let revoked = dispatcher.approve(action.clone(), expiry()).unwrap();
 	dispatcher.set_grants(Grants::default());
 	dispatcher.set_grants(grants);
 	assert_denied(&mut dispatcher, &revoked);
-	let cancelled = dispatcher.approve(action, expiry()).unwrap();
+	let cancelled = dispatcher.approve(action.clone(), expiry()).unwrap();
 	dispatcher.cancel();
 	assert_denied(&mut dispatcher, &cancelled);
-	let locked = dispatcher.approve(action, expiry()).unwrap();
+	let locked = dispatcher.approve(action.clone(), expiry()).unwrap();
 	dispatcher.set_locked(true);
 	assert_eq!(
-		dispatcher.manual(action, |_| unreachable!()).err(),
+		dispatcher.manual(action.clone(), |_| unreachable!()).err(),
 		Some(ActionError::Denied)
 	);
 	dispatcher.set_locked(false);
 	assert_denied(&mut dispatcher, &locked);
-	let fresh = dispatcher.approve(action, expiry()).unwrap();
+	let fresh = dispatcher.approve(action.clone(), expiry()).unwrap();
 	desktop.windows.remove(0);
 	assert_eq!(
 		dispatcher
-			.agent(action, Some(&fresh), |a| desktop.run(a))
+			.agent(action.clone(), Some(&fresh), |a| desktop.run(a))
 			.err(),
 		Some(ActionError::StaleWindow)
 	);
 	assert_eq!(
 		dispatcher
-			.agent(action, Some(&fresh), |_| unreachable!())
+			.agent(action.clone(), Some(&fresh), |_| unreachable!())
 			.err(),
 		Some(ActionError::Denied)
 	);

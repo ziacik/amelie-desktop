@@ -117,6 +117,18 @@ The terminal should shrink by 69 logical pixels (17 above the 52 px panel) and s
 
 Only connect trusted clients. The nested panel has no logout control.
 
+### Test typed desktop actions
+
+Run these checks without a provider. The compositor tests use private Wayland connections. The launch test opens only a temporary desktop entry.
+
+```sh
+cargo test --locked -p amelie-actions
+cargo test --locked -p amelie-desktop catalog::actions
+cargo test --locked -p amelie-compositor tests::native::actions
+```
+
+[Manual and approved operations](docs/decisions/0056-desktop-operations.md) share the same local targets. Check keyboard focus, movement, both screen halves, maximization and restoration on [virtual outputs](#try-three-virtual-outputs). Disconnecting and reconnecting a display invalidates its old handle. GIO can reuse a running app. A successful launch does not promise a new window.
+
 ### Try the offline Focus proposal
 
 Build with `cargo build --locked` and run `target/debug/amelie-compositor --focus-fixture`. In another terminal substitute the printed display name below. These terminals stand in for two Firefox windows.

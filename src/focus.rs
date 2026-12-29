@@ -9,6 +9,15 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Handle(pub u64);
 
+/// Local aliases for the recorded example. The provider receives no window data.
+pub fn fixture_app(id: &str) -> Option<&'static str> {
+	let mut fields = include_str!("../fixtures/activate.tsv").trim().split('\t');
+	let name = fields.nth(1)?;
+	fields
+		.any(|alias| id.eq_ignore_ascii_case(alias))
+		.then_some(name)
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
 	pub handle: Handle,
@@ -41,7 +50,8 @@ pub struct Thumbnail {
 pub enum Request {
 	Activate(Handle),
 	Thumbnails(Vec<Thumbnail>),
-	Propose(Vec<Handle>),
+	/// An explicit set of candidates. An empty set never widens the scope.
+	ProposeActivation(Vec<Handle>),
 	Confirm(u8),
 }
 

@@ -6,6 +6,7 @@ edition = "2024"
 license-file = "LICENSE"
 
 [dependencies]
+amelie-actions = { path = "actions" }
 iced = { version = "0.14", default-features = false, features = ["advanced", "tiny-skia", "wgpu", "wayland", "tokio", "image-without-codecs", "svg", "crisp"] }
 iced_layershell = "0.19.1"
 iced_runtime = "0.14"
