@@ -52,6 +52,10 @@ Typing filters locally. Show matching window cards first and a separate launch r
 
 Use ease-out for opening (140 ms) and hover (80 ms), ease-in for dismissal (100 ms). Fade only. Update results, focus and press feedback immediately. With reduced motion all durations are 0 ms. Never delay input or confirmation for a transition.
 
+## Screenshots
+
+Follow the [approved capture references](docs/design/screenshots/README.md). Dim only the area outside the selection. Keep the selected pixels sharp and show the output dimensions above the region when space allows. Use the shared panel, selection and accent colors for the floating controls.
+
 ## Design checks
 
 [1×](docs/design/checks/focus-1x.png) · [2×](docs/design/checks/focus-2x.png)

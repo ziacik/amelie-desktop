@@ -6,6 +6,8 @@ The owner approved [one Focus field with explicit selection](context/README.md) 
 
 ## Approved surfaces
 
+[Screenshot selection and confirmation](screenshots/README.md) · [#25](https://github.com/ziacik/amelie-desktop/issues/25) · [ADR 0054](../decisions/0054-screenshots.md)
+
 [Desktop, switcher and Focus confirmations](surfaces/README.md) · [#5](https://github.com/ziacik/amelie-desktop/issues/5) · The owner approved the visual treatment. Example tasks remain illustrative.
 
 ## Earlier explorations
