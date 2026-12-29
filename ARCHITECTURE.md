@@ -61,6 +61,8 @@ The [resource owners](docs/decisions/0056-desktop-operations.md) recheck XDG vis
 
 The [dispatcher](actions/src/dispatcher.rs) has separate manual and agent entry points. The shell controls discovery, title access and mutation independently. Apply the [approval lifecycle](docs/decisions/0012-approvals.md) at the point of execution.
 
+For an [ordered plan](docs/decisions/0059-window-plans.md), the compositor expands local targets into exact steps and preserves the exclusive Focus surface while executing. Only the next mutation has an approval. A stop, failure or lost acknowledgment prevents further work.
+
 The [fake desktop](actions/tests/desktop.rs) exercises the contract offline with `cargo test --locked -p amelie-actions`. It checks proposal names and targets, explicit selection among duplicate titles, focus and stacking, and stale handles after replacement or restart.
 
 ## Isolation and failure

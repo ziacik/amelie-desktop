@@ -40,6 +40,7 @@ enum Mode {
 enum Msg {
 	Ask,
 	NewConversation,
+	Advance(u64),
 	Proposed(u64, Plan),
 	Planned(Option<Reply>),
 	Timeout(u64),
@@ -325,7 +326,13 @@ impl Desktop {
 			Msg::DismissFocus => return self.close(),
 			Msg::Proposed(id, plan) => return self.proposed(id, plan),
 			Msg::Planned(reply) => return self.planned(reply),
+			Msg::Advance(id) => return self.advance(id),
 			_ if matches!(self.proposal, Proposal::Sending(_)) => {}
+			Msg::Close if matches!(&self.proposal,Proposal::Progress(p) if p.active()) => {
+				self.stop_steps();
+				return self.top_of_reply();
+			}
+			Msg::Search(_) if matches!(&self.proposal,Proposal::Progress(p) if p.active()) => {}
 			Msg::Close if matches!(self.proposal, Proposal::Conversation) => {
 				self.conversation = None;
 				let draft = std::mem::take(&mut self.query);
@@ -349,7 +356,14 @@ impl Desktop {
 				return self.ask();
 			}
 			Msg::Page(step)
-				if matches!(self.proposal, Proposal::Conversation | Proposal::Share) =>
+				if matches!(
+					self.proposal,
+					Proposal::Conversation
+						| Proposal::Share
+						| Proposal::Review(_)
+						| Proposal::Choose(..)
+						| Proposal::Progress(_)
+				) =>
 			{
 				let height = grid::Grid::new(self, self.size).viewport.max(80.);
 				return operation::scroll_by(
@@ -365,13 +379,15 @@ impl Desktop {
 				return operation::focus("query");
 			}
 			Msg::Step(n) if let Proposal::Choose(rows, i) = &mut self.proposal => {
-				*i = (*i as isize + n).rem_euclid(rows.len() as isize) as usize
+				*i = (*i as isize + n).rem_euclid(rows.len() as isize) as usize;
+				return self.top_of_reply();
 			}
 			Msg::Run if matches!(self.proposal, Proposal::Share) => {
 				return self.plan(Planner::Codex);
 			}
 			Msg::Run if let Proposal::Choose(rows, i) = &self.proposal => {
-				self.proposal = Proposal::Review(rows[*i].clone())
+				self.proposal = Proposal::Review(rows[*i].clone());
+				return self.top_of_reply();
 			}
 			Msg::Run if let Proposal::Review(choice) = &self.proposal => {
 				return self.confirm(choice.target.clone());

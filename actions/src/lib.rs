@@ -1,7 +1,7 @@
 //! Shared desktop requests and observed results. Authorization belongs to the dispatcher.
 
 mod dispatcher;
-pub use dispatcher::{Approval, Dispatcher, Grants};
+pub use dispatcher::{Approval, Dispatcher, Grants, Sequence};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WindowId(u128, u64);

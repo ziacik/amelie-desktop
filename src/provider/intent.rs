@@ -11,7 +11,9 @@ pub const INSTRUCTION: &str = concat!(
 	r#"Use {"action":"launch","app":"name"} to open an installed application, "#,
 	r#"or {"action":"activate","window":"name"} to switch to a running window. "#,
 	"Window actions also include maximize, minimize, restore, snap_left, snap_right and move. ",
-	r#"Only move requires an additional field "output", a connector name, @left for the leftmost "#,
+	r#"To arrange two windows side by side use {"action":"pair","left":"name","right":"name"}. "#,
+	r#"For all windows of ONE app use {"action":"move_all","app":"name","output":"@right"}. "#,
+	r#"For move and move_all use "output", a connector name, @left for the leftmost "#,
 	"display, @right for the rightmost or @choose when unspecified. Use a short uninflected app ",
 	"name or title, @active for the current window, @selected for an attached selection, or ",
 	"@choose for an ambiguous window. For generic terminal, text editor and browser use ",
@@ -52,6 +54,14 @@ pub enum Intent {
 		window: String,
 		output: String,
 	},
+	Pair {
+		left: String,
+		right: String,
+	},
+	MoveAll {
+		app: String,
+		output: String,
+	},
 }
 
 impl fmt::Debug for Intent {
@@ -79,6 +89,10 @@ fn target(value: &str) -> bool {
 	application(value) || matches!(value, "@active" | "@selected" | "@choose")
 }
 
+fn display(value: &str) -> bool {
+	name(value) || matches!(value, "@left" | "@right" | "@choose")
+}
+
 pub fn parse(bytes: &[u8]) -> Plan {
 	let intent: Intent = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
 	let valid = match &intent {
@@ -91,9 +105,10 @@ pub fn parse(bytes: &[u8]) -> Plan {
 		| Intent::Restore { window }
 		| Intent::SnapLeft { window }
 		| Intent::SnapRight { window } => target(window),
-		Intent::Move { window, output } => {
-			target(window)
-				&& (name(output) || matches!(output.as_str(), "@left" | "@right" | "@choose"))
+		Intent::Move { window, output } => target(window) && display(output),
+		Intent::Pair { left, right } => target(left) && target(right),
+		Intent::MoveAll { app, output } => {
+			(application(app) || app == "@selected") && display(output)
 		}
 	};
 	valid.then_some(intent).ok_or(INVALID)
@@ -106,6 +121,10 @@ mod tests {
 	#[test]
 	fn only_the_whitelisted_schema_can_select_targets() {
 		for invalid in [
+			r#"{"action":"move_all","app":"@choose","output":"@right"}"#,
+			r#"{"action":"pair","left":"firefox","right":"@editor","run":"other"}"#,
+			r#"{"action":"pair","left":1,"right":"@active"}"#,
+			r#"{"action":"move_all","app":"Firefox","output":"@active"}"#,
 			r#"{"action":"fixture"}"#,
 			r#"{"action":"launch","app":"/bin/sh"}"#,
 			r#"{"action":"launch","app":"editor --flag"}"#,
@@ -121,6 +140,8 @@ mod tests {
 			assert_eq!(parse(invalid.as_bytes()), Err(INVALID));
 		}
 		for valid in [
+			r#"{"action":"pair","left":"Firefox","right":"@editor"}"#,
+			r#"{"action":"move_all","app":"Firefox","output":"@right"}"#,
 			r#"{"action":"launch","app":"IntelliJ IDEA"}"#,
 			r#"{"action":"activate","window":"@terminal"}"#,
 			r#"{"action":"maximize","window":"@active"}"#,

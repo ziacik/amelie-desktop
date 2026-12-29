@@ -180,6 +180,14 @@ Try these requests with Super in the installed session or F7 in the nested Codex
 
 For a repeatable offline test run the [compositor suite](#automated-checks). It uses a private fake CLI and exercises outbound review, confirmation, cancellation, stale handles and a reconnect. The separate [offline fixture](#try-the-offline-focus-proposal) continues to recognize only its recorded phrase.
 
+### Test a window plan
+
+Use [the same outbound review](#test-desktop-proposals). Try **Daj vedľa seba Firefox a editor**. Choose a pair with ↑ or ↓ and Enter if necessary. Check the numbered steps, including a move if the editor is on another display. **Potvrdiť plán** places both windows on the first window's display. Page Up, Page Down and the wheel scroll the review and the report.
+
+With two screens, ask **Presuň všetky okná Firefoxu na pravý monitor**. Inspect the window numbers and display name. Open another Firefox window after the review appears. It stays outside this plan. A page title containing an application name cannot add another application to the group.
+
+Esc cancels in review. After confirmation Esc or **Zastaviť** stops the remaining steps. Closing a target or losing a monitor stops the plan at the affected step. The report lists each result. Completed changes stay in place. Esc returns to local search. For the repeatable [offline test](compositor/src/focus/tests/proposals.rs), compare `target/focus-plan.png`, `target/focus-stopped.png`, `target/focus-partial.png`, `target/focus-complete.png` and the final two halves in `target/focus-layout.png`.
+
 ### Automated checks
 
 For an automated check, install the [wallpaper dependencies](#sign-in-to-amelie), FFmpeg, `wayland-utils`, `foot`, GTK 3 and PyGObject for the system Python (`gtk3` and `python-gobject` on Manjaro) and run

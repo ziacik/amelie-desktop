@@ -147,6 +147,24 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	answer.query = "Aká je cena po polroku?".into();
 	let _ = answer.ask();
 	save("follow-up", &answer, small)?;
+	let mut plan = specimen();
+	plan.query = "Daj vedľa seba Firefox a editor".into();
+	plan.proposal = crate::Proposal::Loading;
+	let steps: Vec<String> = [
+		"Prichytiť vľavo · monitor 1 (eDP-1) · Firefox · okno 2 · Pošta",
+		"Presunúť na monitor 1 (eDP-1) · Editor · okno 4 · Poznámky",
+		"Prichytiť vpravo · monitor 1 (eDP-1) · Editor · okno 4 · Poznámky",
+	]
+	.map(String::from)
+	.into();
+	let _ = plan.planned(Some(crate::Reply::Plans(vec![steps.clone()])));
+	save("plan", &plan, Size::new(1024, 720))?;
+	plan.proposal = crate::Proposal::Progress(crate::proposal::progress::Progress {
+		steps,
+		completed: 1,
+		state: crate::proposal::progress::State::Failed("Okno už nie je otvorené. Vyber iné."),
+	});
+	save("partial", &plan, small)?;
 	d.open = false;
 	d.confirm_logout = true;
 	d.feedback = Some(crate::feedback::Notice {

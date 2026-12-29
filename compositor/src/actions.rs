@@ -36,6 +36,68 @@ impl Desktop {
 			return Err(ActionError::Denied);
 		}
 		let index = self.validate_target(&action)?;
+		self.apply(index, action)
+	}
+
+	// Only a live, exclusive Focus review may keep its keyboard focus while
+	// placing windows. These two operations never activate another client.
+	pub(super) fn arrange_reviewed(
+		&mut self,
+		action: Action,
+		overlay: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+		source: OutputId,
+	) -> Result<Outcome, ActionError> {
+		if self.exclusive.as_ref() != Some(overlay)
+			|| !matches!(
+				action,
+				Action::MoveWindowToOutput { .. } | Action::SnapWindow { .. }
+			) {
+			return Err(ActionError::Denied);
+		}
+		let index = self.check_arrangement(&action, source)?;
+		if self.windows[index].output != Some(source) {
+			return Err(ActionError::StaleOutput);
+		}
+		self.apply(index, action)
+	}
+
+	pub(super) fn check_arrangement(
+		&self,
+		action: &Action,
+		source: OutputId,
+	) -> Result<usize, ActionError> {
+		let index = self.validate_target(action)?;
+		let area = self
+			.screen(source)
+			.ok_or(ActionError::StaleOutput)?
+			.area
+			.size;
+		self.no_implicit_moves(action)?;
+		if let Action::SnapWindow { side, .. } = action {
+			let (placement, width) = match side {
+				Side::Left => (Placement::Left, area.w / 2),
+				Side::Right => (Placement::Right, area.w - area.w / 2),
+			};
+			let size = self.windows[index].bounds_for(placement, area).size;
+			if size.w > width || size.h > area.h {
+				return Err(ActionError::InvalidTargets);
+			}
+		}
+		Ok(index)
+	}
+
+	// Manual moves carry descendants. An unreviewed dialog must never
+	// begin moving just because it appeared during a confirmation.
+	pub(super) fn no_implicit_moves(&self, action: &Action) -> Result<(), ActionError> {
+		if let Action::MoveWindowToOutput { window, .. } = action
+			&& self.windows.iter().any(|w| w.parent == Some(*window))
+		{
+			return Err(ActionError::Denied);
+		}
+		Ok(())
+	}
+
+	fn apply(&mut self, index: usize, action: Action) -> Result<Outcome, ActionError> {
 		let w = &self.windows[index];
 		let window = w.id;
 		match action {

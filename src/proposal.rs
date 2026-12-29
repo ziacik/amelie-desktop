@@ -1,3 +1,4 @@
+pub mod progress;
 mod resolve;
 use crate::provider::Provider;
 use crate::{Desktop, Msg};
@@ -16,6 +17,7 @@ use std::{
 #[derive(Clone)]
 pub enum Target {
 	Window(u8),
+	Steps(u8, Vec<String>),
 	App(DesktopId, Instant),
 }
 
@@ -38,6 +40,7 @@ pub enum Proposal {
 	Loading,
 	Choose(Vec<Choice>, usize),
 	Review(Choice),
+	Progress(progress::Progress),
 	Sending(Option<(Action, Approval)>),
 }
 
@@ -82,7 +85,7 @@ impl Desktop {
 	pub fn cancel_proposal(&mut self) {
 		if matches!(
 			self.proposal,
-			Proposal::Choose(..) | Proposal::Review(_) | Proposal::Loading
+			Proposal::Choose(..) | Proposal::Review(_) | Proposal::Loading | Proposal::Progress(_)
 		) && let Some(channel) = &self.connection
 		{
 			let _ = channel.try_send(Request::Cancel);
@@ -99,7 +102,7 @@ impl Desktop {
 		if self.waiting {
 			return Task::none();
 		}
-		let discovery = matches!(request, Request::Propose(..));
+		let discovery = matches!(request, Request::Propose(..) | Request::Arrange(_));
 		if !self
 			.connection
 			.as_ref()
@@ -202,6 +205,7 @@ impl Desktop {
 	pub fn confirm(&mut self, target: Target) -> Task<Msg> {
 		match target {
 			Target::Window(index) => self.request(Request::Confirm(index)),
+			Target::Steps(index, steps) => self.start_steps(index, steps),
 			Target::App(app, expires) => {
 				let action = Action::LaunchApp { app };
 				let Ok(approval) = self.dispatcher.approve(action.clone(), expires) else {
@@ -225,6 +229,31 @@ impl Desktop {
 		self.waiting = false;
 		let current = std::mem::take(&mut self.proposal);
 		match (reply, current) {
+			(reply, Proposal::Progress(p)) => return self.progress(p, reply),
+			(Some(Reply::Plans(plans)), Proposal::Loading)
+				if (1..=255).contains(&plans.len())
+					&& plans.iter().all(|p| (1..=64).contains(&p.len())) =>
+			{
+				self.proposal = Proposal::options(
+					plans
+						.into_iter()
+						.zip(1u8..=255)
+						.map(|(steps, index)| {
+							let label = (1..)
+								.zip(&steps)
+								.map(|(i, label)| format!("{i}. {label}"))
+								.collect::<Vec<_>>()
+								.join("\n\n");
+							Choice {
+								label,
+								target: Target::Steps(index, steps),
+							}
+						})
+						.collect(),
+				);
+				return self.top_of_reply();
+			}
+
 			(None, old) => {
 				self.planner = None;
 				self.local = Default::default();
@@ -275,22 +304,26 @@ impl Desktop {
 			}
 			(_, Proposal::Idle) => {}
 			(Some(reply), _) => {
-				let message = match reply {
-					Reply::Stale => "Okno už nie je otvorené. Vyber iné.",
-					Reply::Expired => "Čas na potvrdenie vypršal. Skús to znova.",
-					Reply::NoMatch => "Žiadne zodpovedajúce okno nie je otvorené.",
-					Reply::MissingOutput => {
-						"Monitor nie je dostupný. Skontroluj pripojenie a vyber iný."
-					}
-					Reply::Fullscreen => "Najprv ukonči režim celej obrazovky.",
-					Reply::Minimized => "Najprv obnov minimalizované okno.",
-					_ => "Akcia nie je povolená.",
-				};
+				let message = reason(reply);
 				self.error = Some(message.into());
 			}
 		}
 		self.dispatcher.cancel();
 		Task::none()
+	}
+}
+
+fn reason(reply: Reply) -> &'static str {
+	match reply {
+		Reply::Stale => "Okno už nie je otvorené. Vyber iné.",
+		Reply::Unconfirmed => "Výsledok akcie sa nepodarilo overiť. Skontroluj okno.",
+		Reply::InvalidTargets => "Skontroluj veľkosť a výber okien alebo spresni požiadavku.",
+		Reply::Expired => "Čas na potvrdenie vypršal. Skús to znova.",
+		Reply::NoMatch => "Žiadne zodpovedajúce okno nie je otvorené.",
+		Reply::MissingOutput => "Monitor nie je dostupný. Skontroluj pripojenie a vyber iný.",
+		Reply::Fullscreen => "Najprv ukonči režim celej obrazovky.",
+		Reply::Minimized => "Najprv obnov minimalizované okno.",
+		_ => "Akcia nie je povolená.",
 	}
 }
 

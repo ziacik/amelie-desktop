@@ -174,7 +174,7 @@ impl Desktop {
 		}
 		if self.local.attached.is_some()
 			&& self.local.stale
-			&& !matches!(self.proposal, Proposal::Sending(_))
+			&& !matches!(self.proposal, Proposal::Sending(_) | Proposal::Progress(_))
 		{
 			self.cancel_proposal();
 		}

@@ -315,3 +315,146 @@ fn expired_revoked_cancelled_and_locked_approvals_cannot_run() {
 			.is_ok()
 	);
 }
+
+fn moves(desktop: &Desktop) -> Vec<Action> {
+	desktop
+		.windows
+		.iter()
+		.map(|w| Action::MoveWindowToOutput {
+			window: w.id,
+			output: desktop.outputs[1],
+		})
+		.collect()
+}
+
+fn allow_mutations(dispatcher: &mut Dispatcher) {
+	dispatcher.set_grants(Grants {
+		mutate: true,
+		..Grants::default()
+	});
+}
+
+#[test]
+fn the_reviewed_order_and_membership_are_frozen_until_finished() {
+	let mut ids = SessionIds::new(1);
+	let mut desktop = Desktop::new(&mut ids);
+	let mut dispatcher = Dispatcher::default();
+	allow_mutations(&mut dispatcher);
+	let actions = moves(&desktop);
+	let mut plan = dispatcher
+		.approve_sequence(actions.clone(), expiry())
+		.unwrap();
+	let mut extra = desktop.windows[0].clone();
+	extra.id = ids.window();
+	desktop.windows.insert(0, extra.clone());
+	let mut executed = vec![];
+	for i in 1..=actions.len() {
+		let done = plan
+			.advance(&mut dispatcher, |action| {
+				executed.push(action.clone());
+				desktop.run(action)
+			})
+			.unwrap();
+		assert_eq!(done, i == actions.len());
+		assert_eq!(executed, actions[..i]);
+	}
+	assert_eq!(desktop.windows[0], extra);
+	assert_eq!(
+		plan.advance(&mut dispatcher, |_| unreachable!()),
+		Err(ActionError::Cancelled)
+	);
+}
+
+#[test]
+fn closed_target_disconnected_output_or_revocation_stops_without_retry() {
+	for failure in [
+		ActionError::StaleWindow,
+		ActionError::StaleOutput,
+		ActionError::Denied,
+		ActionError::Cancelled,
+		ActionError::Unconfirmed,
+	] {
+		let mut ids = SessionIds::new(1);
+		let mut desktop = Desktop::new(&mut ids);
+		let mut dispatcher = Dispatcher::default();
+		allow_mutations(&mut dispatcher);
+		let mut plan = dispatcher
+			.approve_sequence(moves(&desktop), expiry())
+			.unwrap();
+		assert_eq!(plan.advance(&mut dispatcher, |a| desktop.run(a)), Ok(false));
+		match failure {
+			ActionError::StaleWindow => desktop.windows[1].id = ids.window(),
+			ActionError::StaleOutput => desktop.outputs[1] = ids.output(),
+			ActionError::Denied => {
+				dispatcher.set_locked(true);
+				dispatcher.set_locked(false);
+			}
+			ActionError::Cancelled => dispatcher.cancel(),
+			_ => {}
+		}
+		let before = desktop.clone();
+		let result = plan.advance(&mut dispatcher, |a| {
+			if failure == ActionError::Unconfirmed {
+				Err(failure)
+			} else {
+				desktop.run(a)
+			}
+		});
+		let expected = if failure == ActionError::Cancelled {
+			ActionError::Denied
+		} else {
+			failure
+		};
+		assert_eq!(result, Err(expected));
+		assert_eq!(
+			plan.advance(&mut dispatcher, |_| unreachable!()),
+			Err(ActionError::Cancelled)
+		);
+		assert!(desktop == before);
+	}
+}
+
+#[test]
+fn old_sequence_cannot_consume_replacement_or_survive_permission_changes() {
+	let mut desktop = Desktop::new(&mut SessionIds::new(1));
+	let mut dispatcher = Dispatcher::default();
+	assert!(
+		dispatcher
+			.approve_sequence(moves(&desktop), expiry())
+			.is_err()
+	);
+	allow_mutations(&mut dispatcher);
+	assert!(dispatcher.approve_sequence(vec![], expiry()).is_err());
+	assert!(
+		dispatcher
+			.approve_sequence(
+				vec![moves(&desktop)[0].clone(), Action::ListWindows],
+				expiry()
+			)
+			.is_err()
+	);
+	let mut old = dispatcher
+		.approve_sequence(moves(&desktop), expiry())
+		.unwrap();
+	let mut new = dispatcher
+		.approve_sequence(moves(&desktop), expiry())
+		.unwrap();
+	assert_eq!(
+		old.advance(&mut dispatcher, |_| unreachable!()),
+		Err(ActionError::Denied)
+	);
+	assert_eq!(new.advance(&mut dispatcher, |a| desktop.run(a)), Ok(false));
+	dispatcher.set_grants(Grants::default());
+	allow_mutations(&mut dispatcher);
+	assert_eq!(
+		new.advance(&mut dispatcher, |_| unreachable!()),
+		Err(ActionError::Denied)
+	);
+	let mut expired = dispatcher
+		.approve_sequence(moves(&desktop), Instant::now())
+		.unwrap();
+	assert_eq!(
+		expired.advance(&mut dispatcher, |_| unreachable!()),
+		Err(ActionError::TimedOut)
+	);
+}

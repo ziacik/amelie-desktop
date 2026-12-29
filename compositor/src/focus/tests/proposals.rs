@@ -347,3 +347,183 @@ fn conversation_reviews_each_follow_up_and_forgets_it_on_reset() -> Result<()> {
 	wait(&mut server, |_| root.join("launched").exists());
 	Ok(())
 }
+
+#[test]
+#[ignore = "requires built shell, foot and surfaceless EGL"]
+fn reviewed_layout_freezes_targets_and_can_stop_between_steps() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	fixtures(root)?;
+	fs::write(
+		root.join("applications/editor.desktop"),
+		"[Desktop Entry]\nType=Application\nName=Editor\nCategories=TextEditor;\nExec=/usr/bin/foot\n",
+	)?;
+	let display = root.join("display");
+	let mut server = Server::bind((), Signals::new(&[])?, display.display().to_string())?;
+	server
+		.events
+		.handle()
+		.insert_source(Timer::immediate(), |_, _, _| {
+			TimeoutAction::ToDuration(Duration::from_millis(10))
+		})?;
+	server.state.desktop.configure_nested((1920, 600).into(), 2);
+	let left = server.state.desktop.screens[0].id;
+	let right = server.state.desktop.screens[1].id;
+	let open = |server: &mut Server<()>, app: &str, title: &str, color: &str| {
+		let count = server.state.desktop.windows.len();
+		let client = TestClient(
+			Command::new("foot")
+				.env_remove("WAYLAND_SOCKET")
+				.env("WAYLAND_DISPLAY", &display)
+				.args([
+					"-c",
+					"/dev/null",
+					"-a",
+					app,
+					"-T",
+					title,
+					"sh",
+					"-c",
+					r#"printf '\033]11;#%s\007\033[2J' "$1"; exec sleep 120"#,
+					"sh",
+					color,
+				])
+				.spawn()
+				.unwrap(),
+		);
+		wait(server, |d| d.windows.len() == count + 1);
+		(client, server.state.desktop.windows[count].id)
+	};
+	let close = |server: &mut Server<()>| {
+		chord(&mut server.state.desktop, &[9]); // leave report or cancel review
+		settle(server);
+		chord(&mut server.state.desktop, &[9]); // leave Focus
+		wait(server, |d| d.launcher.is_none() && d.exclusive.is_none());
+	};
+	let (_first, firefox) = open(&mut server, "firefox", "Inbox", "1856a0");
+	let (_second, editor) = open(&mut server, "editor", "Notes", "b65618");
+	server
+		.state
+		.desktop
+		.manual(amelie_actions::Action::MoveWindowToOutput {
+			window: editor,
+			output: right,
+		})
+		.unwrap();
+	let pair = |server: &mut Server<()>| {
+		ask(
+			server,
+			root,
+			"daj vedla seba firefox a editor",
+			r#"{"action":"pair","left":"Firefox","right":"@editor"}"#,
+		)
+	};
+	let _focus = pair(&mut server)?;
+	let mut renderer = capture::renderer()?;
+	settle(&mut server);
+	capture::frame(&server.state.desktop, &mut renderer, "focus-plan.png")?;
+	close(&mut server);
+	assert!(
+		server
+			.state
+			.desktop
+			.windows
+			.iter()
+			.all(|w| w.placement == Placement::Floating)
+	);
+
+	let _focus = pair(&mut server)?;
+	chord(&mut server.state.desktop, &[36]);
+	wait(&mut server, |d| d.windows[0].placement == Placement::Left);
+	chord(&mut server.state.desktop, &[9]); // stop before the second action
+	for _ in 0..4 {
+		settle(&mut server);
+	}
+	assert_eq!(server.state.desktop.windows[1].output, Some(right));
+	assert_eq!(
+		server.state.desktop.windows[1].placement,
+		Placement::Floating
+	);
+	capture::frame(&server.state.desktop, &mut renderer, "focus-stopped.png")?;
+	close(&mut server);
+
+	let _focus = pair(&mut server)?;
+	chord(&mut server.state.desktop, &[36]);
+	wait(&mut server, |d| d.windows[1].placement == Placement::Right);
+	settle(&mut server);
+	assert!(server.state.desktop.exclusive.is_some());
+	capture::frame(&server.state.desktop, &mut renderer, "focus-complete.png")?;
+	close(&mut server);
+	settle(&mut server);
+	let d = &server.state.desktop;
+	assert!(d.windows.iter().all(|w| w.output == Some(left)));
+	let area = d.screens[0].rect.size;
+	let a = d.windows[0].committed_bounds(area);
+	let b = d.windows[1].committed_bounds(area);
+	assert!(a.loc.x + a.size.w <= b.loc.x && b.loc.x >= area.w / 2);
+	let pixels = capture::frame(d, &mut renderer, "focus-layout.png")?;
+	let pixel = |x: usize| &pixels[(350 * 960 + x) * 4..][..3];
+	assert_eq!(pixel(215), [24, 86, 160]);
+	assert_eq!(pixel(735), [182, 86, 24]);
+
+	let (_third, firefox2) = open(&mut server, "firefox", "Inbox", "986233");
+	let all = |server: &mut Server<()>| {
+		ask(
+			server,
+			root,
+			"presun vsetky okna firefoxu na pravy monitor",
+			r#"{"action":"move_all","app":"Firefox","output":"@right"}"#,
+		)
+	};
+	let _focus = all(&mut server)?;
+	let (_late, extra) = open(&mut server, "firefox", "Inbox", "559855");
+	chord(&mut server.state.desktop, &[36]);
+	wait(&mut server, |d| {
+		d.windows.iter().filter(|w| w.output == Some(right)).count() == 2
+	});
+	settle(&mut server);
+	close(&mut server);
+	for w in &server.state.desktop.windows {
+		let expected = if [firefox, firefox2].contains(&w.id) {
+			right
+		} else {
+			left
+		};
+		assert_eq!(w.output, Some(expected));
+	}
+	assert_ne!(firefox2, extra);
+
+	// Drop the second reviewed client after the first acknowledgment.
+	server
+		.state
+		.desktop
+		.manual(amelie_actions::Action::MoveWindowToOutput {
+			window: firefox,
+			output: left,
+		})
+		.unwrap();
+	let _focus = all(&mut server)?;
+	chord(&mut server.state.desktop, &[36]);
+	wait(&mut server, |d| {
+		d.windows
+			.iter()
+			.all(|w| w.id != extra || w.output == Some(right))
+	});
+	drop(_third);
+	wait(&mut server, |d| !d.windows.iter().any(|w| w.id == firefox2));
+	for _ in 0..5 {
+		settle(&mut server);
+	}
+	capture::frame(&server.state.desktop, &mut renderer, "focus-partial.png")?;
+	assert!(
+		server
+			.state
+			.desktop
+			.windows
+			.iter()
+			.any(|w| w.id == firefox && w.output == Some(left))
+	);
+	assert!(server.state.desktop.exclusive.is_some());
+	close(&mut server);
+	Ok(())
+}

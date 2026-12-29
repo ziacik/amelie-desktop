@@ -52,6 +52,8 @@ impl Launcher {
 		let reply = match self.preview.request(desktop, request) {
 			Ok(reply) => reply,
 			Err(ActionError::StaleWindow) => Reply::Stale,
+			Err(ActionError::Unconfirmed) => Reply::Unconfirmed,
+			Err(ActionError::InvalidTargets) => Reply::InvalidTargets,
 			Err(ActionError::StaleOutput) => Reply::MissingOutput,
 			Err(ActionError::Minimized) => Reply::Minimized,
 			Err(ActionError::Fullscreen) => Reply::Fullscreen,
@@ -318,9 +320,11 @@ fn locking_discards_pending_focus_requests_and_closes_the_channel() {
 	let mut preview = Preview::new(1);
 	preview.pending = Some((
 		Instant::now() + Duration::from_secs(60),
-		vec![amelie_actions::Action::ActivateWindow {
-			window: d.ids.window(),
-		}],
+		vec![preview::Candidate::Single(
+			amelie_actions::Action::ActivateWindow {
+				window: d.ids.window(),
+			},
+		)],
 	));
 	d.launcher = Some(Launcher {
 		pid: 1,

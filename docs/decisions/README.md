@@ -58,3 +58,4 @@
 - [ADR 0056 — Resolve each desktop action at its owner](0056-desktop-operations.md)
 - [ADR 0057 — Resolve desktop proposals from a private local snapshot](0057-local-proposals.md)
 - [ADR 0058 — Keep conversations in the current Focus](0058-focus-conversation.md)
+- [ADR 0059 — Authorize one step at a time in a reviewed window plan](0059-window-plans.md)

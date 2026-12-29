@@ -1,5 +1,6 @@
 use super::{Ui, icon};
 mod conversation;
+mod progress;
 mod windows;
 use crate::{
 	Desktop, Msg, Planner, Proposal,
@@ -435,6 +436,15 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 			rows[*i].label.as_str(),
 			Some("Vybrať"),
 		),
+		Proposal::Review(choice)
+			if let crate::proposal::Target::Steps(_, steps) = &choice.target =>
+		{
+			(
+				format!("Potvrdiť plán?  ·  Počet krokov {}", steps.len()),
+				choice.label.as_str(),
+				Some("Potvrdiť plán"),
+			)
+		}
 		Proposal::Review(choice) => (
 			"Potvrdiť akciu?".into(),
 			choice.label.as_str(),
@@ -443,7 +453,7 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 		Proposal::Loading => ("Hľadám okná…".into(), "", None),
 		Proposal::Planning { .. } => ("Čakám na odpoveď…".into(), "", None),
 		Proposal::Sending(_) => ("Vykonávam akciu…".into(), "", None),
-		Proposal::Idle | Proposal::Conversation => unreachable!(),
+		Proposal::Idle | Proposal::Conversation | Proposal::Progress(_) => unreachable!(),
 	};
 	let origin = match d.planner {
 		_ if matches!(d.proposal, Proposal::Sending(_)) => "Len na tomto zariadení",
@@ -476,12 +486,6 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 				.color(SECONDARY),
 		);
 	}
-	if matches!(d.proposal, Proposal::Choose(..)) {
-		let step = |label, n| {
-			flat(Type::Action.text(label), Msg::Step(n), State::default()).padding([8, 16])
-		};
-		body = body.push(row![step("↑", -1), step("↓", 1)].spacing(GAP));
-	}
 	let mut actions = row![]
 		.align_y(Center)
 		.height(SHORTCUT_HEIGHT)
@@ -489,6 +493,12 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 	if !matches!(d.proposal, Proposal::Sending(_)) {
 		actions =
 			actions.push(flat(hint("Esc", "Zrušiť"), Msg::Close, State::default()).padding(GAP));
+	}
+	if matches!(d.proposal, Proposal::Choose(..)) {
+		let step = |label, n| {
+			flat(Type::Action.text(label), Msg::Step(n), State::default()).padding([8, 16])
+		};
+		actions = actions.push(row![step("↑", -1), step("↓", 1)].spacing(GAP));
 	}
 	if let Some(label) = confirm {
 		let action = Control::new(
@@ -551,6 +561,8 @@ pub fn view(d: &Desktop, size: Size, snapshot: bool) -> Ui<'_> {
 		(local(d, grid, compact), shortcuts(d, compact))
 	} else if matches!(d.proposal, Proposal::Conversation) {
 		conversation::view(d, compact)
+	} else if let Proposal::Progress(p) = &d.proposal {
+		progress::view(d, p)
 	} else {
 		proposal(d)
 	};

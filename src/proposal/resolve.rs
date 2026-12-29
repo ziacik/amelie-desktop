@@ -5,7 +5,7 @@ use crate::{
 	catalog::{self, App, fold},
 };
 use amelie_actions::{Action, Grants, Outcome};
-use amelie_desktop::focus::{Handle, Operation, Request, Window, fixture_app};
+use amelie_desktop::focus::{Arrangement, Handle, Operation, Request, Window, fixture_app};
 use iced::Task;
 use std::time::{Duration, Instant};
 
@@ -41,6 +41,45 @@ pub(super) fn candidates(
 		.collect()
 }
 
+// A document title containing an app name cannot include its window in a
+// move-all request. Ambiguous apps are alternatives, never a combined set.
+fn app_groups(
+	apps: &[App],
+	windows: &[Window],
+	selected: &[Handle],
+	selector: &str,
+) -> Vec<Vec<Handle>> {
+	if selector == "@selected" {
+		return if !selected.is_empty()
+			&& selected
+				.iter()
+				.all(|h| windows.iter().any(|w| w.handle == *h))
+		{
+			vec![selected.to_vec()]
+		} else {
+			vec![]
+		};
+	}
+	let term = fold(selector);
+	let mut groups = std::collections::BTreeMap::<String, Vec<Handle>>::new();
+	for w in windows {
+		if !selected.is_empty() && !selected.contains(&w.handle) {
+			continue;
+		}
+		let id = fold(&w.app_id);
+		let app = catalog::for_window(apps, &w.app_id).map(|i| &apps[i]);
+		if (!term.is_empty() && id.contains(&term))
+			|| app.is_some_and(|a| a.matches_selector(selector))
+		{
+			let group = app
+				.and_then(|a| a.desktop_id().ok())
+				.map_or(id, |a| a.as_str().to_owned());
+			groups.entry(group).or_default().push(w.handle);
+		}
+	}
+	groups.into_values().collect()
+}
+
 impl Desktop {
 	pub(super) fn resolve(&mut self, intent: Intent, windows: &[Window]) -> Task<Msg> {
 		let selected = self.local.selection();
@@ -73,6 +112,15 @@ impl Desktop {
 			Intent::SnapLeft { window } => (Operation::SnapLeft, window),
 			Intent::SnapRight { window } => (Operation::SnapRight, window),
 			Intent::Move { window, output } => (Operation::Move(output), window),
+			Intent::Pair { left, right } => {
+				let left = candidates(&self.apps, windows, selected, &left);
+				let right = candidates(&self.apps, windows, selected, &right);
+				return self.request(Request::Arrange(Arrangement::Pair { left, right }));
+			}
+			Intent::MoveAll { app, output } => {
+				let groups = app_groups(&self.apps, windows, selected, &app);
+				return self.request(Request::Arrange(Arrangement::MoveAll { groups, output }));
+			}
 		};
 		let targets = candidates(&self.apps, windows, selected, &selector);
 		self.request(Request::Propose(operation, targets))
@@ -137,5 +185,16 @@ mod tests {
 		assert!(find(&[], "@selected").is_empty());
 		assert!(find(&[Handle(1)], "@active").is_empty());
 		assert!(find(&[Handle(4)], "@choose").is_empty());
+		assert_eq!(
+			app_groups(&apps, &windows, &[], "editor"),
+			[vec![Handle(1), Handle(3)]]
+		);
+		assert!(app_groups(&apps, &windows, &[], "poznamky").is_empty());
+		assert_eq!(app_groups(&apps, &windows, &[], "e").len(), 2);
+		assert_eq!(
+			app_groups(&apps, &windows, &[Handle(3)], "editor"),
+			[vec![Handle(3)]]
+		);
+		assert!(app_groups(&apps, &windows, &[Handle(4)], "@selected").is_empty());
 	}
 }

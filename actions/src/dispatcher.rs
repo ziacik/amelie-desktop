@@ -121,3 +121,50 @@ impl Dispatcher {
 		Ok(())
 	}
 }
+
+/// A confirmed, immutable list. Only the next action has a live token.
+/// Dropping the list also drops the only copy of that token outside the dispatcher.
+pub struct Sequence {
+	remaining: std::vec::IntoIter<Action>,
+	next: Option<Approval>,
+	expires: Instant,
+}
+
+impl Sequence {
+	/// Apply exactly one reviewed mutation. true means the list is complete.
+	/// A failure consumes the current token and leaves no path to a retry.
+	pub fn advance(
+		&mut self,
+		dispatcher: &mut Dispatcher,
+		run: impl FnOnce(Action) -> Result<Outcome, ActionError>,
+	) -> Result<bool, ActionError> {
+		let approval = self.next.take().ok_or(ActionError::Cancelled)?;
+		let action = self.remaining.next().ok_or(ActionError::Cancelled)?;
+		dispatcher.agent(action, Some(&approval), run)?;
+		let Some(next) = self.remaining.as_slice().first() else {
+			return Ok(true);
+		};
+		self.next = Some(dispatcher.approve(next.clone(), self.expires)?);
+		Ok(false)
+	}
+}
+
+impl Dispatcher {
+	/// Called only after the user has reviewed the exact order and targets.
+	pub fn approve_sequence(
+		&mut self,
+		actions: Vec<Action>,
+		expires: Instant,
+	) -> Result<Sequence, ActionError> {
+		let first = actions.first().ok_or(ActionError::InvalidTargets)?;
+		if actions.iter().any(Action::discovery) {
+			return Err(ActionError::InvalidTargets);
+		}
+		let approval = self.approve(first.clone(), expires)?;
+		Ok(Sequence {
+			remaining: actions.into_iter(),
+			next: Some(approval),
+			expires,
+		})
+	}
+}

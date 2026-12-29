@@ -1,15 +1,19 @@
 //! Local discovery and manual activation never enter the agent dispatcher.
 //! The optional proposal retains its own, single-use set of session handles.
+mod arrange;
 use crate::Desktop;
 use amelie_actions::{Action, ActionError, Dispatcher, Grants, Outcome, Output, Side, WindowId};
 use amelie_desktop::focus::{Handle, Operation, Reply, Request, Window, fixture_app};
+pub(super) use arrange::Candidate;
+use arrange::Running;
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::{Duration, Instant};
 
 pub(crate) struct Preview {
 	pid: u32,
 	dispatcher: Dispatcher,
-	pub(super) pending: Option<(Instant, Vec<Action>)>,
+	pub(super) pending: Option<(Instant, Vec<Candidate>)>,
+	running: Option<Running>,
 	// Append only for this launcher's lifetime. Never assign a retired slot again.
 	handles: Vec<WindowId>,
 }
@@ -21,6 +25,16 @@ fn label(value: Option<String>, limit: usize) -> String {
 		.filter(|c| !c.is_control())
 		.take(limit)
 		.collect()
+}
+
+fn window_name(window: &amelie_actions::Window, handle: Handle) -> String {
+	let id = label(window.app_id.clone(), 100);
+	let app = fixture_app(&id).unwrap_or(if id.is_empty() { "Aplikácia" } else { &id });
+	format!(
+		"{app} · okno {} · {}",
+		handle.0,
+		label(window.title.clone(), 100)
+	)
 }
 
 impl Preview {
@@ -35,12 +49,14 @@ impl Preview {
 			pid,
 			dispatcher,
 			pending: None,
+			running: None,
 			handles: vec![],
 		}
 	}
 
 	pub(super) fn dismiss(&mut self) {
 		self.pending = None;
+		self.running = None;
 		self.dispatcher.cancel();
 	}
 
@@ -128,8 +144,18 @@ impl Preview {
 		request: Request,
 	) -> Result<Reply, ActionError> {
 		let pending = self.pending.take();
+		let running = self.running.take();
 		let overlay = self.overlay(desktop)?;
 		match request {
+			Request::Arrange(arrangement) => return self.arrange(desktop, arrangement),
+			Request::Advance => {
+				let mut plan = running.ok_or(ActionError::Denied)?;
+				if plan.advance(&mut self.dispatcher, desktop, &overlay)? {
+					return Ok(Reply::Done);
+				}
+				self.running = Some(plan);
+				return Ok(Reply::Advanced);
+			}
 			Request::Activate(handle) => {
 				let window = self.resolve(handle)?;
 				Self::check(desktop, window)?;
@@ -143,13 +169,26 @@ impl Preview {
 			Request::Confirm(choice) => {
 				let (expires, targets) = pending.ok_or(ActionError::Denied)?;
 				let index = choice.checked_sub(1).ok_or(ActionError::InvalidTargets)?;
-				let action = targets
+				let candidate = targets
 					.into_iter()
 					.nth(usize::from(index))
 					.ok_or(ActionError::InvalidTargets)?;
+				let action = match candidate {
+					Candidate::Single(action) => action,
+					Candidate::Steps(steps) => {
+						self.running = Some(Running::start(
+							&mut self.dispatcher,
+							steps,
+							expires,
+							overlay,
+						)?);
+						return Ok(Reply::Started);
+					}
+				};
 				let approval = self.dispatcher.approve(action.clone(), expires)?;
 				self.dispatcher.agent(action, Some(&approval), |action| {
 					desktop.validate_target(&action)?;
+					desktop.no_implicit_moves(&action)?;
 					desktop.remove_layer(&overlay);
 					desktop.execute(action)
 				})?;
@@ -203,13 +242,7 @@ impl Preview {
 			if !selected.contains(&w.id) {
 				continue;
 			}
-			let id = label(w.app_id, 100);
-			let app = fixture_app(&id).unwrap_or(if id.is_empty() { "Aplikácia" } else { &id });
-			let name = format!(
-				"{app} · okno {} · {}",
-				self.handle(w.id).0,
-				label(w.title, 100)
-			);
+			let name = window_name(&w, self.handle(w.id));
 			let window = w.id;
 			let (verb, action) = match operation {
 				Operation::Activate => ("Aktivovať", Action::ActivateWindow { window }),
@@ -253,7 +286,10 @@ impl Preview {
 		if targets.len() > u8::MAX as usize {
 			return Err(ActionError::InvalidTargets);
 		}
-		self.pending = Some((Instant::now() + Duration::from_secs(60), targets));
+		self.pending = Some((
+			Instant::now() + Duration::from_secs(60),
+			targets.into_iter().map(Candidate::Single).collect(),
+		));
 		Ok(Reply::Choices(rows))
 	}
 }

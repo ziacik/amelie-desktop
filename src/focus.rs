@@ -58,12 +58,28 @@ pub enum Operation {
 	Move(String),
 }
 
+/// One group per matching application, or two sets of eligible partners.
+/// Only Focus binds provider text to these private snapshot handles.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Arrangement {
+	Pair {
+		left: Vec<Handle>,
+		right: Vec<Handle>,
+	},
+	MoveAll {
+		groups: Vec<Vec<Handle>>,
+		output: String,
+	},
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
 	Activate(Handle),
 	Thumbnails(Vec<Thumbnail>),
 	/// An explicit set of candidates. An empty set never widens the scope.
 	Propose(Operation, Vec<Handle>),
+	Arrange(Arrangement),
+	Advance,
 	CheckLaunch,
 	Cancel,
 	Confirm(u8),
@@ -78,6 +94,11 @@ pub enum Event {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reply {
 	Choices(Vec<String>),
+	Plans(Vec<Vec<String>>),
+	Started,
+	Advanced,
+	Unconfirmed,
+	InvalidTargets,
 	Done,
 	Ready,
 	MissingOutput,
