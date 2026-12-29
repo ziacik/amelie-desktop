@@ -18,6 +18,16 @@ Ask Amélie explicitly when a task involves reading or reasoning across informat
 - Show what an agent proposes, what context it will receive and how to cancel. A user can revoke access.
 - Keep today's session available during development. Verify the replacement on real hardware before retiring it.
 
+## Control what each app can access
+
+Amélie supports [native Wayland clients only](docs/decisions/0002-wayland.md). We do not support X11 or provide an XWayland fallback. Apps that require an X server cannot run in an Amélie session.
+
+Our goal is to let people review and revoke permissions in one place for both built-in and third-party apps, including those installed through the distribution’s package manager. Each app should start with the least access it needs. Let people grant access to specific files, the network, the microphone, the camera or a shared display. Make it clear which grants last beyond the current task.
+
+For example, opening a ZIP file should let the extractor read that archive and write into a new, empty folder. Even if the archive compromises the extractor, the process should have no network access and no way to read unrelated documents or overwrite files elsewhere.
+
+Amélie should use Linux sandboxing to enforce these limits, restrict access to services such as D-Bus and use desktop portals for user-approved requests. Show when an app runs outside this protection. A program started directly from an unrestricted terminal can bypass launcher rules.
+
 ## A desktop you can rewrite
 
 Imagine asking in Focus, “Keď podržím Alt a stlačím Tab, ukáž mi všetky okná tak, ako sú rozložené na monitoroch. Medzi nimi sa chcem pohybovať šípkami.”
