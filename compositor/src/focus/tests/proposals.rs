@@ -22,7 +22,7 @@ fn fixtures(root: &Path) -> Result<()> {
 		&fake,
 		r#"#!/bin/sh
 case "$1" in
- login) test ! -f "$PATH/offline" || exit 1; echo 'Logged in using ChatGPT' >&2 ;;
+ login) if test -f "$PATH/offline"; then /bin/sleep 0.6; exit 1; fi; echo 'Logged in using ChatGPT' >&2 ;;
  exec) /bin/cat > "$PATH/request"; /bin/cat "$PATH/response" ;;
  *) exit 1 ;;
 esac
@@ -286,7 +286,10 @@ fn conversation_reviews_each_follow_up_and_forgets_it_on_reset() -> Result<()> {
 	chord(&mut server.state.desktop, &[37, 36]);
 	chord(&mut server.state.desktop, &[36]);
 	wait(&mut server, |_| request.exists());
-	settle(&mut server);
+	// Only the second answer has a divider before the previous turn.
+	rendered(&mut server, "focus-chat-follow-up.png", &|f| {
+		chat(f) && (260..510).any(|y| pixel(f, 505, y) == [53, 73, 80])
+	})?;
 	assert!(
 		fs::read_to_string(&request)?
 			.ends_with("Ty\nkolko je tucet\n\nAmélie\nDvanásť.\n\nTy\na dva\n")
@@ -336,13 +339,25 @@ fn conversation_reviews_each_follow_up_and_forgets_it_on_reset() -> Result<()> {
 	type_text(&mut server, "este raz");
 	chord(&mut server.state.desktop, &[37, 36]);
 	chord(&mut server.state.desktop, &[36]);
-	settle(&mut server);
+	// Escape while login is still pending cancels the request and remains
+	// in chat. Wait for the actual error, including on busy CI machines.
+	rendered(&mut server, "focus-chat-offline.png", &|f| {
+		chat(f)
+			&& f.as_chunks::<4>()
+				.0
+				.iter()
+				.any(|p| p[..3] == [255, 171, 163])
+	})?;
 	assert!(!request.exists());
 	chord(&mut server.state.desktop, &[9]); // back to local search
+	rendered(&mut server, "focus-local-again.png", &|f| !chat(f))?;
 	chord(&mut server.state.desktop, &[37, 38]); // select draft
 	type_text(&mut server, "idea");
 	settle(&mut server);
 	assert!(!root.join("launched").exists());
+	rendered(&mut server, "focus-offline-app.png", &|f| {
+		!chat(f) && f.as_chunks::<4>().0.iter().any(|p| p[..3] == [37, 65, 74])
+	})?;
 	confirm(&mut server);
 	wait(&mut server, |_| root.join("launched").exists());
 	Ok(())
