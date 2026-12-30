@@ -1,4 +1,5 @@
 """Native GTK test app using the public ScreenCast interface and restricted fd."""
+import json
 import os
 import pathlib
 import subprocess
@@ -100,6 +101,16 @@ assert len(streams) == 1 and properties["size"] == (640, 480), streams
 assert properties["position"] == (640, 0), streams
 assert properties["source_type"] == 1
 print(mode, "approved", streams, flush=True)
+
+
+def sources():
+    # Inspect the private test server independently of the restricted viewer.
+    graph = json.loads(subprocess.check_output(["pw-dump"], timeout=3))
+    return [obj["id"] for obj in graph if obj["type"] == "PipeWire:Interface:Node"
+            and obj["info"]["props"].get("node.name") == "amelie.screen"]
+
+
+assert sources() == [node]
 reply, fds = bus.call_with_unix_fd_list_sync(
     service, desktop, cast, "OpenPipeWireRemote", variant("(oa{sv})", (session, {})),
     None, flags, 5000, None)
@@ -138,8 +149,19 @@ try:
         bus.close_sync(None)
     else:
         pump(lambda: session in closed)
-    pump(lambda: reader.poll() is not None)
+    # Some pipewiresrc versions wait for a new producer after removal.
+    # Check revocation at the producer and the viewer before cleanup.
+    pump(lambda: not sources())
+    time.sleep(.2)  # Drain buffers queued before revocation.
+    final_size = frames.stat().st_size
+    time.sleep(.5)
+    assert frames.stat().st_size == final_size, mode
+    print(mode, "source removed and frame delivery stopped", flush=True)
 finally:
     if reader.poll() is None:
         reader.terminate()
-    reader.wait(timeout=5)
+    try:
+        reader.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        reader.kill()
+        reader.wait()
