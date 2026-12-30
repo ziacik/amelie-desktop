@@ -1,5 +1,7 @@
 mod actions;
 #[cfg(feature = "standalone")]
+mod authorization;
+#[cfg(feature = "standalone")]
 mod cast;
 mod cursor;
 mod dialogs;
@@ -105,6 +107,8 @@ struct Desktop {
 	capture: screenshot::Capture,
 	#[cfg(feature = "standalone")]
 	cast: Option<cast::Cast>,
+	#[cfg(feature = "standalone")]
+	agent: Option<authorization::Agent>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	cursor: CursorImageStatus,
@@ -309,6 +313,12 @@ fn render_scene(
 		None
 	};
 	#[cfg(feature = "standalone")]
+	let authorization = if overlays.is_some() {
+		desktop.auth_elements(renderer, viewport)?
+	} else {
+		Vec::new()
+	};
+	#[cfg(feature = "standalone")]
 	let casting = if overlays.is_some() {
 		desktop.cast_elements(renderer, viewport)?
 	} else {
@@ -361,10 +371,11 @@ fn render_scene(
 	#[cfg(feature = "standalone")]
 	{
 		let damage = [Rectangle::from_size(size)];
-		if desktop.choosing_cast() {
+		if desktop.choosing_cast() || desktop.authorizing() {
 			let s = amelie_desktop::theme::SCRIM;
 			frame.draw_solid(damage[0], &damage, Color32F::new(s.r, s.g, s.b, 1.) * s.a)?;
 		}
+		draw_render_elements(&mut frame, 1., &authorization, &damage)?;
 		draw_render_elements(&mut frame, 1., &casting, &damage)?;
 	}
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
@@ -671,6 +682,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		capture: Default::default(),
 		#[cfg(feature = "standalone")]
 		cast: None,
+		#[cfg(feature = "standalone")]
+		agent: None,
 		seats,
 		seat,
 		cursor: CursorImageStatus::default_named(),

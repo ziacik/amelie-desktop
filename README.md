@@ -212,11 +212,13 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 ## Sign in to Amelie
 
+For [system authorization](#check-system-authorization) the standalone build needs the polkit agent and GIO development files (`polkit` and `glib2` on Manjaro, `libpolkit-agent-1-dev` and `libglib2.0-dev` on Ubuntu). The installed desktop starts its own agent for this login. Keep the system polkit service available.
+
 The standalone build also needs PipeWire 0.3.50 or later and its SPA development headers (`libpipewire` on Manjaro, `libpipewire-0.3-dev` on Ubuntu). For [monitor sharing](#test-screen-sharing) install PipeWire, WirePlumber, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The installer registers the [Amélie backend](session/portals/amelie.portal) and [desktop preference](session/amelie-portals.conf) under `/usr/share/xdg-desktop-portal/`. Local overrides in `~/.config/xdg-desktop-portal/` take precedence. The desktop can still start without a running portal or media server.
 
 **Amélie** runs directly on the hardware. The [screen lock](#test-the-screen-lock) needs hardware validation. [Suspend](#test-suspend-and-resume) is disabled by default until the physical lock checks pass. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
-1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
+1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries, wallpaper helpers and authentication agent, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
 2. Save work, log out, select your account and choose **Amélie** from the GDM gear menu. Expect the panel over the current local wallpaper or the bundled Montmartre image. There is no startup terminal or one-minute keyboard deadline.
 3. Click **Amélie** or tap either **Super** key alone. Focus opens on release. Tap Super again or press Esc to return to the previous window, then reopen Focus. Type `Firefox` and press Enter to launch it. Open another application the same way. Switch with Alt+Tab. Close a terminal and check that the desktop stays open.
 4. To try the [optional Codex provider](#try-codex-with-chatgpt), leave Firefox running. Tap Super, type `Prepni ma do Firefoxu`, press Ctrl+Enter and review the text. Esc cancels. Choose **Odoslať raz** to send. Select a window if necessary and press **Potvrdiť**.
@@ -246,7 +248,26 @@ Use Super in the [updated Amélie session](#sign-in-to-amelie) or F7 in the [off
 
 ### Find Pamac in Focus
 
-On Manjaro, type `pamac`, `pamac-manager` or **Pridanie alebo odstránenie softvéru**. [Focus](src/catalog.rs) includes the manager even if its desktop file supplies only translated keywords. It still hides the separate installer marked `NoDisplay`. For a read-only check on a machine with Pamac installed, run `cargo test --locked -p amelie-desktop installed_pamac_search -- --ignored --nocapture`. This opens no applications. Authorizing package changes is a [separate task](https://github.com/ziacik/amelie-desktop/issues/64).
+On Manjaro, type `pamac`, `pamac-manager` or **Pridanie alebo odstránenie softvéru**. [Focus](src/catalog.rs) includes the manager even if its desktop file supplies only translated keywords. It still hides the separate installer marked `NoDisplay`. For a read-only check on a machine with Pamac installed, run `cargo test --locked -p amelie-desktop installed_pamac_search -- --ignored --nocapture`. This opens no applications. See [system authorization](#check-system-authorization) for package changes.
+
+### Check system authorization
+
+For [#64](https://github.com/ziacik/amelie-desktop/issues/64), [install and sign in](#sign-in-to-amelie) again. The authentication agent only runs in the installed desktop. Start a fresh instance of Shelly and check that it detects an agent. If another agent already owns this login, Amélie leaves it in place.
+
+On a system with the Pamac policy, run this from a terminal in the session. It checks permission for the shell without asking the package manager to change anything.
+
+```sh
+pkcheck --action-id org.manjaro.pamac.commit --process "$$" --allow-user-interaction
+```
+
+1. Expect **Overenie oprávnenia**, the exact policy ID and a permitted account. If the system has cached permission, wait for it to expire. A silent result does not verify the prompt.
+2. Use Left and Right when several accounts qualify. Press Ctrl+Enter or **Pokračovať**. Check **Heslo**, then press Esc without submitting a password. The request should fail and typing should return to the terminal. Repeat and cancel during the first step.
+3. In a fresh Pamac session, use the protected preferences entry if available. Cancel the authorization request. During an ordinary update, cancel the first uncached permission request before confirming any package changes. Verify that nothing was applied. Do not start a package transaction just for this check.
+4. Repeat the terminal check and press Super+L while the prompt is open. After unlocking, the old request must be gone. A new request should work. During [screen sharing](#test-screen-sharing) the other side should continue to see the underlying desktop without the prompt or mask dots.
+
+Run `./scripts/test-polkit.sh` with the build dependencies, PyGObject, `jq`, `foot`, software EGL and `dbus-run-session` for the [isolated test](compositor/src/authorization/tests.rs). It uses a private authority and synthetic responses. Compare `target/authorization-review.png`, `target/authorization-typing.png` and `target/authorization-retry.png`. No system authorization or package changes are requested.
+
+With the Pamac 12 GObject bindings installed, use `./scripts/test-polkit.sh --pamac` to include the [Pamac client](scripts/pamac-authorization.py). The client asks for authorization on the private bus. Esc at the password field cancels the request and the client must receive a denial. The test daemon has no transaction method.
 
 ### Test reopening Files
 

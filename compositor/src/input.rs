@@ -93,6 +93,8 @@ impl Drag {
 enum Shortcut {
 	#[cfg(feature = "standalone")]
 	Cast(Keysym, bool),
+	#[cfg(feature = "standalone")]
+	Authorize(Keysym, bool, bool),
 	Screenshot(bool),
 	Picker(Keysym, bool),
 	Lock,
@@ -112,18 +114,24 @@ impl Desktop {
 		false
 	}
 
+	#[cfg(not(feature = "standalone"))]
+	pub(super) fn authorizing(&self) -> bool {
+		false
+	}
+
 	pub fn cursor_status(&self) -> CursorImageStatus {
 		if self.locked() {
 			return CursorImageStatus::Hidden;
 		}
 		#[cfg(feature = "standalone")]
-		if self.cast_at(
-			self.seat
-				.get_pointer()
-				.unwrap()
-				.current_location()
-				.to_i32_floor(),
-		) {
+		if self.authorizing()
+			|| self.cast_at(
+				self.seat
+					.get_pointer()
+					.unwrap()
+					.current_location()
+					.to_i32_floor(),
+			) {
 			return CursorImageStatus::Named(CursorIcon::Default);
 		}
 		if let Some(picker) = &self.capture.picker {
@@ -168,6 +176,7 @@ impl Desktop {
 			|| keyboard.is_grabbed()
 			|| keyboard.current_focus().as_ref() != Some(surface.wl_surface())
 			|| self.locked()
+			|| self.authorizing()
 			|| self.showing_desktop
 			|| self
 				.windows
@@ -354,6 +363,14 @@ impl Desktop {
 			}
 			return;
 		}
+		#[cfg(feature = "standalone")]
+		if state == ButtonState::Pressed && self.authorizing() {
+			self.drag_buttons.push(button);
+			if button == LEFT {
+				self.auth_click(pointer.current_location().to_i32_floor());
+			}
+			return;
+		}
 		if self.capture.picker.is_some() {
 			if state == ButtonState::Pressed {
 				self.drag_buttons.push(button);
@@ -446,7 +463,13 @@ impl Desktop {
 	}
 
 	pub fn host_focus(&mut self, focused: bool) {
+		#[cfg(feature = "standalone")]
+		let changed = self.focused != focused;
 		self.focused = focused;
+		#[cfg(feature = "standalone")]
+		if changed {
+			self.cancel_authorization();
+		}
 		if !focused {
 			#[cfg(feature = "standalone")]
 			self.stop_cast();
@@ -517,7 +540,10 @@ impl Desktop {
 		let over_cast = self.cast_at(location.to_i32_floor());
 		#[cfg(not(feature = "standalone"))]
 		let over_cast = false;
-		let focus = if over_cast && self.drag.is_none() {
+		let focus = if self.authorizing() {
+			self.redraw |= pointer.current_location() != location;
+			None
+		} else if over_cast && self.drag.is_none() {
 			None
 		} else if let Some(picker) = &mut self.capture.picker {
 			picker.motion(location.to_i32_floor(), self.size);
@@ -590,6 +616,7 @@ impl Desktop {
 		if standalone
 			&& self.capture.picker.is_none()
 			&& !self.choosing_cast()
+			&& !self.authorizing()
 			&& !self.locked()
 			&& self.focused
 			&& (self.exclusive.is_none() || self.launcher.is_some())
@@ -640,6 +667,30 @@ impl Desktop {
 				}
 				if desktop.locked() {
 					return FilterResult::Forward;
+				}
+				#[cfg(feature = "standalone")]
+				if desktop.authorizing() {
+					if state == KeyState::Released {
+						// Only keys held before the prompt can get here. With no
+						// client focused, clear Smithay's forwarded key state.
+						return FilterResult::Forward;
+					}
+					desktop.consumed.push(code);
+					let action = if mods.logo
+						&& !mods.alt
+						&& !mods.ctrl
+						&& !mods.shift
+						&& key.modified_sym() == Keysym::space
+					{
+						Shortcut::SwitchLayout
+					} else {
+						Shortcut::Authorize(
+							key.modified_sym(),
+							mods.ctrl && !mods.alt && !mods.logo && !mods.shift,
+							!mods.ctrl && !mods.alt && !mods.logo,
+						)
+					};
+					return FilterResult::Intercept(Some(action));
 				}
 				if state == KeyState::Pressed {
 					let key = key.modified_sym();
@@ -734,6 +785,8 @@ impl Desktop {
 		match action {
 			#[cfg(feature = "standalone")]
 			Shortcut::Cast(key, ctrl) => self.cast_key(key, ctrl),
+			#[cfg(feature = "standalone")]
+			Shortcut::Authorize(key, ctrl, plain) => self.auth_key(key, ctrl, plain),
 			Shortcut::Lock => self.request_lock(),
 			Shortcut::Screenshot(interactive) => self.start_capture(interactive),
 			Shortcut::Picker(key, shift) => self.capture_key(key, shift),
@@ -817,7 +870,7 @@ impl Desktop {
 	}
 
 	pub(super) fn axis(&mut self, frame: AxisFrame) {
-		if self.capture.picker.is_some() || self.choosing_cast() {
+		if self.capture.picker.is_some() || self.choosing_cast() || self.authorizing() {
 			return;
 		}
 		self.super_tap = None;

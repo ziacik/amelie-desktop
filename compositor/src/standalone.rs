@@ -568,6 +568,10 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
 	let mut wallpaper = None;
 	if smithay_shell {
+		match super::authorization::start(&handle) {
+			Ok(agent) => server.state.desktop.agent = Some(agent),
+			Err(_) => eprintln!("Systémové overenie nie je dostupné."),
+		}
 		if let Err(error) = super::cast::start(&handle) {
 			eprintln!("Zdieľanie obrazovky nie je dostupné: {error}");
 		}

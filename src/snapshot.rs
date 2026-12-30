@@ -177,7 +177,15 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 		scale,
 	)?;
 	d.suspend_available = false;
-	use amelie_desktop::cast;
+	use amelie_desktop::{authorization as auth, cast};
+	let review = auth::Prompt {
+		stage: auth::Stage::Review,
+		action: "org.manjaro.pamac.commit",
+		message: "",
+		identity: "Správca (UID 1001)",
+		multiple: true,
+		challenge: "",
+	};
 	for (name, view, (w, h)) in [
 		(
 			"cast",
@@ -185,6 +193,20 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 			cast::CARD_SIZE,
 		),
 		("cast-stop", cast::stop(), cast::STOP_SIZE),
+		("authorize", auth::card(&review, None), auth::SIZE),
+		(
+			"authorize-input",
+			auth::card(
+				&auth::Prompt {
+					stage: auth::Stage::Secret,
+					action: "com.shellyorg.shelly.pkexec.cli",
+					multiple: false,
+					..review
+				},
+				None,
+			),
+			auth::SIZE,
+		),
 	] {
 		save_view(
 			dir.join(format!("{name}-{scale}x.png")),

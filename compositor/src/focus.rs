@@ -222,7 +222,7 @@ impl<B: 'static> Server<B> {
 				let desktop = &mut state.desktop;
 				let mut byte = [0];
 				match stream.read(&mut byte) {
-					Ok(1) if desktop.locked() => {}
+					Ok(1) if desktop.locked() || (desktop.authorizing() && byte[0] != b'L') => {}
 					Ok(1) => match byte[0] {
 						b'K' if desktop.focused && desktop.drag.is_none() => {
 							desktop.switch_layout()

@@ -65,3 +65,4 @@
 - [ADR 0063 — Restore a reused window after a manual launch](0063-focus-relaunch.md)
 - [ADR 0064 — Accept translated keywords without a default](0064-localized-keywords.md)
 - [ADR 0065 — Wait for a desktop before a scheduled wallpaper change](0065-wallpaper-timer.md)
+- [ADR 0066 — Bind system authorization to the installed login session](0066-polkit-agent.md)

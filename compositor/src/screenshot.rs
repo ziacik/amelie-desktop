@@ -171,6 +171,7 @@ impl Desktop {
 
 	pub fn start_capture(&mut self, interactive: bool) {
 		if self.locked()
+			|| self.authorizing()
 			|| !self.focused
 			|| self.capture.encoding.is_some()
 			|| !self.pressed_buttons.is_empty()

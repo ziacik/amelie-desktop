@@ -30,7 +30,7 @@ retired="$lib/amelie-desktop"
 # ai-wallpaper probes this exact executable before it saves an animated selection.
 probe="$retired/amelie-video"
 target=../amelie/amelie-video
-helpers=(wallpaper amelie-lock amelie-video amelie-still montmartre.png)
+helpers=(wallpaper amelie-polkit amelie-lock amelie-video amelie-still montmartre.png)
 
 refuse() {
 	echo "Cieľ nepatrí inštalátoru Amélie alebo bol upravený: $1" >&2
@@ -128,6 +128,7 @@ if [[ -z $root ]]; then
 	test -x /usr/bin/gio || { echo "Chýba /usr/bin/gio." >&2; exit 1; }
 	command -v jq >/dev/null || { echo "Chýba jq." >&2; exit 1; }
 	./scripts/build-video.sh
+	./scripts/build-polkit.sh
 	cargo build --locked --release --target-dir target -p amelie-compositor -p amelie-desktop --features amelie-compositor/standalone
 fi
 test -x target/release/amelie-compositor
@@ -135,6 +136,7 @@ test -x target/release/amelie-desktop
 test -x target/amelie-video
 test -x target/amelie-still
 test -x target/amelie-lock
+test -x target/amelie-polkit
 test -x session/wallpaper
 test -r assets/montmartre.png
 
@@ -144,7 +146,7 @@ if [[ -d $previous ]]; then
 fi
 "${admin[@]}" install -Dm644 /dev/null "$marker"
 "${admin[@]}" install -m755 target/release/amelie-compositor target/release/amelie-desktop "$dir/"
-"${admin[@]}" install -m755 session/wallpaper target/amelie-lock target/amelie-video target/amelie-still "$dir/"
+"${admin[@]}" install -m755 session/wallpaper target/amelie-polkit target/amelie-lock target/amelie-video target/amelie-still "$dir/"
 "${admin[@]}" install -m644 assets/montmartre.png "$dir/"
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
 for file in "${portal_files[@]}"; do

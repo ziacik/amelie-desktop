@@ -5,6 +5,7 @@ cargo fmt --manifest-path session/video/Cargo.toml --check
 cargo clippy --manifest-path session/video/Cargo.toml --locked --target-dir target/video --all-targets -- -D warnings
 cargo test --manifest-path session/video/Cargo.toml --locked --target-dir target/video
 ./scripts/build-video.sh
+./scripts/build-polkit.sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
@@ -17,7 +18,7 @@ mkdir "$repeat/empty"
 printf '<fontconfig><dir>%s/empty</dir><cachedir>%s/cache</cachedir></fontconfig>\n' "$repeat" "$repeat" > "$repeat/fonts.conf"
 FONTCONFIG_FILE="$repeat/fonts.conf" XDG_DATA_DIRS="$repeat/empty" TZ=Pacific/Honolulu AMELIE_REDUCED_MOTION=1 \
 	target/debug/amelie-desktop gallery-snapshots "$repeat"
-for name in {focus,gallery,controls,invalid,dialog,home,small,catalog,results,windows,windows-small,attached,share,answer,follow-up,plan,partial,panel,suspend,suspend-small,lock-error,cast,cast-stop}-{1,2}x.png; do
+for name in {focus,gallery,controls,invalid,dialog,home,small,catalog,results,windows,windows-small,attached,share,answer,follow-up,plan,partial,panel,suspend,suspend-small,lock-error,cast,cast-stop,authorize,authorize-input}-{1,2}x.png; do
 	cmp "target/gallery/$name" "$repeat/$name"
 done
 ./scripts/test-wallpaper.sh session/wallpaper
@@ -25,3 +26,4 @@ cargo clippy --locked -p amelie-compositor --features standalone --all-targets -
 cargo test --locked -p amelie-compositor --features standalone
 cargo build --locked -p amelie-compositor --features standalone
 ./scripts/test-standalone.sh
+./scripts/test-polkit.sh

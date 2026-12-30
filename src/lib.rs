@@ -1,4 +1,5 @@
 //! Shared Iced building blocks for Amélie surfaces.
+pub mod authorization;
 pub mod cast;
 pub mod controls;
 pub mod focus;

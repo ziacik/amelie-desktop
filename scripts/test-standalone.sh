@@ -15,7 +15,7 @@ cp -r session/amelie-portals.conf session/portals "$tmp/session/"
 portals="$DESTDIR/usr/share/xdg-desktop-portal"
 mkdir -p "$portals/portals"
 cp assets/montmartre.png "$tmp/assets/"
-cp target/amelie-{lock,still,video} "$tmp/target/"
+cp target/amelie-{lock,still,video,polkit} "$tmp/target/"
 for file in amelie-compositor amelie-desktop; do
 	ln -s "$PWD/target/debug/$file" "$tmp/target/release/$file"
 done
@@ -75,7 +75,7 @@ grep -Fxq 'Name=Amélie' "$entry"
 grep -Fxq 'Exec=/usr/local/lib/amelie/amelie-compositor --desktop' "$entry"
 test -x "$dir/amelie-desktop"
 test -x "$dir/amelie-compositor"
-for file in wallpaper amelie-lock amelie-video amelie-still; do test -x "$dir/$file"; done
+for file in wallpaper amelie-polkit amelie-lock amelie-video amelie-still; do test -x "$dir/$file"; done
 cmp assets/montmartre.png "$dir/montmartre.png"
 test "$retired/amelie-video" -ef "$dir/amelie-video"
 "$retired/amelie-video" --check

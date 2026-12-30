@@ -253,6 +253,7 @@ impl Desktop {
 			|| self.drag.is_some()
 			|| !self.popups.valid_serial(&root, serial)
 			|| self.locked()
+			|| self.authorizing()
 			|| !self.focused
 			|| self.exclusive.is_some()
 			|| self

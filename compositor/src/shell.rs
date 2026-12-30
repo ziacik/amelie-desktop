@@ -403,7 +403,7 @@ impl Desktop {
 		{
 			self.drag = None;
 		}
-		let focus = if !self.focused || self.screens.is_empty() {
+		let focus = if !self.focused || self.screens.is_empty() || self.authorizing() {
 			None
 		} else if self.locked() {
 			self.lock_keyboard_focus()

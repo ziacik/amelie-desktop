@@ -102,7 +102,10 @@ impl Desktop {
 		self.cancel_switch();
 		self.cancel_capture();
 		#[cfg(feature = "standalone")]
-		self.stop_cast();
+		{
+			self.stop_cast();
+			self.cancel_authorization();
+		}
 		self.drag = None;
 		self.cancel_focus();
 		keyboard.unset_grab(self);
@@ -328,6 +331,8 @@ impl SessionLockHandler for Desktop {
 			self.consumed.push(code);
 		}
 		let guard = self.guard.take().unwrap();
+		#[cfg(feature = "standalone")]
+		self.cancel_authorization();
 		keyboard.with_xkb_state(self, |mut state| {
 			state.set_layout(smithay::input::keyboard::Layout(guard.desktop_group))
 		});

@@ -29,7 +29,7 @@ impl Desktop {
 	}
 
 	pub(super) fn execute(&mut self, action: Action) -> Result<Outcome, ActionError> {
-		if self.locked() {
+		if self.locked() || self.authorizing() {
 			return Err(ActionError::Denied);
 		}
 		match action {
@@ -175,6 +175,7 @@ impl Desktop {
 			return Err(ActionError::StaleOutput);
 		}
 		if self.locked()
+			|| self.authorizing()
 			|| !self.focused
 			|| self.seat.get_keyboard().unwrap().is_grabbed()
 			|| self.capture.picker.is_some()

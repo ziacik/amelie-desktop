@@ -170,6 +170,7 @@ impl Desktop {
 	fn can_choose(&self) -> bool {
 		self.focused
 			&& !self.locked()
+			&& !self.authorizing()
 			&& self.exclusive.is_none()
 			&& self.launcher.is_none()
 			&& self.drag.is_none()
@@ -323,6 +324,13 @@ impl Desktop {
 			_ => return,
 		}
 		self.redraw = true;
+	}
+
+	pub(super) fn cast_stop(&self) -> Option<Rect> {
+		match self.cast.as_ref()?.phase {
+			Phase::Live { source, .. } => Some(source.stop()),
+			_ => None,
+		}
 	}
 
 	pub(super) fn cast_at(&self, p: Position) -> bool {
