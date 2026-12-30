@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A calendar event can precede the first graphical login after wake.
+# The service manager builds a fresh environment for the following ExecStart.
+set -euo pipefail
+[[ ${TRIGGER_UNIT:-} == ai-wallpaper.timer ]] || exit 0
+
+ready() {
+	local settings name value current= session= marker= display= socket
+	# Never evaluate the output or log the full manager environment.
+	settings=$(systemctl --user show-environment |
+		grep -E '^(XDG_CURRENT_DESKTOP|XDG_SESSION_DESKTOP|AMELIE_SESSION|WAYLAND_DISPLAY)=') || return 1
+	while IFS='=' read -r name value; do
+		case "$name" in
+			XDG_CURRENT_DESKTOP) current=${value,,} ;;
+			XDG_SESSION_DESKTOP) session=$value ;;
+			AMELIE_SESSION) marker=$value ;;
+			WAYLAND_DISPLAY) display=$value ;;
+		esac
+	done <<< "$settings"
+	[[ -n $display && -n ${XDG_RUNTIME_DIR:-} ]] || return 1
+	socket=$display
+	[[ $socket == /* ]] || socket="$XDG_RUNTIME_DIR/$socket"
+	[[ -S $socket && -O $socket ]] || return 1
+
+	if [[ ${socket##*/} == amelie-* ]]; then
+		[[ $marker == 1 || $session == amelie || :$current: == *:amelie:* ]]
+	else
+		# Preserve the other Wayland backends supported by ai-wallpaper.
+		[[ $current == *gnome* || $current == *cosmic* ]]
+	fi
+}
+
+day=$(date +%F)
+delay=1
+until ready; do
+	if (( delay == 1 )); then echo "Čakám na prihlásenie do pracovnej plochy."; fi
+	sleep "$delay"
+	if (( delay < 30 )); then delay=$((delay + 1)); fi
+	if [[ $(date +%F) != "$day" ]]; then
+		# Do not replay an old request alongside the next daily occurrence.
+		echo "Denná tapeta sa preskočila. Pracovná plocha nebola dostupná." >&2
+		exit 1
+	fi
+done
+echo "Relácia pre dennú tapetu je pripravená."

@@ -200,6 +200,13 @@ fn playback(mode: Mode) -> Result<()> {
 		assert!(helper.wait()?.success());
 		return Ok(());
 	}
+	if mode == Mode::Software {
+		let status = Command::new("bash")
+			.arg(repo.join("scripts/test-wallpaper-session.sh"))
+			.arg(&path)
+			.status()?;
+		assert!(status.success());
+	}
 	select("test.mp4")?;
 	observe(&mut desktop, &[0, 2, 0, 2, 0])?;
 	if accelerated {

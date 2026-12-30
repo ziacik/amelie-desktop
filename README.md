@@ -356,6 +356,16 @@ Sign in to the [updated session](#sign-in-to-amelie) for [#26](https://github.co
 4. Run `foot sleep 15 &` in a terminal. Once the new window is visible, press Super+D and wait for it to close. The desktop should stay visible. Unplug an external monitor and press Super+D. Its windows should be reachable on the first remaining monitor.
 5. Press Super+D, open Focus from the panel and press Esc. The windows stay hidden. Open Focus again and launch a new terminal. It should appear in front of the restored windows. Explicit window activation also ends Show Desktop.
 
+### Check the daily wallpaper
+
+For [#56](https://github.com/ziacik/amelie-desktop/issues/56), the [optional condition](session/ai-wallpaper.service.d/amelie-wait-desktop) is for an existing `ai-wallpaper.timer` and `ai-wallpaper.service` on a Wayland desktop with systemd 252 or newer. It keeps the original command, schedule and provider costs. If the timer catches up before login, wait for the user manager to publish a matching desktop and socket. Skip the occurrence if the local date changes first. Manual service starts bypass the wait.
+
+To opt in, copy the two files from [the drop-in directory](session/ai-wallpaper.service.d) to `~/.config/systemd/user/ai-wallpaper.service.d/` and run `systemctl --user daemon-reload`. Check `systemctl --user show ai-wallpaper.service -p DropInPaths`. To opt out, remove just `30-amelie.conf` and `amelie-wait-desktop` from that directory and reload the user manager.
+
+With the Amélie session running, Node, FFmpeg and ai-wallpaper installed, run `./scripts/test-wallpaper-user.sh`. This asks the user manager to check the condition and restore synthetic history under a temporary home. It leaves the timer and desktop selection alone. The [private playback test](compositor/src/wallpaper/tests.rs) simulates delayed readiness and checks moving pixels.
+
+For the installed test, let the existing timer fire naturally. Check `systemctl --user show ai-wallpaper.timer -p LastTriggerUSec` and `systemctl --user show ai-wallpaper.service -p Result -p ExecMainStartTimestamp -p ExecMainExitTimestamp`. Expect one run after login, a changed active selection and moving wallpaper on the desktop. Check the decoder as described below. Keep service prompts, environment values and wallpaper history private. Avoid manually restarting the generator during verification.
+
 ### Test the wallpaper
 
 Sign in to the updated **Amélie** session. The [supervisor](session/wallpaper) reads the active entry in `$XDG_CONFIG_HOME/ai-wallpaper/state.json` (by default `~/.config/ai-wallpaper/state.json`) at login and every two seconds. It only plays local files. The bundled picture works without ai-wallpaper.
