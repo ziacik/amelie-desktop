@@ -13,15 +13,7 @@ use iced::{
 use std::path::PathBuf;
 type Ui<'a> = Element<'a, Msg>;
 
-fn glyph(path: &str, size: u32) -> Ui<'static> {
-	let source = format!(
-		r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="#f5ffff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
-	);
-	svg(svg::Handle::from_memory(source.into_bytes()))
-		.width(size)
-		.height(size)
-		.into()
-}
+pub(crate) use amelie_desktop::theme::glyph;
 
 fn icon(app: &App, size: f32) -> Ui<'static> {
 	let file = app.icon.as_ref().and_then(|id| {
@@ -78,8 +70,8 @@ fn indicator(d: &Desktop, compact: bool) -> Ui<'_> {
 	let accent = d.palette.accent;
 	let mut content = row![].spacing(10).align_y(Center);
 	let icon = match value.label.as_str() {
-		"Hlasitosť" => "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
-		"Stíšené" => "M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6",
+		"Hlasitosť" => amelie_desktop::volume::SPEAKER,
+		"Stíšené" => amelie_desktop::volume::MUTED,
 		"Jas" => {
 			"M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"
 		}
@@ -188,6 +180,27 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 				.push(control("Zrušiť", "", Msg::CancelLogout))
 				.push(control("Odhlásiť sa?", "", Msg::Logout));
 		} else {
+			let gear = glyph(
+				"M9 3l1-2h4l1 2 3 2 2 1 2 4-2 2v2l2 2-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-2v-3L2 9l2-4 3 1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+				20,
+			);
+			if compact {
+				bar = bar.push(
+					tooltip(
+						flat(gear, Msg::Settings, State::default()).padding(8),
+						Type::Label.text("Nastavenia"),
+						tooltip::Position::Right,
+					)
+					.style(|_| {
+						container::background(theme::SELECTION).border(iced::border::rounded(8))
+					}),
+				);
+			} else {
+				let button = row![gear, Type::Panel.text("Nastavenia")]
+					.align_y(Center)
+					.spacing(6);
+				bar = bar.push(flat(button, Msg::Settings, State::default()).padding(8));
+			}
 			bar = bar.push(control(
 				"Zamknúť",
 				"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
@@ -232,9 +245,9 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 		&& !(tiny && (notice || d.confirm_logout))
 	{
 		let path = if volume == "Stíšené" {
-			"M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6"
+			amelie_desktop::volume::MUTED
 		} else {
-			"M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12"
+			amelie_desktop::volume::SPEAKER
 		};
 		let mut sound = row![glyph(path, 20)].spacing(6).align_y(Center);
 		if !narrow && !(notice && compact) {

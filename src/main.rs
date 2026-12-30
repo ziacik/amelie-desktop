@@ -13,6 +13,7 @@ mod gallery;
 mod grid;
 mod palette;
 mod search;
+mod settings;
 mod snapshot;
 mod ui;
 
@@ -86,10 +87,14 @@ enum Msg {
 	SwitchLayout,
 	Feedback(Option<feedback::Notice>),
 	Mute,
+	Settings,
+	SettingsOpened,
+	PanelDisconnected,
 }
 
 struct Desktop {
 	panel_channel: bool,
+	opening_settings: bool,
 	suspend_available: bool,
 	active_title: String,
 	planner: Option<Planner>,
@@ -139,21 +144,27 @@ fn panel_request(byte: u8) {
 	}
 }
 
-fn read_volume() -> Option<String> {
-	let output = Command::new("wpctl")
-		.args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
-		.env("LC_ALL", "C")
-		.output()
-		.ok()?;
-	if !output.status.success() {
-		return None;
-	}
-	let raw = String::from_utf8_lossy(&output.stdout);
-	if raw.contains("[MUTED]") {
-		return Some("Stíšené".into());
-	}
-	let volume = raw.split_whitespace().nth(1)?.parse::<f32>().ok()?;
-	Some(format!("{:.0} %", volume * 100.))
+fn open_settings() -> Task<Msg> {
+	Task::perform(
+		async {
+			let ok = tokio::task::spawn_blocking(|| {
+				use amelie_actions::{Action, DesktopId};
+				let Ok(app) = DesktopId::new(&format!("{}.desktop", amelie_desktop::SETTINGS_ID))
+				else {
+					return false;
+				};
+				Dispatcher::default()
+					.manual(Action::LaunchApp { app }, catalog::actions::execute)
+					.is_ok()
+			})
+			.await
+			.unwrap_or(false);
+			if !ok {
+				let _ = feedback::announce("Nastavenia nie sú dostupné", None);
+			}
+		},
+		|_| Msg::SettingsOpened,
+	)
 }
 
 fn panel_sample() -> Task<Msg> {
@@ -187,9 +198,10 @@ fn panel_updates() -> Task<Msg> {
 				_ => continue,
 			};
 			if tx.unbounded_send(update).is_err() {
-				break;
+				return;
 			}
 		}
+		let _ = tx.unbounded_send(Msg::PanelDisconnected);
 	});
 	Task::stream(rx)
 }
@@ -197,12 +209,29 @@ fn panel_updates() -> Task<Msg> {
 fn sound_task(toggle: bool) -> Task<Msg> {
 	Task::perform(
 		async move {
-			if toggle {
-				let _ = Command::new("wpctl")
-					.args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-					.status();
-			}
-			read_volume()
+			tokio::task::spawn_blocking(move || {
+				use amelie_desktop::audio;
+				let id = "@DEFAULT_AUDIO_SINK@";
+				if toggle {
+					audio::wpctl(&["set-mute", id, "toggle"]).ok()?;
+				}
+				let (level, muted) = audio::volume(id).ok()?;
+				if toggle {
+					let _ = if muted {
+						feedback::announce("Stíšené", None)
+					} else {
+						feedback::announce("Hlasitosť", Some(level))
+					};
+				}
+				Some(if muted {
+					"Stíšené".into()
+				} else {
+					format!("{level} %")
+				})
+			})
+			.await
+			.ok()
+			.flatten()
 		},
 		Msg::Volume,
 	)
@@ -227,6 +256,7 @@ impl Desktop {
 		Self {
 			mode,
 			panel_channel: false,
+			opening_settings: false,
 			suspend_available: false,
 			active_title: String::new(),
 			planner: None,
@@ -474,9 +504,25 @@ impl Desktop {
 						_ => {}
 					}
 				}
+				if self.panel_channel
+					&& let Some(n) = &notice
+					&& let Some(cue) = amelie_desktop::volume::Cue::from_notice(&n.label, n.percent)
+				{
+					panel_request(cue.byte());
+					self.feedback = None;
+					return Task::none();
+				}
 				self.feedback = notice;
 			}
 			Msg::Mute => return sound_task(true),
+			Msg::Settings
+				if self.panel_channel && self.mode == Mode::Panel && !self.opening_settings =>
+			{
+				self.opening_settings = true;
+				return open_settings();
+			}
+			Msg::SettingsOpened => self.opening_settings = false,
+			Msg::PanelDisconnected if self.panel_channel => return iced::exit(),
 			Msg::Toggle if self.panel_channel && self.mode == Mode::Panel => {
 				self.confirm_logout = false;
 				panel_request(b'F');
@@ -733,13 +779,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 		"panel" | "smithay-panel" => Mode::Panel,
 		"launcher" | "fixture" | "codex" | "smithay-focus" => Mode::Launcher,
 		"gallery" if args.len() == 0 => return gallery::run(),
+		"settings" if args.len() == 0 => return settings::run(),
 		"gallery-snapshots" if args.len() == 1 => {
 			return gallery::save(PathBuf::from(args.next().unwrap()));
 		}
 		"snapshot" => return snapshot::save(args.next().ok_or("Missing output PNG path")?),
 		"--help" | "-h" => {
 			println!(
-				"amelie-desktop [preview | panel [OUTPUT] | launcher | snapshot FILE.png | gallery | gallery-snapshots DIR]"
+				"amelie-desktop [preview | panel [OUTPUT] | launcher | settings | snapshot FILE.png | gallery | gallery-snapshots DIR]"
 			);
 			return Ok(());
 		}

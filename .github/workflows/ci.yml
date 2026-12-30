@@ -17,6 +17,7 @@ jobs:
       - run: ./scripts/check.sh
       - run: dbus-run-session -- ./scripts/test-video.sh
       - run: ./scripts/test-cast.sh
+      - run: ./scripts/test-audio.sh
       - uses: actions/upload-artifact@v4
         with:
           name: preview

@@ -445,6 +445,7 @@ pub fn save(dir: PathBuf) -> Result<(), Box<dyn Error>> {
 	load_fonts();
 	let gallery = Gallery::fixed();
 	for scale in [1, 2] {
+		crate::settings::samples(&dir, scale)?;
 		snapshot::shell(&dir, scale)?;
 		let mut controls = Gallery {
 			sound: Some(Sound::default()),

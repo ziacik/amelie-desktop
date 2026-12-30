@@ -1,12 +1,11 @@
 //! Trusted controls painted above clients and omitted from a shared frame.
 use crate::{
 	controls::{Control, State},
-	screenshot::Bitmap,
 	theme::{self, *},
 };
 use iced::{
 	Alignment::Center,
-	Color, Element, Fill, Size,
+	Element, Fill,
 	widget::{column, container, row, space},
 };
 
@@ -106,18 +105,6 @@ pub fn stop() -> Element<'static, ()> {
 	.center_y(STOP_SIZE.1 as f32)
 	.style(theme::panel)
 	.into()
-}
-
-pub fn render(view: Element<'_, ()>, size: (i32, i32)) -> Result<Bitmap, &'static str> {
-	theme::load_fonts();
-	let pixels = crate::rasterize(
-		view,
-		&iced_theme(ACCENT),
-		Size::new(size.0 as u32, size.1 as u32),
-		1,
-		Color::TRANSPARENT,
-	)?;
-	Ok(Bitmap { size, pixels })
 }
 
 #[cfg(test)]

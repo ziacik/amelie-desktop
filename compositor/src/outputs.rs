@@ -90,6 +90,7 @@ impl Desktop {
 					s.output != *output || output.current_mode() != Some(*mode)
 				}) {
 			self.stop_cast();
+			self.hide_volume();
 			self.cancel_authorization();
 		}
 		self.cancel_switch();

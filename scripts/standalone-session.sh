@@ -24,6 +24,7 @@ menu="$root/usr/share/wayland-sessions"
 dir="$lib/amelie"
 marker="$dir/.amelie-v1"
 entry="$menu/amelie.desktop"
+settings="$root/usr/local/share/applications/org.amelie.Settings.desktop"
 portals="$root/usr/share/xdg-desktop-portal"
 portal_files=(amelie-portals.conf portals/amelie.portal)
 retired="$lib/amelie-desktop"
@@ -59,6 +60,10 @@ elif [[ -e $probe && ! -f $retired/.amelie-session-v1 ]]; then
 	refuse "$probe"
 fi
 [[ ! -L $entry && ( ! -e $entry || -f $entry ) ]] || refuse "$entry"
+[[ ! -L $settings && ! -L ${settings%/*} ]] || refuse "$settings"
+if [[ -e $settings ]]; then
+	[[ -f $marker && -f $settings ]] && cmp -s session/org.amelie.Settings.desktop "$settings" || refuse "$settings"
+fi
 for path in "$portals" "$portals/portals"; do
 	[[ ! -L $path && ( ! -e $path || -d $path ) ]] || refuse "$path"
 done
@@ -75,6 +80,7 @@ if [[ $1 == uninstall ]]; then
 		[[ -f $marker ]] && known_entry || refuse "$entry"
 	fi
 	[[ -f $marker ]] || exit 0
+	"${admin[@]}" rm -f -- "$settings"
 	"${admin[@]}" rm -f -- "${portal_files[@]/#/$portals/}"
 	if [[ -L $probe ]]; then
 		"${admin[@]}" rm -- "$probe"
@@ -149,6 +155,7 @@ fi
 "${admin[@]}" install -m755 session/wallpaper target/amelie-polkit target/amelie-lock target/amelie-video target/amelie-still "$dir/"
 "${admin[@]}" install -m644 assets/montmartre.png "$dir/"
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
+"${admin[@]}" install -Dm644 session/org.amelie.Settings.desktop "$settings"
 for file in "${portal_files[@]}"; do
 	"${admin[@]}" install -Dm644 "session/$file" "$portals/$file"
 done

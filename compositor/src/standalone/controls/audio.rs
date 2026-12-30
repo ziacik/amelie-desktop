@@ -1,5 +1,6 @@
 use super::Feedback;
-use std::{io, process::Command};
+use amelie_desktop::audio::{parse_volume as state, wpctl};
+use std::io;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Audio {
@@ -10,31 +11,7 @@ pub(super) enum Audio {
 }
 
 pub(super) fn adjust(action: Audio) -> io::Result<Feedback> {
-	change(action, |args| {
-		let output = Command::new("/usr/bin/timeout")
-			.args(["-k", "1", "2", "/usr/bin/wpctl"])
-			.args(args)
-			.env("LC_ALL", "C")
-			.output()?;
-		if !output.status.success() {
-			return Err(io::Error::other(format!(
-				"wpctl {}: {}",
-				args[0], output.status
-			)));
-		}
-		String::from_utf8(output.stdout).map_err(io::Error::other)
-	})
-}
-
-fn state(raw: &str) -> io::Result<(u32, bool)> {
-	let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-	let value = raw.trim().strip_prefix("Volume: ").ok_or_else(invalid)?;
-	let level = value.strip_suffix(" [MUTED]").unwrap_or(value);
-	let volume = level.parse::<f64>().map_err(|_| invalid())?;
-	if !volume.is_finite() || volume < 0. {
-		return Err(invalid());
-	}
-	Ok(((volume * 100.).round() as u32, level != value))
+	change(action, wpctl)
 }
 
 fn change(

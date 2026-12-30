@@ -5,6 +5,17 @@ use iced::{
 };
 use std::time::Duration;
 
+pub fn glyph<M: 'static>(path: &str, size: u32) -> iced::Element<'static, M> {
+	use iced::widget::svg;
+	let source = format!(
+		r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="#f5ffff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+	);
+	svg(svg::Handle::from_memory(source.into_bytes()))
+		.width(size)
+		.height(size)
+		.into()
+}
+
 pub const SURFACE: Color = color!(0x10232a);
 pub const CARD: Color = color!(0x1b333c);
 pub const SELECTION: Color = color!(0x25414a);

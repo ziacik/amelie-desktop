@@ -66,3 +66,4 @@
 - [ADR 0064 — Accept translated keywords without a default](0064-localized-keywords.md)
 - [ADR 0065 — Wait for a desktop before a scheduled wallpaper change](0065-wallpaper-timer.md)
 - [ADR 0066 — Bind system authorization to the installed login session](0066-polkit-agent.md)
+- [ADR 0067 — Open Settings as a native application and verify audio changes](0067-sound-settings.md)

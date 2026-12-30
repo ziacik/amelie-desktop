@@ -2,6 +2,8 @@
 
 Accepted · [#38](https://github.com/ziacik/amelie-desktop/issues/38) · Extends [ADR 0029](0029-brightness.md)
 
+[ADR 0067](0067-sound-settings.md) supersedes the location of audio feedback in the installed session.
+
 ## Rationale
 
 The panel already uses WirePlumber. The [controls worker](../../compositor/src/standalone/controls.rs) can reuse its queue, seat cancellation and repeat timing for audio. Resolving a default separately for each command could change one device and report the level of another.

@@ -1,4 +1,5 @@
 //! Shared Iced building blocks for Amélie surfaces.
+pub mod audio;
 pub mod authorization;
 pub mod cast;
 pub mod controls;
@@ -7,6 +8,25 @@ pub mod screenshot;
 pub mod suspend;
 pub mod switcher;
 pub mod theme;
+pub mod volume;
+
+pub const SETTINGS_ID: &str = "org.amelie.Settings";
+pub const SETTINGS_SIZE: iced::Size<u32> = iced::Size::new(840, 540);
+
+pub fn render_overlay(
+	view: iced::Element<'_, ()>,
+	size: (i32, i32),
+) -> Result<screenshot::Bitmap, &'static str> {
+	theme::load_fonts();
+	let pixels = crate::rasterize(
+		view,
+		&theme::iced_theme(theme::ACCENT),
+		Size::new(size.0 as u32, size.1 as u32),
+		1,
+		Color::TRANSPARENT,
+	)?;
+	Ok(screenshot::Bitmap { size, pixels })
+}
 
 use iced::advanced::renderer::{Headless, Style};
 use iced::{Color, Font, Renderer, Size, Theme, mouse};

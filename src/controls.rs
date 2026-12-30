@@ -58,6 +58,7 @@ impl State {
 /// focus target when navigating with Tab. Native text editing stays in Iced.
 pub struct Control<M> {
 	state: State,
+	surface_keys: bool,
 	focus: M,
 	enter: M,
 	leave: M,
@@ -75,10 +76,18 @@ impl<M: Clone + 'static> Control<M> {
 		}
 		Self {
 			state,
+			surface_keys: false,
 			focus,
 			enter,
 			leave,
 		}
+	}
+
+	/// Let the surface handle batched keys against its latest focus. Preserve
+	/// pointer bindings and the visible keyboard outline.
+	pub fn surface_keys(mut self) -> Self {
+		self.surface_keys = true;
+		self
 	}
 
 	fn bind(
@@ -89,7 +98,7 @@ impl<M: Clone + 'static> Control<M> {
 		let bound = Element::new(Binding {
 			content,
 			focus: (!self.state.disabled).then_some(self.focus),
-			focused: self.state.focused,
+			focused: self.state.focused && !self.surface_keys,
 			key,
 		});
 		mouse_area(bound)
@@ -258,6 +267,16 @@ impl<M: Clone + 'static> Control<M> {
 		value: u8,
 		change: impl Fn(u8) -> M + Copy + 'static,
 	) -> Element<'static, M> {
+		let label = self.state.label(label);
+		self.slider_with(label, value, change)
+	}
+
+	pub fn slider_with(
+		self,
+		label: Element<'static, M>,
+		value: u8,
+		change: impl Fn(u8) -> M + Copy + 'static,
+	) -> Element<'static, M> {
 		let state = self.state;
 		let value = value.min(100);
 		let track = slider(0..=100, value, change)
@@ -279,7 +298,7 @@ impl<M: Clone + 'static> Control<M> {
 			.text(format!("{value} %"))
 			.width(56)
 			.align_x(iced::alignment::Horizontal::Right);
-		let line = row![state.label(label), track, percent]
+		let line = row![label, track, percent]
 			.align_y(Center)
 			.spacing(theme::INSET)
 			.padding([0., theme::INSET]);
@@ -306,13 +325,7 @@ pub fn menu<M: Clone + 'static>(
 	selected: usize,
 	choose: impl Fn(usize) -> M,
 ) -> Element<'static, M> {
-	let enabled: Vec<_> = items
-		.iter()
-		.filter(|(_, c)| !c.state.disabled)
-		.map(|(_, c)| c.focus.clone())
-		.collect();
-	let mut list = column![].spacing(theme::UNIT);
-	let mut position = 0;
+	let mut rows = Vec::new();
 	for (index, (label, control)) in items.into_iter().enumerate() {
 		let mut line = row![control.state.label(label), space().width(Fill)].align_y(Center);
 		if index == selected {
@@ -324,6 +337,24 @@ pub fn menu<M: Clone + 'static>(
 					}),
 			);
 		}
+		rows.push((line.into(), control));
+	}
+	menu_rows(rows, choose)
+}
+
+/// Custom device and navigation rows use the same keyboard model as a text menu.
+pub fn menu_rows<M: Clone + 'static>(
+	items: Vec<(Element<'static, M>, Control<M>)>,
+	choose: impl Fn(usize) -> M,
+) -> Element<'static, M> {
+	let enabled: Vec<_> = items
+		.iter()
+		.filter(|(_, c)| !c.state.disabled)
+		.map(|(_, c)| c.focus.clone())
+		.collect();
+	let mut list = column![].spacing(theme::UNIT);
+	let mut position = 0;
+	for (index, (line, control)) in items.into_iter().enumerate() {
 		let action = choose(index);
 		let next = enabled.get(position + 1).or(enabled.first()).cloned();
 		let previous = enabled
@@ -333,20 +364,16 @@ pub fn menu<M: Clone + 'static>(
 		let first = enabled.first().cloned();
 		let last = enabled.last().cloned();
 		position += usize::from(!control.state.disabled);
-		list = list.push(
-			control.action(
-				line.into(),
-				action.clone(),
-				false,
-				move |key, repeat| match key {
+		list =
+			list.push(
+				control.action(line, action.clone(), false, move |key, repeat| match key {
 					Named::ArrowDown => next.clone(),
 					Named::ArrowUp => previous.clone(),
 					Named::Home => first.clone(),
 					Named::End => last.clone(),
 					_ => activate(key, repeat, &action),
-				},
-			),
-		);
+				}),
+			);
 	}
 	list.into()
 }

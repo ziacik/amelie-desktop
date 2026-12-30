@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Nastavenia
+GenericName=Nastavenia Amélie
+Comment=Výber zariadení, hlasitosť zvuku a mikrofón
+Exec=/usr/local/lib/amelie/amelie-desktop settings
+TryExec=/usr/local/lib/amelie/amelie-desktop
+Icon=preferences-system
+StartupWMClass=org.amelie.Settings
+Terminal=false
+OnlyShowIn=X-Amelie;
+Categories=Settings;DesktopSettings;
+Keywords=zvuk;hlasitosť;reproduktor;slúchadlá;mikrofón;vstup;výstup;settings;sound;audio;

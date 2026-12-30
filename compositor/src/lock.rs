@@ -104,6 +104,7 @@ impl Desktop {
 		#[cfg(feature = "standalone")]
 		{
 			self.stop_cast();
+			self.hide_volume();
 			self.cancel_authorization();
 		}
 		self.drag = None;

@@ -212,6 +212,10 @@ impl<B: 'static> Server<B> {
 	pub fn launch_panel(&mut self) -> super::Result<()> {
 		use calloop::{Interest, Mode, PostAction, generic::Generic};
 		use std::io::{self, Read};
+		#[cfg(feature = "standalone")]
+		if self.state.desktop.volume.is_none() {
+			self.state.desktop.volume = Some(crate::volume::Volume::start(&self.events.handle())?);
+		}
 		let (channel, pid) = self.shell_child("smithay-panel")?;
 		channel.set_nonblocking(true)?;
 		let output = channel.try_clone()?;
@@ -230,6 +234,12 @@ impl<B: 'static> Server<B> {
 						b'L' => desktop.request_lock(),
 						#[cfg(feature = "standalone")]
 						b'S' => desktop.request_suspend(),
+						#[cfg(feature = "standalone")]
+						b if !b.is_ascii_uppercase() => {
+							if let Some(cue) = amelie_desktop::volume::Cue::decode(b) {
+								desktop.show_volume(cue)
+							}
+						}
 						b'F' => desktop.launch_focus = true,
 						b'Q' if desktop.focused && desktop.exclusive.is_none() => {
 							desktop.quit = true

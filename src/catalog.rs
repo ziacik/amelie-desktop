@@ -108,7 +108,12 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 	let matches = |list: Vec<&str>| {
 		desktop
 			.split(':')
-			.any(|d| !d.is_empty() && list.contains(&d))
+			// Amelie is the installed login name. A desktop file uses the
+			// vendor prefix until that name is registered by freedesktop.
+			.any(|d| {
+				!d.is_empty()
+					&& (list.contains(&d) || (d == "Amelie" && list.contains(&"X-Amelie")))
+			})
 	};
 	let mut apps = Vec::new();
 	for e in entries {
@@ -232,6 +237,30 @@ mod tests {
 		)
 		.unwrap()
 	}
+	#[test]
+	fn registered_alias_is_specific_to_amelie_and_applies_to_both_visibility_rules() {
+		let visible = |desktop| {
+			collect(
+				vec![
+					entry("only", "Settings", "OnlyShowIn=X-Amelie;"),
+					entry("except", "Other", "NotShowIn=X-Amelie;"),
+				],
+				&[],
+				desktop,
+			)
+		};
+		for desktop in ["Amelie", "X-Amelie", "GNOME:Amelie"] {
+			let apps = visible(desktop);
+			assert_eq!(apps.len(), 1);
+			assert_eq!(apps[0].name, "Settings");
+		}
+		for desktop in ["GNOME", "AmelieExtra", ""] {
+			let apps = visible(desktop);
+			assert_eq!(apps.len(), 1);
+			assert_eq!(apps[0].name, "Other");
+		}
+	}
+
 	#[test]
 	fn visibility_and_overrides() {
 		let apps = collect(

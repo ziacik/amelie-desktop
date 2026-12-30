@@ -19,6 +19,8 @@ mod standalone;
 mod switcher;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "standalone")]
+mod volume;
 #[cfg(any(feature = "standalone", test))]
 mod wallpaper;
 
@@ -109,6 +111,8 @@ struct Desktop {
 	cast: Option<cast::Cast>,
 	#[cfg(feature = "standalone")]
 	agent: Option<authorization::Agent>,
+	#[cfg(feature = "standalone")]
+	volume: Option<volume::Volume>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	cursor: CursorImageStatus,
@@ -307,6 +311,12 @@ fn render_scene(
 		None
 	};
 	#[cfg(feature = "standalone")]
+	let volume = if overlays.is_some() {
+		desktop.volume_element(renderer, viewport)?
+	} else {
+		None
+	};
+	#[cfg(feature = "standalone")]
 	let notice = if overlays.is_some() {
 		desktop.lock_notice(renderer, viewport)?
 	} else {
@@ -377,6 +387,9 @@ fn render_scene(
 		}
 		draw_render_elements(&mut frame, 1., &authorization, &damage)?;
 		draw_render_elements(&mut frame, 1., &casting, &damage)?;
+		if let Some(volume) = volume {
+			draw_render_elements(&mut frame, 1., &[volume], &damage)?;
+		}
 	}
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
 	#[cfg(feature = "standalone")]
@@ -474,8 +487,30 @@ impl<B: 'static> Server<B> {
 	fn dispatch(&mut self) -> Result<()> {
 		self.clients.flush_clients()?;
 		let timeout = self.state.desktop.capture.timeout();
+		#[cfg(feature = "standalone")]
+		let timeout = timeout
+			.into_iter()
+			.chain(
+				self.state
+					.desktop
+					.volume
+					.as_ref()
+					.and_then(volume::Volume::timeout),
+			)
+			.min();
 		self.events.dispatch(timeout, &mut self.state)?;
 		self.state.desktop.expire_notice();
+		#[cfg(feature = "standalone")]
+		if self
+			.state
+			.desktop
+			.volume
+			.as_ref()
+			.and_then(volume::Volume::timeout)
+			.is_some_and(|t| t.is_zero())
+		{
+			self.state.desktop.hide_volume();
+		}
 		self.state.desktop.publish_windows();
 		if std::mem::take(&mut self.state.desktop.launch_focus)
 			&& let Some(mode) = self.state.desktop.focus_mode
@@ -684,6 +719,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		cast: None,
 		#[cfg(feature = "standalone")]
 		agent: None,
+		#[cfg(feature = "standalone")]
+		volume: None,
 		seats,
 		seat,
 		cursor: CursorImageStatus::default_named(),

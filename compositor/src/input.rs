@@ -468,6 +468,7 @@ impl Desktop {
 		self.focused = focused;
 		#[cfg(feature = "standalone")]
 		if changed {
+			self.hide_volume();
 			self.cancel_authorization();
 		}
 		if !focused {

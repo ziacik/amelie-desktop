@@ -44,6 +44,25 @@ fn committed_geometry(surface: &ToplevelSurface) -> Rect {
 	})
 }
 
+// An app ID is only a cosmetic hint. It confers no shell role or access.
+fn prefers_center(surface: &ToplevelSurface) -> bool {
+	with_states(surface.wl_surface(), |states| {
+		states
+			.data_map
+			.get::<XdgToplevelSurfaceData>()
+			.is_some_and(|data| {
+				data.lock().unwrap().app_id.as_deref() == Some(amelie_desktop::SETTINGS_ID)
+			})
+	})
+}
+
+fn settings_rect(area: Extent) -> Rect {
+	let size = amelie_desktop::SETTINGS_SIZE;
+	let w = area.w.min(size.width as i32);
+	let h = area.h.min(size.height as i32);
+	Rect::new(((area.w - w) / 2, (area.h - h) / 2).into(), (w, h).into())
+}
+
 impl Mapped {
 	pub fn committed_bounds(&self, area: Extent) -> Rect {
 		let bounds = self.bounds(area);
@@ -135,6 +154,7 @@ impl Desktop {
 		// Read client hints before Smithay locks the surface for the pending state.
 		let limits = hints(surface);
 		let dialog = window.is_none() && self.mapped_parent(surface).is_some();
+		let center = window.is_none() && prefers_center(surface);
 		surface.with_pending_state(|state| {
 			let Some(screen) = self.target_screen(state, window) else {
 				return;
@@ -155,6 +175,8 @@ impl Desktop {
 					.size
 			} else if state.states.contains(State::Maximized) {
 				screen.area.size
+			} else if center {
+				settings_rect(screen.area.size).size
 			} else {
 				geometry::initial(screen.area.size, 0).size
 			});
@@ -356,7 +378,11 @@ impl Desktop {
 					placement,
 					fullscreen: state.states.contains(State::Fullscreen),
 					restore_output: None,
-					floating: geometry::initial(size, slot),
+					floating: if parent.is_none() && prefers_center(&window) {
+						settings_rect(size)
+					} else {
+						geometry::initial(size, slot)
+					},
 					committed_geometry: committed_geometry(&window),
 					resize: None,
 					minimized: false,

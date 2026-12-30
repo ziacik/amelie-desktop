@@ -1396,17 +1396,17 @@ fn smithay_session_panel_opens_focus_confirms_logout_and_locks() {
 	drop((first, second, gtk));
 	wait(&mut server, &|d| d.windows.len() == 1);
 	assert_active(&server.state.desktop, id);
-	click(&mut server, 290.);
+	click(&mut server, 402.); // after Nastavenia and Zamknúť
 	let start = Instant::now();
 	wait(&mut server, &|_| {
 		start.elapsed() > Duration::from_millis(300)
 	});
 	assert!(!server.state.desktop.quit);
-	click(&mut server, 290.);
+	click(&mut server, 290.); // the confirmation replaces all session actions
 	wait(&mut server, &|d| d.quit);
 	// The test server has no hardware run loop. Keep it alive for a panel lock.
 	server.state.desktop.quit = false;
-	click(&mut server, 180.);
+	click(&mut server, 312.);
 	wait(&mut server, &|d| d.locked());
 	let d = &server.state.desktop;
 	assert!(!d.quit && !d.launch_focus);

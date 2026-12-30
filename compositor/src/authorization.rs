@@ -6,7 +6,7 @@ use crate::{
 };
 use amelie_desktop::{
 	authorization::{self as ui, Choice, Prompt, Stage},
-	cast::render,
+	render_overlay as render,
 	screenshot::Bitmap,
 };
 use calloop::{LoopHandle, channel};

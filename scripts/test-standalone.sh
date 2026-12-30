@@ -7,10 +7,13 @@ export DESTDIR="$tmp/root"
 menu="$DESTDIR/usr/share/wayland-sessions"
 lib="$DESTDIR/usr/local/lib"
 entry="$menu/amelie.desktop"
+settings="$DESTDIR/usr/local/share/applications/org.amelie.Settings.desktop"
 dir="$lib/amelie"
 mkdir -p "$tmp/assets" "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$menu"
 cp scripts/standalone-session.sh "$tmp/scripts/"
 cp session/amelie.desktop session/wallpaper "$tmp/session/"
+cp session/org.amelie.Settings.desktop "$tmp/session/"
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate session/org.amelie.Settings.desktop; fi
 cp -r session/amelie-portals.conf session/portals "$tmp/session/"
 portals="$DESTDIR/usr/share/xdg-desktop-portal"
 mkdir -p "$portals/portals"
@@ -49,6 +52,11 @@ test -f "$menu/amelie-smithay.desktop"
 test ! -e "$dir"
 touch "$trial/.amelie-standalone-v1"
 run install
+cmp session/org.amelie.Settings.desktop "$settings"
+echo custom >> "$settings"
+if run install || run uninstall; then exit 1; fi
+grep -qx custom "$settings"
+cp session/org.amelie.Settings.desktop "$settings"
 cmp session/amelie-portals.conf "$portals/amelie-portals.conf"
 cmp session/portals/amelie.portal "$portals/portals/amelie.portal"
 echo custom >> "$portals/portals/amelie.portal"
@@ -95,7 +103,7 @@ if "$dir/amelie-compositor" --standalone --refresh 0 2> error; then exit 1; fi
 grep -Fq 'Hz' error
 run uninstall
 run uninstall
-[[ ! -e $dir && ! -e $entry && ! -L $retired/amelie-video ]]
+[[ ! -e $dir && ! -e $entry && ! -e $settings && ! -L $retired/amelie-video ]]
 [[ ! -e $portals/amelie-portals.conf && ! -e $portals/portals/amelie.portal ]]
 grep -qx unrelated "$portals/gnome-portals.conf"
 test -f "$retired/keep"

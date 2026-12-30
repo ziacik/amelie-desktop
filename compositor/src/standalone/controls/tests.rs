@@ -1,4 +1,5 @@
 use super::*;
+mod settings;
 use KeyState::{Pressed, Released};
 use std::{fs, os::unix::fs::PermissionsExt};
 

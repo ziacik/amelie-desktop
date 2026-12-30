@@ -145,10 +145,11 @@ fn paint(
 			s.rect.size.w,
 			s.rect.size.h
 		);
-		let render = |active| cast::render(cast::card(app, &label, active), CARD_SIZE);
+		let render =
+			|active| amelie_desktop::render_overlay(cast::card(app, &label, active), CARD_SIZE);
 		cards.push([render(false)?, render(true)?]);
 	}
-	let stop = cast::render(cast::stop(), STOP_SIZE)?;
+	let stop = amelie_desktop::render_overlay(cast::stop(), STOP_SIZE)?;
 	lease
 		.events
 		.send(Event::Painted(lease.clone(), cards, stop))

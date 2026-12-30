@@ -465,11 +465,21 @@ After `./scripts/standalone-session.sh install`, sign in to **Amélie** and open
 2. Toggle Num Lock twice. After each press, use keypad 1. Expect `1` with the LED on and End with it off. Check Scroll Lock too if the keyboard and layout support it.
 3. With Caps Lock on, reconnect a keyboard or switch to another VT and back. Check that the indicator matches typing immediately. If two keyboards are connected, toggle on one and check both.
 
+### Check sound settings
+
+For [#49](https://github.com/ziacik/amelie-desktop/issues/49), use PipeWire, WirePlumber, `pw-dump` and `wpctl`. [Install and sign in](#sign-in-to-amelie) again. Open **Nastavenia** from the panel gear or press Super and type `nastavenia`. The [Settings window](src/settings.rs) controls the running audio server. For development, `target/debug/amelie-desktop settings` opens the same window and any changes affect your current session. The F2 gallery stays local to the example.
+
+1. Pause playback and finish calls. Record the original input, output, levels and mute states with `wpctl status` and `wpctl get-volume` for `@DEFAULT_AUDIO_SINK@` and `@DEFAULT_AUDIO_SOURCE@`. Connect a second output. Open **Zvuk** and press Tab. Move the outline with the arrows. The check and **Vybrané** must stay with the original output until Enter. Confirm and compare the default in `wpctl status`. Start quiet playback on the default route to verify the physical output.
+2. Tab to the slider. Use the arrows in one-point steps, drag with the mouse and press a hardware volume key. At 60% unmuted, one volume-up step should show 65% in Settings, the panel and the temporary bottom display. The outline stays on the slider. Tab to **Stíšiť výstup** and press Space. Verify the panel and `wpctl`.
+3. Click **Mikrofón**, select a different available input and check the input slider and mute toggle independently. Disconnect the selected device. Verify that Settings follows the new default or shows a missing device. Restore the original devices, levels and mute states. Record the hardware route before and after the change without private identifiers.
+
+Run `./scripts/test-audio.sh` for the [isolated check](compositor/src/standalone/controls/tests/settings.rs). It uses a private session bus, temporary home, policy manager, PipeWire server and four virtual devices. No hardware monitor runs. Compare `target/sound-browse.png`, `target/sound-volume.png` and `target/sound-microphone.png` with the [approved reference](docs/design/surfaces/README.md). The gallery includes wide, compact and offline states at both scales.
+
 ### Test audio keys
 
 With WirePlumber running, rerun `./scripts/standalone-session.sh install` and sign in to **Amélie**. For [#38](https://github.com/ziacik/amelie-desktop/issues/38), compare `wpctl get-volume @DEFAULT_AUDIO_SINK@` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@` before and after each step. Pause playback and close calls before checking limits and microphone mute.
 
-1. With a terminal focused, tap volume up and down. Expect **Hlasitosť** and steps of five percentage points within 0–100%. Hold each key. The panel updates until release, hides the indicator about 1.4 seconds later and leaves typing in the terminal.
+1. With a terminal focused, tap volume up and down. Expect steps of five percentage points within 0–100%. Hold each key. The panel updates until release. The bottom indicator disappears about 1.4 seconds later and typing stays in the terminal.
 2. Hold speaker mute. Expect **Stíšené** once. Change volume while muted and check that mute stays on. Hold microphone mute and verify only the input changes. Press each key again and compare **Hlasitosť** and **Mikrofón zapnutý** with the reported states. A muted input shows **Mikrofón vypnutý**.
 3. Switch the default output and check that only the new output changes on the next step. Switch away from the session while holding volume down, release it and return. Verify that repeating stopped. If a device is absent, its key must leave the desktop responsive without showing a successful change. Restore the original devices, levels and mute states.
 
