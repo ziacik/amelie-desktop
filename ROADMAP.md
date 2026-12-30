@@ -35,7 +35,7 @@ Prioritize daily use in Amélie across milestone boundaries. Check each change i
 7. **Codex** · [Typed app and window actions #30](https://github.com/ziacik/amelie-desktop/issues/30) → [General desktop proposals #31](https://github.com/ziacik/amelie-desktop/issues/31) → [Conversational answers #32](https://github.com/ziacik/amelie-desktop/issues/32) → [Multi-step requests #33](https://github.com/ziacik/amelie-desktop/issues/33)
 8. **Screen sharing** · [Portal and PipeWire #48](https://github.com/ziacik/amelie-desktop/issues/48)
 9. **Daily-use fixes** · [Restore minimized Nautilus on relaunch from Focus #55](https://github.com/ziacik/amelie-desktop/issues/55) → [Detect Amélie when the systemd timer runs ai-wallpaper #56](https://github.com/ziacik/amelie-desktop/issues/56)
-10. **Daily use (M5)** · [Settings and sound #49](https://github.com/ziacik/amelie-desktop/issues/49) → [Network and Bluetooth #50](https://github.com/ziacik/amelie-desktop/issues/50) → [Notifications #51](https://github.com/ziacik/amelie-desktop/issues/51) → [Power profiles #52](https://github.com/ziacik/amelie-desktop/issues/52) → [Evaluate fuzzy search in Focus #58](https://github.com/ziacik/amelie-desktop/issues/58) → [Latency, memory and battery #53](https://github.com/ziacik/amelie-desktop/issues/53)
+10. **Daily use (M5)** · [Settings and sound #49](https://github.com/ziacik/amelie-desktop/issues/49) → [Network and Bluetooth #50](https://github.com/ziacik/amelie-desktop/issues/50) → [Project a monitor to a Miracast TV or projector #60](https://github.com/ziacik/amelie-desktop/issues/60) → [Notifications #51](https://github.com/ziacik/amelie-desktop/issues/51) → [Power profiles #52](https://github.com/ziacik/amelie-desktop/issues/52) → [Evaluate fuzzy search in Focus #58](https://github.com/ziacik/amelie-desktop/issues/58) → [Latency, memory and battery #53](https://github.com/ziacik/amelie-desktop/issues/53)
 11. **Workspace tools (M6)** · [Evaluate scoped options #54](https://github.com/ziacik/amelie-desktop/issues/54) → [Explore AI wallpaper generation and regeneration from Focus #57](https://github.com/ziacik/amelie-desktop/issues/57)
 
 Keep [the suspend trial](README.md#test-suspend-and-resume) opt-in until the physical lock checks pass. Multi-step requests require #31.
@@ -60,7 +60,7 @@ First try finding and opening a recent CV with synthetic files. Verify that deny
 | M2 · Native desktop and actions | A nested session runs real clients. Direct window switching and arrangement work offline. Test the proposal and permission contract separately with a fixture and one optional provider. |
 | M3 · Amélie UI | A deterministic gallery and shared controls reproduce the chosen direction in panel and Focus. Can overlap M2 after design selection. |
 | M4 · Standalone session | GDM, input, displays, clipboard, drag and drop, lock, suspend, wallpapers, screenshots and screen sharing work on hardware. Keep one [Amélie login entry](docs/decisions/0033-login-menu.md). |
-| M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Measure latency, memory and battery. |
+| M5 · Daily use | Settings, networking, Bluetooth, sound, notifications and power management pass daily-use checks. Verify wireless projection on a Miracast receiver. Measure latency, memory and battery. |
 | M6 · Workspace tools | Evaluate an edge shelf, opt-in project restore, contextual actions and editable automation rules. |
 
 ## Long-term direction
