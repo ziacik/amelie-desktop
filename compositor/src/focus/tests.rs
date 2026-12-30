@@ -105,7 +105,7 @@ fn local_focus_search() -> Result<()> {
 			root.display()
 		),
 	)?;
-	let search = |server: &mut Server<()>| -> Result<TestClient> {
+	let open = |server: &mut Server<()>| -> Result<TestClient> {
 		let (channel, input) = UnixStream::pair()?;
 		let client = TestClient(
 			Command::new(
@@ -126,6 +126,10 @@ fn local_focus_search() -> Result<()> {
 		);
 		server.attach_focus(channel, client.0.id())?;
 		wait(server, |d| d.exclusive.is_some());
+		Ok(client)
+	};
+	let search = |server: &mut Server<()>| -> Result<TestClient> {
+		let client = open(server)?;
 		for key in [41, 31, 27, 26] {
 			chord(&mut server.state.desktop, &[key]);
 		}
@@ -227,5 +231,19 @@ fn local_focus_search() -> Result<()> {
 	chord(&mut server.state.desktop, &[116]); // Down to the separate app row.
 	chord(&mut server.state.desktop, &[36]);
 	wait(&mut server, |d| closed(d) && root.join("launch").exists());
+	// A localized-only Keywords field used to drop this app both at search
+	// time and during the final lookup before GIO started the desktop file.
+	fs::write(
+		root.join("applications/org.test.store.desktop"),
+		format!(
+			"[Desktop Entry]\nType=Application\nName=Software\nKeywords[sk]=Obchod;\nStartupWMClass=test-store\nExec=/usr/bin/touch {}/store\n",
+			root.display()
+		),
+	)?;
+	let _focus = open(&mut server)?;
+	for key in [28, 26, 39, 28, 20, 39, 28, 32, 27, 26, 36] {
+		chord(&mut server.state.desktop, &[key]);
+	} // test-store, Enter
+	wait(&mut server, |d| closed(d) && root.join("store").exists());
 	Ok(())
 }

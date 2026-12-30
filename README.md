@@ -244,6 +244,10 @@ Use Super in the [updated Amélie session](#sign-in-to-amelie) or F7 in the [off
 4. Repeat with a short-lived terminal, for example `foot -a firefox -T Inbox sleep 15 &`. When it exits, expect **Vybrané okno už nie je dostupné.** Enter must leave the other windows alone. Remove the selection and choose again. While Focus stays open, a new window with the same title must have a different number.
 5. Check the [title-only preference](#test-the-window-switcher) and a narrow output. The query stays fixed while the cards scroll. Selecting windows keeps titles, handles and previews local. Ctrl+Enter starts a separate [proposal flow](#try-codex-with-chatgpt).
 
+### Find Pamac in Focus
+
+On Manjaro, type `pamac`, `pamac-manager` or **Pridanie alebo odstránenie softvéru**. [Focus](src/catalog.rs) includes the manager even if its desktop file supplies only translated keywords. It still hides the separate installer marked `NoDisplay`. For a read-only check on a machine with Pamac installed, run `cargo test --locked -p amelie-desktop installed_pamac_search -- --ignored --nocapture`. This opens no applications. Authorizing package changes is a [separate task](https://github.com/ziacik/amelie-desktop/issues/64).
+
 ### Test reopening Files
 
 For [#55](https://github.com/ziacik/amelie-desktop/issues/55), open a single Nautilus window and minimize it. Open a terminal in front. Press Super, search for `nautilus`, move down to **Otvoriť aplikáciu** and press Enter. The same window should come to the front. Press Ctrl+L and type a folder path. Check that the text appears in Files. Repeat with the window card and a pinned Files tile. Ctrl+N on the application should still open a separate window when the installed entry offers that action.

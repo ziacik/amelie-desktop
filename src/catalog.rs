@@ -60,7 +60,47 @@ pub fn installed() -> Vec<App> {
 	let mut langs = xdg::get_languages_from_env();
 	langs.extend(["sk_SK".into(), "sk".into()]);
 	let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-	collect(xdg::desktop_entries(&langs), &langs, &desktop)
+	let entries = xdg::Iter::new(xdg::default_paths())
+		.filter_map(|path| read_entry(path, &langs))
+		.collect();
+	collect(entries, &langs, &desktop)
+}
+
+fn read_entry(path: PathBuf, langs: &[String]) -> Option<xdg::DesktopEntry> {
+	let mut source = std::fs::read_to_string(&path).ok()?;
+	match xdg::DesktopEntry::from_str(&path, &source, Some(langs)) {
+		Ok(entry) => Some(entry),
+		Err(xdg::DecodeError::KeyDoesNotExist) => {
+			// Some launchers ship only translated Keywords. Supply an empty
+			// fallback in memory and leave all other parsing to the library.
+			let offset = missing_keywords(&source)?;
+			source.insert_str(offset, "Keywords=\n");
+			xdg::DesktopEntry::from_str(path, &source, Some(langs)).ok()
+		}
+		Err(_) => None,
+	}
+}
+
+fn missing_keywords(source: &str) -> Option<usize> {
+	let mut main = false;
+	let mut first = None;
+	let mut offset = 0;
+	for line in source.split_inclusive('\n') {
+		match xdg::parse_line(line.trim_end()).ok()? {
+			xdg::Line::Group(name) => main = name == "Desktop Entry",
+			xdg::Line::Entry(key, _) if main => {
+				if key.trim() == "Keywords" {
+					return None;
+				}
+				if key.starts_with("Keywords[") && key.ends_with(']') {
+					first.get_or_insert(offset);
+				}
+			}
+			_ => {}
+		}
+		offset += line.len();
+	}
+	first
 }
 
 fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> Vec<App> {
@@ -92,9 +132,10 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 			continue;
 		};
 		let terms = fold(&format!(
-			"{} {} {} {}",
+			"{} {} {} {} {}",
 			name,
 			e.id(),
+			e.startup_wm_class().unwrap_or_default(),
 			e.generic_name(langs).unwrap_or_default(),
 			e.keywords(langs).unwrap_or_default().join(" ")
 		));
@@ -222,6 +263,78 @@ mod tests {
 		assert_eq!(search(&apps, "AMELIE"), [1, 0]);
 		assert_eq!(search(&apps, "plocha   amé"), [1]);
 		assert!(search(&apps, "foobar").is_empty());
+	}
+
+	#[test]
+	fn localized_only_keywords_keep_visibility_and_launch_identity() {
+		let dir = tempfile::tempdir().unwrap();
+		let path = dir.path().join("org.test.Store.desktop");
+		let langs = ["sk".to_owned()];
+		let read = |flags: &str| {
+			let source = format!(
+				"[Desktop Entry]\r\nType=Application\r\nName=Store\r\nName[sk]=Softvér\r\n\
+				 Keywords[de]=Paket;\r\nKeywords[sk]=Aktualizácie;Obchod;\r\n\
+				 Exec=/usr/bin/true --private\r\nStartupWMClass=test-store\r\n{flags}\r\n\
+				 Actions=updates;\r\n[Desktop Action updates]\r\nName=Update\r\nExec=/usr/bin/true\r\n"
+			);
+			std::fs::write(&path, &source).unwrap();
+			let entry = read_entry(path.clone(), &langs);
+			assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+			entry
+		};
+		let apps = collect(vec![read("").unwrap()], &langs, "Amelie");
+		assert_eq!(apps[0].name, "Softvér");
+		assert_eq!(apps[0].path, path);
+		assert_eq!(
+			apps[0].desktop_id().unwrap().as_str(),
+			"org.test.Store.desktop"
+		);
+		for query in [
+			"test-store",
+			"aktualizacie",
+			"Softvér obchod",
+			"org.test.store",
+		] {
+			assert_eq!(search(&apps, query), [0], "{query}");
+		}
+		for query in ["Paket", "--private", "/usr/bin/true"] {
+			assert!(search(&apps, query).is_empty());
+		}
+		for flags in [
+			"NoDisplay=true",
+			"Hidden=true",
+			"OnlyShowIn=Other;",
+			"NotShowIn=Amelie;",
+			"TryExec=/missing/amelie-test",
+		] {
+			let entries = vec![read(flags).unwrap(), entry("org.test.Store", "System", "")];
+			assert!(collect(entries, &langs, "Amelie").is_empty(), "{flags}");
+		}
+		assert!(read("GenericName[sk]=iné").is_none());
+		assert!(read("invalid line").is_none());
+		assert!(missing_keywords("[Desktop Entry]\nKeywords=x;\nKeywords[sk]=y;").is_none());
+		assert!(missing_keywords("[Desktop Action other]\nKeywords[sk]=y;").is_none());
+	}
+
+	#[test]
+	#[ignore = "requires the installed Manjaro Pamac desktop files"]
+	fn installed_pamac_search() {
+		let apps = installed();
+		let lookup = |q: &str| {
+			let found = search(&apps, q);
+			for &i in &found {
+				println!("{q}: {} ({})", apps[i].name, apps[i].id);
+			}
+			found
+		};
+		let i = apps
+			.iter()
+			.position(|a| a.id == "org.manjaro.pamac.manager")
+			.expect("missing Pamac manager");
+		assert!(lookup("pamac").contains(&i));
+		assert!(lookup(&apps[i].name).contains(&i));
+		assert!(lookup("pamac-manager").contains(&i));
+		assert!(apps.iter().all(|app| app.id != "pamac-installer"));
 	}
 
 	#[test]
