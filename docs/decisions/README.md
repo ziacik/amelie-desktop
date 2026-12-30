@@ -62,3 +62,4 @@
 - [ADR 0060 — Keep app sandboxing optional at launch](0060-app-launch.md)
 - [ADR 0061 — Request suspend only behind the confirmed session lock](0061-guarded-suspend.md)
 - [ADR 0062 — Share one live monitor through the desktop portal](0062-portal-sharing.md)
+- [ADR 0063 — Restore a reused window after a manual launch](0063-focus-relaunch.md)

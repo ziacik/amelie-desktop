@@ -4,6 +4,25 @@ use amelie_actions::{Action, ActionError, Outcome, Output, OutputId, Side, Windo
 use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
 
 impl Desktop {
+	pub(super) fn reused_window(&self, window: WindowId, app_id: &str, owner: u32) -> bool {
+		use smithay::reexports::wayland_server::Resource;
+		let mut matches = self
+			.windows
+			.iter()
+			.filter(|w| snapshot(w).is_some_and(|s| s.app_id.as_deref() == Some(app_id)));
+		let Some(w) = matches.next() else {
+			return false;
+		};
+		w.id == window
+			&& w.minimized
+			&& matches.next().is_none()
+			&& w.surface
+				.wl_surface()
+				.client()
+				.and_then(|c| c.get_credentials(&self.clients).ok())
+				.is_some_and(|c| c.pid > 0 && c.pid as u32 == owner)
+	}
+
 	pub fn manual(&mut self, action: Action) -> Result<Outcome, ActionError> {
 		let dispatcher = self.dispatcher.clone();
 		dispatcher.manual(action, |action| self.execute(action))

@@ -61,7 +61,7 @@ The [amelie-actions crate](actions/src/lib.rs) defines the shared Rust contract.
 3. The shell displays the exact target and permits cancellation. The dispatcher derives caller identity from the trusted entry point, checks the grant, session state and target lifetime, then consumes a one-use approval for the agent mutation.
 4. The compositor performs the same operation as a manual activation. Report success only after focus and stacking agree. On stale target, denial or timeout show the actual state and allow a fresh selection. Never retry a mutation blindly.
 
-The [resource owners](docs/decisions/0056-desktop-operations.md) recheck XDG visibility, seat state and live targets at execution. Each operation reports what its owner can confirm. A launch can reuse an existing window. A client can commit new buffers after the compositor sets placement.
+The [resource owners](docs/decisions/0056-desktop-operations.md) recheck XDG visibility, seat state and live targets at execution. Each operation reports what its owner can confirm. The [shared launch path](src/catalog/actions.rs) resolves both ordinary launches and advertised actions by desktop file ID. A [manual relaunch](docs/decisions/0063-focus-relaunch.md) can restore a single minimized window after matching the service owner to the Wayland client. A client can commit new buffers after the compositor sets placement.
 
 The [dispatcher](actions/src/dispatcher.rs) has separate manual and agent entry points. The shell controls discovery, title access and mutation independently. Apply the [approval lifecycle](docs/decisions/0012-approvals.md) at the point of execution.
 

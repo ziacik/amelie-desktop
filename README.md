@@ -244,6 +244,12 @@ Use Super in the [updated Amélie session](#sign-in-to-amelie) or F7 in the [off
 4. Repeat with a short-lived terminal, for example `foot -a firefox -T Inbox sleep 15 &`. When it exits, expect **Vybrané okno už nie je dostupné.** Enter must leave the other windows alone. Remove the selection and choose again. While Focus stays open, a new window with the same title must have a different number.
 5. Check the [title-only preference](#test-the-window-switcher) and a narrow output. The query stays fixed while the cards scroll. Selecting windows keeps titles, handles and previews local. Ctrl+Enter starts a separate [proposal flow](#try-codex-with-chatgpt).
 
+### Test reopening Files
+
+For [#55](https://github.com/ziacik/amelie-desktop/issues/55), open a single Nautilus window and minimize it. Open a terminal in front. Press Super, search for `nautilus`, move down to **Otvoriť aplikáciu** and press Enter. The same window should come to the front. Press Ctrl+L and type a folder path. Check that the text appears in Files. Repeat with the window card and a pinned Files tile. Ctrl+N on the application should still open a separate window when the installed entry offers that action.
+
+With Nautilus, foot and the [standalone dependencies](#sign-in-to-amelie) installed, run `./scripts/test-nautilus.sh`. It uses a temporary home, private session bus and a virtual display. The [test](compositor/src/focus/tests/nautilus.rs) checks that a background launch leaves the window minimized and types a folder name into the restored window.
+
 ### Test the window switcher
 
 1. [Install the updated session and sign in](#sign-in-to-amelie). Open three overlapping windows with distinct titles, A, B and C in that order. Start in C on a wide display. Hold Alt and press Tab. Expect **Otvorené okná**, **2 z 3**, a mint outline and a check on B. C should still be in front and named in the panel.

@@ -1,3 +1,5 @@
+#[cfg(feature = "standalone")]
+mod nautilus;
 mod proposals;
 use super::*;
 use crate::{

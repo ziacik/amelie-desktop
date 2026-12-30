@@ -3,6 +3,12 @@ use super::{App, installed};
 use amelie_actions::{Action, ActionError, Application, DesktopId, Dispatcher, Outcome};
 use std::process::{Command, Stdio};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+	Open,
+	NewWindow,
+}
+
 impl App {
 	pub fn desktop_id(&self) -> Result<DesktopId, ActionError> {
 		// freedesktop-desktop-entry returns the ID without its final suffix.
@@ -23,18 +29,95 @@ impl App {
 		self.categories.iter().any(|c| c == category)
 	}
 
-	pub fn launch(&self, dispatcher: &Dispatcher) -> Result<(), String> {
+	/// Only an ordinary manual launch may hand off to a reused window.
+	pub fn launch(&self, dispatcher: &Dispatcher, mode: Launch) -> Result<Option<String>, String> {
+		let mut bus = None;
 		self.desktop_id()
-			.and_then(|app| dispatcher.manual(Action::LaunchApp { app }, execute))
-			.map(|_| ())
+			.and_then(|app| {
+				dispatcher.manual(Action::LaunchApp { app }, |action| {
+					let Action::LaunchApp { app } = action else {
+						return Err(ActionError::UnknownAction);
+					};
+					let apps = installed();
+					let entry = launch_entry(&app, &apps, mode)?;
+					if mode == Launch::Open && entry.dbus {
+						bus = Some(entry.id.clone());
+					}
+					Ok(Outcome::LaunchAccepted { app })
+				})
+			})
+			.map(|_| bus)
 			.map_err(|error| match error {
 				ActionError::MissingApp => {
 					"Aplikácia už nie je dostupná. Otvor Focus znova.".into()
 				}
 				ActionError::LauncherUnavailable => "Spúšťač aplikácií GIO nie je dostupný.".into(),
+				_ if mode == Launch::NewWindow => {
+					format!("Nepodarilo sa otvoriť nové okno aplikácie {}.", self.name)
+				}
 				_ => format!("Nepodarilo sa spustiť aplikáciu {}.", self.name),
 			})
 	}
+}
+
+// Single point for launch policy. Only the current, visible XDG entry can
+// supply a path, working directory or advertised action.
+pub(super) fn launch_entry<'a>(
+	app: &DesktopId,
+	apps: &'a [App],
+	mode: Launch,
+) -> Result<&'a App, ActionError> {
+	let entry = apps
+		.iter()
+		.find(|entry| app.as_str().strip_suffix(".desktop") == Some(entry.id.as_str()))
+		.ok_or(ActionError::MissingApp)?;
+	match mode {
+		Launch::Open => {
+			let status = Command::new("gio")
+				.stdin(Stdio::null())
+				.arg("launch")
+				.arg(&entry.path)
+				.status()
+				.map_err(|_| ActionError::LauncherUnavailable)?;
+			if !status.success() {
+				return Err(ActionError::LaunchFailed);
+			}
+		}
+		Launch::NewWindow => {
+			let Some([program, args @ ..]) = entry.new_window.as_deref() else {
+				return Err(ActionError::LaunchFailed);
+			};
+			let mut command = Command::new(program);
+			if let Some(path) = &entry.directory {
+				command.current_dir(path);
+			}
+			let mut child = command
+				.args(args)
+				.stdin(Stdio::null())
+				.spawn()
+				.map_err(|_| ActionError::LaunchFailed)?;
+			std::thread::spawn(move || {
+				let _ = child.wait();
+			});
+		}
+	}
+	Ok(entry)
+}
+
+/// A client-selected app ID alone is insufficient. Ask the session bus for
+/// the actual owner without activating an absent service.
+pub async fn owner(name: &str) -> Option<u32> {
+	let lookup = async {
+		let bus = zbus::Connection::session().await.ok()?;
+		let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
+		dbus.get_connection_unix_process_id(name.try_into().ok()?)
+			.await
+			.ok()
+	};
+	tokio::time::timeout(std::time::Duration::from_millis(500), lookup)
+		.await
+		.ok()
+		.flatten()
 }
 
 pub fn execute(action: Action) -> Result<Outcome, ActionError> {
@@ -54,23 +137,7 @@ fn execute_in(action: Action, apps: Vec<App>) -> Result<Outcome, ActionError> {
 				.collect(),
 		)),
 		Action::LaunchApp { app } => {
-			// Recheck visibility, overrides and TryExec after the review. Do not
-			// fall back to a name, StartupWMClass or a client-supplied app ID.
-			let entry = apps
-				.into_iter()
-				.find(|entry| app.as_str().strip_suffix(".desktop") == Some(entry.id.as_str()))
-				.ok_or(ActionError::MissingApp)?;
-			// Only GIO interprets the desktop entry, including field codes and
-			// D-Bus activation. Its sole operand is the locally discovered path.
-			let status = Command::new("gio")
-				.stdin(Stdio::null())
-				.arg("launch")
-				.arg(entry.path)
-				.status()
-				.map_err(|_| ActionError::LauncherUnavailable)?;
-			if !status.success() {
-				return Err(ActionError::LaunchFailed);
-			}
+			launch_entry(&app, &apps, Launch::Open)?;
 			Ok(Outcome::LaunchAccepted { app })
 		}
 		_ => Err(ActionError::UnknownAction),

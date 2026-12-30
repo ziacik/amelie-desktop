@@ -162,6 +162,20 @@ impl Preview {
 				desktop.remove_layer(&overlay);
 				desktop.manual(Action::ActivateWindow { window })?;
 			}
+			Request::Relaunch {
+				handle,
+				app_id,
+				owner,
+			} => {
+				// GIO has already accepted the launch. Restore only the same
+				// minimized toplevel, still unique and owned by the bus service.
+				let window = self.resolve(handle)?;
+				if desktop.reused_window(window, &app_id, owner) {
+					Self::check(desktop, window)?;
+					desktop.remove_layer(&overlay);
+					desktop.manual(Action::ActivateWindow { window })?;
+				}
+			}
 			Request::Propose(operation, selection) => {
 				return self.propose(desktop, operation, selection);
 			}

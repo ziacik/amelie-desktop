@@ -75,6 +75,12 @@ pub enum Arrangement {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
 	Activate(Handle),
+	/// Successful explicit application launch. Never issued for Ctrl+N or a provider.
+	Relaunch {
+		handle: Handle,
+		app_id: String,
+		owner: u32,
+	},
 	Thumbnails(Vec<Thumbnail>),
 	/// An explicit set of candidates. An empty set never widens the scope.
 	Propose(Operation, Vec<Handle>),

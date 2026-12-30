@@ -47,6 +47,7 @@ enum Msg {
 	Windows(Vec<Window>),
 	PresentCards(Vec<Thumbnail>),
 	Activate(Handle),
+	Launched(Handle, String, Option<u32>),
 	Attach(Vec<Handle>),
 	Detach,
 	NewWindow,
@@ -282,7 +283,7 @@ impl Desktop {
 	}
 
 	fn search(&mut self, query: String) {
-		self.local.quick_enter = false;
+		self.local.pending = None;
 		self.cancel_proposal();
 		self.confirm_hover = false;
 		self.catalog = false;
@@ -303,7 +304,7 @@ impl Desktop {
 		self.conversation = None;
 		self.cancel_proposal();
 		self.open = false;
-		self.local.quick_enter = false;
+		self.local.pending = None;
 		if self.mode == Mode::Launcher {
 			return iced::exit();
 		}
@@ -331,6 +332,18 @@ impl Desktop {
 			Msg::DismissFocus => return self.close(),
 			Msg::Proposed(id, plan) => return self.proposed(id, plan),
 			Msg::Planned(reply) => return self.planned(reply),
+			Msg::Launched(handle, app_id, pid)
+				if self.open && matches!(self.proposal, Proposal::Sending(None)) =>
+			{
+				return match pid {
+					Some(owner) => self.request(Request::Relaunch {
+						handle,
+						app_id,
+						owner,
+					}),
+					None => self.close(),
+				};
+			}
 			Msg::Advance(id) => return self.advance(id),
 			_ if matches!(self.proposal, Proposal::Sending(_)) => {}
 			Msg::Close if matches!(&self.proposal,Proposal::Progress(p) if p.active()) => {
@@ -399,7 +412,7 @@ impl Desktop {
 			}
 			Msg::Ask if self.local.stale && self.local.attached.is_some() => {}
 			Msg::Ask if self.open && !self.waiting && matches!(self.proposal, Proposal::Idle) => {
-				self.local.quick_enter = false;
+				self.local.pending = None;
 				self.confirm_hover = false;
 				return self.ask();
 			}
@@ -580,7 +593,7 @@ impl Desktop {
 					&& !self.local.received
 					&& !self.query.trim().is_empty()
 				{
-					self.local.quick_enter = true;
+					self.local.pending = Some(search::Pending::FirstMatch);
 					return Task::none();
 				}
 				match self.target(self.selected) {
@@ -593,31 +606,46 @@ impl Desktop {
 				return self.request(Request::Activate(handle));
 			}
 			Msg::NewWindow if self.open && !self.local.stale => {
+				self.local.pending = None;
 				if let Some(app) = self.selected_app() {
-					return self.launch(app, true);
+					return self.launch(app, catalog::actions::Launch::NewWindow);
 				}
 				self.error = Some("Vyber aplikáciu, ktorá ponúka nové okno.".into());
 			}
-			Msg::Open(app) if self.open => return self.launch(app, false),
+			Msg::Open(app) if self.open => {
+				if self.connection.is_some() && !self.local.received {
+					self.local.pending = Some(search::Pending::Open(app));
+				} else {
+					return self.launch(app, catalog::actions::Launch::Open);
+				}
+			}
 			_ => {}
 		}
 		Task::none()
 	}
 
-	fn launch(&mut self, app: usize, new_window: bool) -> Task<Msg> {
+	fn launch(&mut self, app: usize, mode: catalog::actions::Launch) -> Task<Msg> {
 		let Some(app) = self.apps.get(app) else {
 			self.error = Some("Aplikácia už nie je dostupná. Otvor Focus znova.".into());
 			return Task::none();
 		};
-		let result = if new_window {
-			app.open_new()
-		} else {
-			app.launch(&self.dispatcher)
-		};
-		match result {
-			Ok(()) => {
+		match app.launch(&self.dispatcher, mode) {
+			Ok(bus) => {
 				if self.mode == Mode::Launcher {
 					app.record_launch();
+				}
+				if let Some(app_id) = bus
+					&& self.connection.is_some()
+					&& let Some(handle) = self.local.single_window(&app_id)
+				{
+					self.proposal = Proposal::Sending(None);
+					return Task::perform(
+						async move {
+							let owner = catalog::actions::owner(&app_id).await;
+							Msg::Launched(handle, app_id, owner)
+						},
+						std::convert::identity,
+					);
 				}
 				self.close()
 			}

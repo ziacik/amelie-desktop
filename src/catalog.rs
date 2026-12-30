@@ -6,7 +6,6 @@ use std::{
 	collections::HashSet,
 	env,
 	path::{Path, PathBuf},
-	process::Command,
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -30,6 +29,7 @@ pub struct App {
 	pub name: String,
 	pub icon: Option<String>,
 	path: PathBuf,
+	dbus: bool,
 	new_window: Option<Vec<String>>,
 	directory: Option<PathBuf>,
 	key: String,
@@ -113,6 +113,7 @@ fn collect(entries: Vec<xdg::DesktopEntry>, langs: &[String], desktop: &str) -> 
 			terms,
 			icon: e.icon().map(str::to_owned),
 			new_window: new_window_action(&e),
+			dbus: e.dbus_activatable(),
 			directory: e.path().filter(|p| !p.is_empty()).map(PathBuf::from),
 			path: e.path,
 		});
@@ -176,25 +177,6 @@ pub fn search(apps: &[App], input: &str) -> Vec<usize> {
 impl App {
 	pub fn supports_new_window(&self) -> bool {
 		self.new_window.is_some()
-	}
-
-	pub fn open_new(&self) -> Result<(), String> {
-		let Some([program, args @ ..]) = self.new_window.as_deref() else {
-			return Err("Aplikácia neponúka nové okno.".into());
-		};
-		let mut command = Command::new(program);
-		if let Some(path) = &self.directory {
-			command.current_dir(path);
-		}
-		let mut child = command
-			.args(args)
-			.stdin(std::process::Stdio::null())
-			.spawn()
-			.map_err(|_| format!("Nepodarilo sa otvoriť nové okno aplikácie {}.", self.name))?;
-		std::thread::spawn(move || {
-			let _ = child.wait();
-		});
-		Ok(())
 	}
 }
 
@@ -275,6 +257,25 @@ mod tests {
 	}
 
 	#[test]
+	fn stale_advertised_actions_cannot_bypass_the_current_entry() {
+		let old = collect(
+			vec![entry(
+				"test",
+				"Probe",
+				"Actions=new-window;\n[Desktop Action new-window]\nName=New window\nExec=/usr/bin/true",
+			)],
+			&[],
+			"",
+		);
+		assert!(old[0].supports_new_window());
+		let id = old[0].desktop_id().unwrap();
+		for flags in ["", "Hidden=true", "TryExec=/no-such-directory/program"] {
+			let current = collect(vec![entry("test", "Probe", flags)], &[], "");
+			assert!(actions::launch_entry(&id, &current, actions::Launch::NewWindow).is_err());
+		}
+	}
+
+	#[test]
 	fn new_window_only_uses_an_advertised_desktop_action() {
 		let dir = tempfile::tempdir().unwrap();
 		let marker = dir.path().join("new window");
@@ -295,10 +296,17 @@ mod tests {
 			&[],
 			"",
 		);
-		assert!(apps[1].open_new().is_err());
-		assert!(apps[2].open_new().is_err());
+		let run = |index: usize| {
+			actions::launch_entry(
+				&apps[index].desktop_id().unwrap(),
+				&apps,
+				actions::Launch::NewWindow,
+			)
+		};
+		assert!(run(1).is_err());
+		assert!(run(2).is_err());
 		assert!(!marker.exists());
-		apps[0].open_new().unwrap();
+		run(0).unwrap();
 		for _ in 0..100 {
 			if marker.exists() {
 				break;

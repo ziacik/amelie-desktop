@@ -208,7 +208,7 @@ impl Desktop {
 	}
 
 	pub fn navigate(&mut self, step: isize, vertical: bool) -> Task<Msg> {
-		self.local.quick_enter = false;
+		self.local.pending = None;
 		let len = self.result_count();
 		if len == 0 {
 			return Task::none();

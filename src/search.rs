@@ -12,6 +12,12 @@ pub enum Target {
 	App(usize),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Pending {
+	FirstMatch,
+	Open(usize),
+}
+
 #[derive(Default)]
 pub struct Local {
 	pub live: Vec<Window>,
@@ -19,7 +25,7 @@ pub struct Local {
 	pub attached: Option<Attachment>,
 	pub stale: bool,
 	pub received: bool,
-	pub quick_enter: bool,
+	pub pending: Option<Pending>,
 }
 
 pub struct Group {
@@ -36,6 +42,12 @@ pub struct Attachment {
 }
 
 impl Local {
+	pub fn single_window(&self, app_id: &str) -> Option<Handle> {
+		let mut matching = self.live.iter().filter(|w| w.app_id == app_id);
+		let handle = matching.next()?.handle;
+		matching.next().is_none().then_some(handle)
+	}
+
 	pub fn count(&self) -> usize {
 		self.groups.last().map_or(0, |g| g.start + g.items.len())
 	}
@@ -152,8 +164,16 @@ impl Desktop {
 		let first = !self.local.received;
 		self.local.received = true;
 		self.local.live = windows;
+		let pending = self
+			.local
+			.pending
+			.take()
+			.filter(|_| first && matches!(self.proposal, Proposal::Idle));
 		if self.conversation.is_some() {
 			return Task::none();
+		}
+		if let Some(Pending::Open(app)) = pending {
+			return self.update(Msg::Open(app));
 		}
 		if self.query.trim().is_empty() && self.local.attached.is_none() {
 			return Task::none();
@@ -178,10 +198,7 @@ impl Desktop {
 		{
 			self.cancel_proposal();
 		}
-		if first
-			&& std::mem::take(&mut self.local.quick_enter)
-			&& matches!(self.proposal, Proposal::Idle)
-		{
+		if pending == Some(Pending::FirstMatch) {
 			return self.update(Msg::Run);
 		}
 		if matches!(self.proposal, Proposal::Idle) {
@@ -319,6 +336,29 @@ mod tests {
 	}
 
 	#[test]
+	fn early_app_selection_is_distinct_from_a_card_and_can_be_cancelled() {
+		let mut d = Desktop::with_apps(
+			Mode::Launcher,
+			vec![App::sample("org.test.Example")],
+			Home::default(),
+		);
+		let (tx, rx) = std::sync::mpsc::sync_channel(4);
+		d.connection = Some(tx);
+		let _ = d.update(Msg::Open(0));
+		assert_eq!(d.local.pending, Some(Pending::Open(0)));
+		assert!(d.open && d.error.is_none());
+		d.search("new query".into());
+		let _ = d.update(Msg::Windows(vec![window(1, "org.test.Example", "Example")]));
+		assert_eq!(d.local.pending, None);
+		assert!(rx.try_recv().is_err() && d.error.is_none());
+		assert_eq!(d.local.single_window("org.test.Example"), Some(Handle(1)));
+		assert_eq!(d.local.single_window("org.test.example"), None);
+		assert_eq!(d.local.single_window("Example"), None);
+		d.local.live.push(window(2, "org.test.Example", "Other"));
+		assert_eq!(d.local.single_window("org.test.Example"), None);
+	}
+
+	#[test]
 	fn quick_enter_waits_for_the_first_window_list_instead_of_launching_the_app() {
 		let mut d =
 			Desktop::with_apps(Mode::Preview, vec![App::sample("Firefox")], Home::default());
@@ -342,7 +382,7 @@ mod tests {
 		d.connection = Some(tx);
 		d.search("fire".into());
 		let _ = d.update(Msg::Run);
-		assert!(d.local.quick_enter);
+		assert_eq!(d.local.pending, Some(Pending::FirstMatch));
 		let _ = d.update(Msg::Close);
 		let _ = d.update(Msg::Windows(vec![window(1, "firefox", "Inbox")]));
 		assert!(rx.try_recv().is_err());
