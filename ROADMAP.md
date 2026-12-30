@@ -37,7 +37,13 @@ Prioritize daily use in Amélie across milestone boundaries. Check each change i
 
 Keep [the suspend trial](README.md#test-suspend-and-resume) opt-in until the physical lock checks pass. Multi-step requests require #31.
 
-**Paused**
+### M5 · Codex tools in Focus
+
+After [Settings #49](https://github.com/ziacik/amelie-desktop/issues/49), take up [scoped Codex tools #59](https://github.com/ziacik/amelie-desktop/issues/59). Start with the [permission design](VISION.md#codex-tools-in-focus). Trace what leaves the device, test which limits Amélie can enforce and record the decision before enabling tools. Evaluate Codex App Server and MCP separately. Split out implementation issues as the design develops.
+
+First try finding and opening a recent CV with synthetic files. Verify that denying access stops the search, ambiguous matches stay local and a replaced file cannot inherit approval. Keep the existing provider restrictions wherever isolation remains unproven.
+
+### Paused
 
 - [XDG activation #45](https://github.com/ziacik/amelie-desktop/issues/45). Revisit when a specific workflow needs a focus handoff. Opening a link alone may not mean the user wants to switch applications.
 - [Drag and drop #46](https://github.com/ziacik/amelie-desktop/issues/46). Revisit when a daily workflow needs it.

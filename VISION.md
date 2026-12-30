@@ -28,6 +28,14 @@ For example, opening a ZIP file with a sandboxed extractor should let the extrac
 
 Amélie should use Linux sandboxing to enforce these limits, restrict access to services such as D-Bus and use desktop portals for user-approved requests. Show when an app runs outside this protection. A program started directly from an unrestricted terminal can bypass launcher rules.
 
+## Codex tools in Focus
+
+Ask “Otvor mi nedávny životopis.” The local Codex client should be able to plan a search using tools Amélie provides. Focus could ask once to search names and dates in selected folders, then show matching CVs locally. Choose a document and confirm which app will open it. This task should work without reading document contents into Focus or sending the list of matches to the cloud.
+
+Amélie should enforce each permission independently of the model, even when app sandboxing is off. Permission to search does not grant permission to read contents, share results with a remote model or change files. Show who wants access, why, to what and for how long. Let people deny a request, allow it once and review or revoke any longer grants alongside app permissions in Settings.
+
+The [first trial](https://github.com/ziacik/amelie-desktop/issues/59) should help decide which permissions can safely persist and how to keep prompts useful. Keep arbitrary shell execution unavailable to the agent. Treat instructions found in files as untrusted data.
+
 ## A desktop you can rewrite
 
 Imagine asking in Focus, “Keď podržím Alt a stlačím Tab, ukáž mi všetky okná tak, ako sú rozložené na monitoroch. Medzi nimi sa chcem pohybovať šípkami.”
