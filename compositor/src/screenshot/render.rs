@@ -21,6 +21,15 @@ use smithay::{
 };
 
 impl Desktop {
+	#[cfg(feature = "standalone")]
+	pub(crate) fn read_monitor(
+		&self,
+		renderer: &mut GlesRenderer,
+		rect: Rect,
+	) -> Result<RgbaImage> {
+		self.read_pixels(renderer, Target::area(rect))
+	}
+
 	pub(super) fn read_pixels(
 		&self,
 		renderer: &mut GlesRenderer,

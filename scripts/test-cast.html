@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="sk">
+<meta charset="utf-8">
+<title>Amélie · test zdieľania</title>
+<style>
+  :root { background: #10232a; color: #f5ffff; font: 18px system-ui; color-scheme: dark }
+  body { min-height: 90vh; display: grid; place-content: center; text-align: center; margin: auto; max-width: 760px }
+  button { background: #75efd0; color: #10232a; border: 0; border-radius: 13px; font: inherit; font-weight: bold; padding: 18px 36px; cursor: pointer }
+  video { max-height: 55vh; margin: auto; max-width: 90vw }
+  button:disabled { background: #b2ccce; cursor: default }
+</style>
+<h1>Skúška zdieľania obrazovky</h1>
+<p>Ukážka zostane v tomto okne. Stránka nič neukladá ani neodosiela.</p>
+<button id="start">Vybrať obrazovku</button>
+<p id="status" role="status">Na druhom monitore otvor okno a vyber jeho obrazovku.</p>
+<video muted autoplay playsinline></video>
+<script>
+  const start = document.querySelector("button");
+  const statusText = document.querySelector("#status");
+  const video = document.querySelector("video");
+  function reset(message) {
+    statusText.textContent = message;
+    video.srcObject = null;
+    start.disabled = false;
+  }
+  start.onclick = async () => {
+    start.disabled = true;
+    statusText.textContent = "Čakám na potvrdenie…";
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
+      const [track] = stream.getVideoTracks();
+      track.onended = () => reset("Zdieľanie sa skončilo.");
+      video.srcObject = stream;
+      video.onplaying = () => {
+        statusText.textContent = `Prijímam ${video.videoWidth} × ${video.videoHeight}. Ukonči cez Zastaviť.`;
+      };
+    } catch (error) {
+      reset("Zdieľanie sa nezačalo. " + error.name);
+    }
+  };
+</script>
+</html>

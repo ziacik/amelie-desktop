@@ -101,6 +101,8 @@ impl Desktop {
 		self.super_tap = None;
 		self.cancel_switch();
 		self.cancel_capture();
+		#[cfg(feature = "standalone")]
+		self.stop_cast();
 		self.drag = None;
 		self.cancel_focus();
 		keyboard.unset_grab(self);

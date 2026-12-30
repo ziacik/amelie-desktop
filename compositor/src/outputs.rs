@@ -81,6 +81,16 @@ impl Desktop {
 	// Retain live globals and handles across mode and position changes. A disconnected
 	// connector gets a fresh Output object and a fresh handle when it comes back.
 	pub fn set_outputs(&mut self, outputs: Vec<(Output, Mode)>) {
+		#[cfg(feature = "standalone")]
+		if outputs.len() != self.screens.len()
+			|| outputs
+				.iter()
+				.zip(&self.screens)
+				.any(|((output, mode), s)| {
+					s.output != *output || output.current_mode() != Some(*mode)
+				}) {
+			self.stop_cast();
+		}
 		self.cancel_switch();
 		self.cancel_capture();
 		let mut old = std::mem::take(&mut self.screens);

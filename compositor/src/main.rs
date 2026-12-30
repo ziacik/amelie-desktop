@@ -1,4 +1,6 @@
 mod actions;
+#[cfg(feature = "standalone")]
+mod cast;
 mod cursor;
 mod dialogs;
 mod focus;
@@ -101,6 +103,8 @@ struct Desktop {
 	suspend_events: Option<calloop::channel::Sender<lock::suspend::Event>>,
 	clipboard_owner: Option<ClientId>,
 	capture: screenshot::Capture,
+	#[cfg(feature = "standalone")]
+	cast: Option<cast::Cast>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	cursor: CursorImageStatus,
@@ -304,6 +308,12 @@ fn render_scene(
 	} else {
 		None
 	};
+	#[cfg(feature = "standalone")]
+	let casting = if overlays.is_some() {
+		desktop.cast_elements(renderer, viewport)?
+	} else {
+		Vec::new()
+	};
 	let mut frame = renderer.render(buffer, size, transform)?;
 	let background = Color32F::new(16.0 / 255.0, 35.0 / 255.0, 42.0 / 255.0, 1.0);
 	frame.clear(background, &[Rectangle::from_size(size)])?;
@@ -348,6 +358,15 @@ fn render_scene(
 	}
 	desktop.capture.draw_selection(&mut frame, viewport)?;
 	draw_render_elements(&mut frame, 1., &controls, &[Rectangle::from_size(size)])?;
+	#[cfg(feature = "standalone")]
+	{
+		let damage = [Rectangle::from_size(size)];
+		if desktop.choosing_cast() {
+			let s = amelie_desktop::theme::SCRIM;
+			frame.draw_solid(damage[0], &damage, Color32F::new(s.r, s.g, s.b, 1.) * s.a)?;
+		}
+		draw_render_elements(&mut frame, 1., &casting, &damage)?;
+	}
 	draw_render_elements(&mut frame, 1.0, &cursor, &[Rectangle::from_size(size)])?;
 	#[cfg(feature = "standalone")]
 	if let Some(notice) = notice {
@@ -650,6 +669,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		suspend_events: None,
 		clipboard_owner: None,
 		capture: Default::default(),
+		#[cfg(feature = "standalone")]
+		cast: None,
 		seats,
 		seat,
 		cursor: CursorImageStatus::default_named(),

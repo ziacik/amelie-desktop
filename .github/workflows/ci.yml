@@ -12,9 +12,11 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus-daemon pkg-config libseat-dev libinput-dev libudev-dev libgbm-dev libdrm-dev libxkbcommon-dev libwayland-dev libglib2.0-bin fonts-dejavu-core desktop-file-utils jq libpam0g-dev libpam-wrapper wtype libmpv-dev libegl-dev libgles2 libgl1-mesa-dri labwc foot wayland-utils grim ffmpeg python3-pil python3-gi gir1.2-gtk-3.0
+      - run: sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev pipewire-bin wireplumber xdg-desktop-portal gstreamer1.0-tools gstreamer1.0-pipewire
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: ./scripts/check.sh
       - run: dbus-run-session -- ./scripts/test-video.sh
+      - run: ./scripts/test-cast.sh
       - uses: actions/upload-artifact@v4
         with:
           name: preview

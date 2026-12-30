@@ -11,6 +11,9 @@ dir="$lib/amelie"
 mkdir -p "$tmp/assets" "$tmp/target/release" "$tmp/scripts" "$tmp/session" "$menu"
 cp scripts/standalone-session.sh "$tmp/scripts/"
 cp session/amelie.desktop session/wallpaper "$tmp/session/"
+cp -r session/amelie-portals.conf session/portals "$tmp/session/"
+portals="$DESTDIR/usr/share/xdg-desktop-portal"
+mkdir -p "$portals/portals"
 cp assets/montmartre.png "$tmp/assets/"
 cp target/amelie-{lock,still,video} "$tmp/target/"
 for file in amelie-compositor amelie-desktop; do
@@ -27,6 +30,10 @@ ln -s "$menu/gnome.desktop" "$entry"
 if run install; then exit 1; fi
 rm "$entry"
 if run install 60; then exit 1; fi
+echo unrelated > "$portals/gnome-portals.conf"
+ln -s "$portals/gnome-portals.conf" "$portals/amelie-portals.conf"
+if run install || run uninstall; then exit 1; fi
+rm "$portals/amelie-portals.conf"
 
 # Upgrade the original panel and terminal registrations in a private staging tree.
 previous="$lib/amelie-smithay"
@@ -42,6 +49,12 @@ test -f "$menu/amelie-smithay.desktop"
 test ! -e "$dir"
 touch "$trial/.amelie-standalone-v1"
 run install
+cmp session/amelie-portals.conf "$portals/amelie-portals.conf"
+cmp session/portals/amelie.portal "$portals/portals/amelie.portal"
+echo custom >> "$portals/portals/amelie.portal"
+if run install || run uninstall; then exit 1; fi
+grep -qx custom "$portals/portals/amelie.portal"
+cp session/portals/amelie.portal "$portals/portals/amelie.portal"
 test ! -e "$trial"
 test ! -e "$previous"
 test ! -e "$retired/controls.sh"
@@ -83,6 +96,8 @@ grep -Fq 'Hz' error
 run uninstall
 run uninstall
 [[ ! -e $dir && ! -e $entry && ! -L $retired/amelie-video ]]
+[[ ! -e $portals/amelie-portals.conf && ! -e $portals/portals/amelie.portal ]]
+grep -qx unrelated "$portals/gnome-portals.conf"
 test -f "$retired/keep"
 # Never take over an unrelated installation at the compatibility path.
 touch "$retired/amelie-video"

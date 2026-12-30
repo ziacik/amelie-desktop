@@ -24,6 +24,8 @@ menu="$root/usr/share/wayland-sessions"
 dir="$lib/amelie"
 marker="$dir/.amelie-v1"
 entry="$menu/amelie.desktop"
+portals="$root/usr/share/xdg-desktop-portal"
+portal_files=(amelie-portals.conf portals/amelie.portal)
 retired="$lib/amelie-desktop"
 # ai-wallpaper probes this exact executable before it saves an animated selection.
 probe="$retired/amelie-video"
@@ -57,12 +59,23 @@ elif [[ -e $probe && ! -f $retired/.amelie-session-v1 ]]; then
 	refuse "$probe"
 fi
 [[ ! -L $entry && ( ! -e $entry || -f $entry ) ]] || refuse "$entry"
+for path in "$portals" "$portals/portals"; do
+	[[ ! -L $path && ( ! -e $path || -d $path ) ]] || refuse "$path"
+done
+for file in "${portal_files[@]}"; do
+	path="$portals/$file"
+	[[ ! -L $path ]] || refuse "$path"
+	if [[ -e $path ]]; then
+		[[ -f $marker && -f $path ]] && cmp -s "session/$file" "$path" || refuse "$path"
+	fi
+done
 if [[ $1 == uninstall ]]; then
 	check_dir "$dir" "$marker"
 	if [[ -e $entry ]]; then
 		[[ -f $marker ]] && known_entry || refuse "$entry"
 	fi
 	[[ -f $marker ]] || exit 0
+	"${admin[@]}" rm -f -- "${portal_files[@]/#/$portals/}"
 	if [[ -L $probe ]]; then
 		"${admin[@]}" rm -- "$probe"
 		"${admin[@]}" rmdir --ignore-fail-on-non-empty -- "$retired"
@@ -134,6 +147,9 @@ fi
 "${admin[@]}" install -m755 session/wallpaper target/amelie-lock target/amelie-video target/amelie-still "$dir/"
 "${admin[@]}" install -m644 assets/montmartre.png "$dir/"
 "${admin[@]}" install -Dm644 session/amelie.desktop "$entry"
+for file in "${portal_files[@]}"; do
+	"${admin[@]}" install -Dm644 "session/$file" "$portals/$file"
+done
 "${admin[@]}" rm -f -- "$menu/amelie-smithay.desktop" "$menu/amelie-standalone.desktop" "$dir/.amelie-smithay-v1"
 if [[ -f $trial/.amelie-standalone-v1 ]]; then
 	"${admin[@]}" rm -f -- "$trial"/{amelie-compositor,.amelie-standalone-v1}

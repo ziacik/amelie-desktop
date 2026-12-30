@@ -310,6 +310,11 @@ impl Hardware {
 		// A connector can disappear between the probe and queue_buffer. Keep
 		// presenting on the other outputs while udev catches up.
 		desktop.prepare_capture(&mut self.renderer.borrow_mut());
+		if self.outputs_incomplete {
+			desktop.stop_cast();
+		} else {
+			desktop.prepare_cast(&mut self.renderer.borrow_mut());
+		}
 		let redraw = std::mem::take(&mut desktop.redraw);
 		for (scanout, screen) in self.scanouts.iter_mut().zip(&mut desktop.screens) {
 			scanout.dirty |= redraw | std::mem::take(&mut screen.frame_dirty);
@@ -563,6 +568,9 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
 	let mut wallpaper = None;
 	if smithay_shell {
+		if let Err(error) = super::cast::start(&handle) {
+			eprintln!("Zdieľanie obrazovky nie je dostupné: {error}");
+		}
 		// Opt in only on a test seat that has passed the physical lock checks.
 		if env::var_os("AMELIE_TEST_SUSPEND").as_deref() == Some(std::ffi::OsStr::new("1")) {
 			let (tx, rx) = calloop::channel::channel();

@@ -177,6 +177,23 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 		scale,
 	)?;
 	d.suspend_available = false;
+	use amelie_desktop::cast;
+	for (name, view, (w, h)) in [
+		(
+			"cast",
+			cast::card("org.mozilla.firefox", "Monitor 2  ·  1920 × 1080", true),
+			cast::CARD_SIZE,
+		),
+		("cast-stop", cast::stop(), cast::STOP_SIZE),
+	] {
+		save_view(
+			dir.join(format!("{name}-{scale}x.png")),
+			view,
+			&d.theme(),
+			Size::new(w as u32, h as u32),
+			scale,
+		)?;
+	}
 	d.confirm_logout = true;
 	d.feedback = Some(crate::feedback::Notice {
 		label: "Hlasitosť".into(),

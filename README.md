@@ -212,6 +212,8 @@ The [three-client test](compositor/src/tests.rs) checks the frontmost window, po
 
 ## Sign in to Amelie
 
+The standalone build also needs PipeWire 0.3.50 or later and its SPA development headers (`libpipewire` on Manjaro, `libpipewire-0.3-dev` on Ubuntu). For [monitor sharing](#test-screen-sharing) install PipeWire, WirePlumber, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The installer registers the [Amélie backend](session/portals/amelie.portal) and [desktop preference](session/amelie-portals.conf) under `/usr/share/xdg-desktop-portal/`. Local overrides in `~/.config/xdg-desktop-portal/` take precedence. The desktop can still start without a running portal or media server.
+
 **Amélie** runs directly on the hardware. The [screen lock](#test-the-screen-lock) needs hardware validation. [Suspend](#test-suspend-and-resume) is disabled by default until the physical lock checks pass. Use trusted applications and log out before leaving the machine unattended. Keep GNOME available.
 
 1. Install the [hardware dependencies](#test-smithay-on-one-monitor), `gio`, `dbus-update-activation-environment` and `systemctl`. For the wallpaper and lock helpers install `jq`, libmpv, EGL, OpenGL and PAM development files plus DejaVu Sans (on Manjaro use `jq`, `mpv`, `mesa`, `libglvnd`, `pam` and `ttf-dejavu`). Run `./scripts/standalone-session.sh install` as your regular user. The installer builds the release binaries and wallpaper helpers, then uses sudo to install them in `/usr/local/lib/amelie/` and register [amelie.desktop](session/amelie.desktop). This replaces earlier Amélie registrations and removes their installed files for all users. Other desktops stay installed.
@@ -395,6 +397,17 @@ After [installing and signing in](#sign-in-to-amelie), use a native Wayland imag
 
 The [private tests](compositor/src/screenshot/tests.rs) run in `./scripts/test-compositor.sh`. Compare `target/screenshot-montmartre.png` and `target/screenshot-confirmation.png` with the [approved references](docs/design/screenshots/README.md). A host desktop may reserve Print when running nested.
 
+### Test screen sharing
+
+After [installation and a fresh sign-in](#sign-in-to-amelie), use a native Wayland browser and non-sensitive content on two monitors for [#48](https://github.com/ziacik/amelie-desktop/issues/48). A shared monitor includes any visible windows and notifications. Only one session can share at a time.
+
+1. Open the [local test page](scripts/test-cast.html) in Firefox. Click **Vybrať obrazovku**, allow the browser to ask the operating system, then press Esc. Expect no preview. Use **Zrušiť** to check cancellation by pointer.
+2. Try again. Click **Zdieľať** on the desired monitor or use Tab to move the outline and Ctrl+Enter to confirm. A bare Enter cannot grant access. Check that the preview follows a moving window on that monitor only. The pointer, chooser and **Zdieľaš · Zastaviť** control should stay out of the preview.
+3. Click **Zastaviť** at the bottom of the shared monitor, including while a window covers it in fullscreen. Expect the live preview to disappear. Repeat and close the tab, then try disconnecting the external display and [locking](#test-the-screen-lock) while sharing. The stream must end each time. Reconnecting and unlocking must never restart it.
+4. Repeat in a private browser call with a second participant or device. Verify the received image and all stop paths. Record browser version, display sizes and results without publishing screen content.
+
+For automated checks, install GStreamer with `gst-launch-1.0` and the PipeWire plugin, GTK 3 and PyGObject, then run `./scripts/test-cast.sh`. A [GTK client](scripts/test-cast.py) calls the real portal and reads a restricted PipeWire connection. The [test](compositor/src/cast/tests.rs) uses a private bus, media server and two virtual outputs. Inspect `target/cast-choice.png` and `target/cast-stop.png`.
+
 ### Test clipboard text
 
 After `./scripts/standalone-session.sh install`, sign in to **Amélie**. Open Firefox and GNOME Terminal from Focus. Keep both running for [#36](https://github.com/ziacik/amelie-desktop/issues/36).
@@ -437,7 +450,7 @@ In the updated **Amélie** session, test [touchpad settings](docs/decisions/0027
 
 This is a hardware trial for [#18](https://github.com/ziacik/amelie-desktop/issues/18). It opens one terminal without the panel, launcher or screen lock. Use trusted clients only. Keep GNOME available in GDM. Start with **one connected monitor**. For additional displays see [the hardware procedure](#test-three-physical-monitors).
 
-On Manjaro, use a current Rust toolchain, `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `mesa`, `libglvnd`, `libdrm`, `libinput`, `systemd-libs`, `seatd` (for libseat), `foot` and `wayland-utils`. Use the existing logind session. Run as your regular user.
+On Manjaro, use a current Rust toolchain, `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `mesa`, `libglvnd`, `libdrm`, `libinput`, `systemd-libs`, `libpipewire`, `seatd` (for libseat), `foot` and `wayland-utils`. Use the existing logind session. Run as your regular user.
 
 1. Optionally run the checks below from the existing desktop. They read cached connector modes on seat0 and draw into a private GPU buffer. They do not switch display modes.
 

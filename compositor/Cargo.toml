@@ -7,6 +7,8 @@ publish = false
 
 [features]
 standalone = [
+	"dep:cc",
+	"dep:pkg-config",
 	"dep:async-channel",
 	"dep:async-io",
 	"dep:futures-lite",
@@ -16,6 +18,10 @@ standalone = [
 	"smithay/backend_udev",
 	"smithay/backend_session_libseat",
 ]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+pkg-config = { version = "0.3", optional = true }
 
 [dependencies]
 async-channel = { version = "2", optional = true }

@@ -91,6 +91,8 @@ impl Drag {
 }
 
 enum Shortcut {
+	#[cfg(feature = "standalone")]
+	Cast(Keysym, bool),
 	Screenshot(bool),
 	Picker(Keysym, bool),
 	Lock,
@@ -105,9 +107,24 @@ enum Shortcut {
 }
 
 impl Desktop {
+	#[cfg(not(feature = "standalone"))]
+	fn choosing_cast(&self) -> bool {
+		false
+	}
+
 	pub fn cursor_status(&self) -> CursorImageStatus {
 		if self.locked() {
 			return CursorImageStatus::Hidden;
+		}
+		#[cfg(feature = "standalone")]
+		if self.cast_at(
+			self.seat
+				.get_pointer()
+				.unwrap()
+				.current_location()
+				.to_i32_floor(),
+		) {
+			return CursorImageStatus::Named(CursorIcon::Default);
 		}
 		if let Some(picker) = &self.capture.picker {
 			return CursorImageStatus::Named(
@@ -326,6 +343,17 @@ impl Desktop {
 			ButtonState::Released => self.pressed_buttons.retain(|b| *b != button),
 		}
 		let pointer = self.seat.get_pointer().unwrap();
+		#[cfg(feature = "standalone")]
+		if state == ButtonState::Pressed
+			&& self.drag.is_none()
+			&& self.cast_at(pointer.current_location().to_i32_floor())
+		{
+			self.drag_buttons.push(button);
+			if button == LEFT {
+				self.cast_click(pointer.current_location().to_i32_floor());
+			}
+			return;
+		}
 		if self.capture.picker.is_some() {
 			if state == ButtonState::Pressed {
 				self.drag_buttons.push(button);
@@ -420,6 +448,8 @@ impl Desktop {
 	pub fn host_focus(&mut self, focused: bool) {
 		self.focused = focused;
 		if !focused {
+			#[cfg(feature = "standalone")]
+			self.stop_cast();
 			self.cancel_capture();
 			self.cancel_switch();
 			self.super_tap = None;
@@ -483,7 +513,13 @@ impl Desktop {
 		{
 			self.redraw = true;
 		}
-		let focus = if let Some(picker) = &mut self.capture.picker {
+		#[cfg(feature = "standalone")]
+		let over_cast = self.cast_at(location.to_i32_floor());
+		#[cfg(not(feature = "standalone"))]
+		let over_cast = false;
+		let focus = if over_cast && self.drag.is_none() {
+			None
+		} else if let Some(picker) = &mut self.capture.picker {
 			picker.motion(location.to_i32_floor(), self.size);
 			self.redraw = true;
 			None
@@ -553,6 +589,7 @@ impl Desktop {
 		let is_super = matches!(code.raw(), 133 | 134); // XKB Super_L / Super_R
 		if standalone
 			&& self.capture.picker.is_none()
+			&& !self.choosing_cast()
 			&& !self.locked()
 			&& self.focused
 			&& (self.exclusive.is_none() || self.launcher.is_some())
@@ -606,6 +643,14 @@ impl Desktop {
 				}
 				if state == KeyState::Pressed {
 					let key = key.modified_sym();
+					#[cfg(feature = "standalone")]
+					if desktop.choosing_cast() {
+						desktop.consumed.push(code);
+						return FilterResult::Intercept(Some(Shortcut::Cast(
+							key,
+							mods.ctrl && !mods.alt && !mods.logo && !mods.shift,
+						)));
+					}
 					if desktop.capture.picker.is_some() {
 						desktop.consumed.push(code);
 						return FilterResult::Intercept(Some(Shortcut::Picker(key, mods.shift)));
@@ -687,6 +732,8 @@ impl Desktop {
 			.next()
 			.map(|w| (w.id, w.surface.clone(), w.placement));
 		match action {
+			#[cfg(feature = "standalone")]
+			Shortcut::Cast(key, ctrl) => self.cast_key(key, ctrl),
 			Shortcut::Lock => self.request_lock(),
 			Shortcut::Screenshot(interactive) => self.start_capture(interactive),
 			Shortcut::Picker(key, shift) => self.capture_key(key, shift),
@@ -770,7 +817,7 @@ impl Desktop {
 	}
 
 	pub(super) fn axis(&mut self, frame: AxisFrame) {
-		if self.capture.picker.is_some() {
+		if self.capture.picker.is_some() || self.choosing_cast() {
 			return;
 		}
 		self.super_tap = None;

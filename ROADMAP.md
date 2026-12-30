@@ -14,6 +14,8 @@ Check [battery status #24](https://github.com/ziacik/amelie-desktop/issues/24) w
 
 [Print Screen #25](https://github.com/ziacik/amelie-desktop/issues/25) has [native paste tests](compositor/src/screenshot/tests.rs). Verify [capture, monitor changes and lock on hardware](README.md#test-screenshots).
 
+[Screen sharing #48](https://github.com/ziacik/amelie-desktop/issues/48) has [private portal and PipeWire tests](scripts/test-cast.sh). Verify an [installed browser call](README.md#test-screen-sharing), including stopping, lock and unplugging.
+
 ## Proposed implementation order
 
 The owner confirmed [native fullscreen #40](https://github.com/ziacik/amelie-desktop/issues/40) in the installed session. Verify [native popups #41](https://github.com/ziacik/amelie-desktop/issues/41) with [Firefox extension panels and context menus](README.md#test-native-popups) after signing in to the updated session.

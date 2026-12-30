@@ -20,7 +20,16 @@ pub(crate) fn renderer() -> Result<GlesRenderer> {
 }
 
 pub(crate) fn frame(d: &Desktop, renderer: &mut GlesRenderer, name: &str) -> Result<Vec<u8>> {
-	let screen = &d.screens[0];
+	frame_on(d, renderer, name, 0)
+}
+
+pub(crate) fn frame_on(
+	d: &Desktop,
+	renderer: &mut GlesRenderer,
+	name: &str,
+	index: usize,
+) -> Result<Vec<u8>> {
+	let screen = &d.screens[index];
 	let size = screen.rect.size.to_buffer(1, Transform::Normal);
 	let mut target: GlesRenderbuffer = renderer.create_buffer(Fourcc::Abgr8888, size)?;
 	let mut frame = renderer.bind(&mut target)?;
