@@ -117,7 +117,7 @@ fn isolated_audio() {
 		assert_eq!(before.items.len(), 2);
 		let initial = before.items.iter().find(|d| d.label == first).unwrap().key;
 		let other = before.items.iter().find(|d| d.label == second).unwrap().key;
-		assert_eq!(before.current, Some(initial));
+		assert_eq!(before.current, Some(initial), "{kind:?} {before:?}");
 		for (target, change) in [
 			(other, Change::Select),
 			(other, Change::Volume(65)),

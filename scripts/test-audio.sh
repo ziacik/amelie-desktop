@@ -68,13 +68,25 @@ device() {
 }
 device Speakers Sink 1800
 device Headphones Sink 1700
-device Microphone Source/Virtual 1600
-device Headset Source/Virtual 1500
+# Older policy managers rank sink monitors among input candidates, and
+# wpctl 0.5.13 accepts only the base Audio/Source class for set-default.
+# The two sources still use the same null adapter, with no hardware access.
+device Microphone Source 2100
+device Headset Source 2000
+ready=false
 for i in {1..100}; do
 	kill -0 "$policy"
-	wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null && wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null && break
+	if wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -F 'node.name = "test.Speakers"' &&
+		wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -F 'node.name = "test.Microphone"'; then
+		ready=true
+		break
+	fi
 	sleep .05
 done
+if [[ $ready != true ]]; then
+	wpctl status
+	exit 1
+fi
 "$1" --ignored --nocapture --exact settings::sound::tests::isolated_audio
 export XDG_DATA_DIRS="$XDG_DATA_HOME"
 "$2" --ignored --nocapture --exact standalone::controls::tests::settings::settings_and_keys
