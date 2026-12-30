@@ -142,6 +142,10 @@ Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. 
 
 Use ↑ or ↓ and Enter to choose a window. Check the target, then press Esc to cancel or Enter to activate. With one match the review appears immediately. To test a stale target, close the chosen terminal from outside the nested window and open another with the same title before confirming. The review should report that the selected window closed. A new Ctrl+Enter takes a fresh snapshot.
 
+### Check the local Codex protocol
+
+For the [document permission design](docs/decisions/0068-document-permissions.md), use a trusted static Codex CLI (tested with 0.172.0), Bubblewrap, Python 3 and a system that allows unprivileged user namespaces. Run `./scripts/test-codex-tools.sh`. This [experiment](scripts/codex-tools.py) uses a private loopback server and a fixed Slovak question. It has no login, host home directory or outside connection. It checks which tools the current client advertises, the App Server request and its follow-up, and denial of a scoped MCP call. Expect `exec passed`, `dynamic passed` and `mcp passed`. A changed contract stops the check. No real documents are available and nothing is sent to OpenAI.
+
 ### Try Codex with ChatGPT
 
 This optional nested trial requires a trusted Codex CLI on PATH (tested with 0.172.0), internet access and [ChatGPT sign-in](https://developers.openai.com/codex/auth/). Run `codex login` if needed. Requests count against your Codex usage. The adapter rejects API-key login.
@@ -154,7 +158,7 @@ target/debug/amelie-compositor --focus-codex
 
 Open the [two test windows](#try-the-offline-focus-proposal) on the new display. Press F7, type `Prepni ma do Firefoxu` and press Ctrl+Enter. Review the text and press Esc to cancel or Enter for “Odoslať raz”. Only then does Focus start Codex. Choose a window and confirm the exact effect separately. Editing requires a fresh review. Local search and `--focus-fixture` never start Codex.
 
-Focus gives Codex the reviewed text and a fixed [instruction](src/provider.rs) over standard input. Each new question fits on one line of up to 2,048 UTF-8 bytes. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, hooks, plugins and memories disabled. Esc stops pending work but cannot recall a sent request.
+Focus gives Codex the reviewed text and a fixed [instruction](src/provider.rs) over standard input. Each new question fits on one line of up to 2,048 UTF-8 bytes. Codex contacts OpenAI with its own instructions, authentication and runtime metadata. Amélie adds no window list, titles, handles, clipboard, screenshots or documents. The CLI runs in a temporary directory with user configuration, project instructions, shell tools, image viewing and generation, goals, permission requests, hooks, plugins and memories disabled. This still requires a trusted CLI. [Document permissions](docs/decisions/0068-document-permissions.md) are a separate offline experiment. Esc stops pending work but cannot recall a sent request.
 
 After 45 seconds, a failed login or an unsupported answer, local search remains available. Only the [supported action schema](src/provider/intent.rs) can start a proposal. [Local selection and approval](docs/decisions/0057-local-proposals.md) use the original window handles. An attached group limits the local choices to its original handles. Offline tests use fake processes. To exercise the signed-in account with one synthetic request, run `cargo test --locked -p amelie-desktop live_codex -- --ignored`.
 

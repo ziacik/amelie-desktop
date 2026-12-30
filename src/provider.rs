@@ -90,6 +90,10 @@ fn classifier(dir: &Path) -> Command {
 		"browser_use",
 		"computer_use",
 		"skill_search",
+		"view_image",
+		"image_generation",
+		"goals",
+		"request_permissions_tool",
 	] {
 		cmd.args(["--disable", feature]);
 	}
@@ -201,6 +205,10 @@ mod tests {
 				"memories",
 				"plugins",
 				"apps",
+				"view_image",
+				"image_generation",
+				"goals",
+				"request_permissions_tool",
 			] {
 				assert!(args.windows(2).any(|pair| pair == ["--disable", feature]));
 			}

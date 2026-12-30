@@ -75,6 +75,8 @@ The [fake desktop](actions/tests/desktop.rs) exercises the contract offline with
 
 ## Isolation and failure
 
+The [document permission design](docs/decisions/0068-document-permissions.md) keeps search, local choice and opening in the trusted desktop. A planner can request one review. It receives no file handle, search result or authority to launch an app. Experiments use synthetic documents and a local model stub. Real document access stays disabled.
+
 Treat model output, selected content and future MCP tool results as untrusted data. Deny unknown operations. Access to titles, files, clipboard, screenshots and external transmission needs separate scope. No ambient desktop capture. Expire pending requests on lock or revocation. Keep credentials, prompts, titles and document bodies out of diagnostics.
 
 Test with a fake desktop and fake provider before a nested Wayland session. Cover rejection, replay, cancellation, provider failure and focus regressions. Real display hotplug and suspend require hardware evidence.

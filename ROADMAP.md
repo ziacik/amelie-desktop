@@ -46,6 +46,8 @@ After [Settings #49](https://github.com/ziacik/amelie-desktop/issues/49), take u
 
 First try finding and opening a recent CV with synthetic files. Verify that denying access stops the search, ambiguous matches stay local and a replaced file cannot inherit approval. Keep the existing provider restrictions wherever isolation remains unproven.
 
+[Permission decision](docs/decisions/0068-document-permissions.md) → [Offline document trial #65](https://github.com/ziacik/amelie-desktop/issues/65) → [Isolated client trial #66](https://github.com/ziacik/amelie-desktop/issues/66). Keep access to real documents disabled throughout these trials.
+
 ### Paused
 
 - [XDG activation #45](https://github.com/ziacik/amelie-desktop/issues/45). Revisit when a specific workflow needs a focus handoff. Opening a link alone may not mean the user wants to switch applications.
