@@ -499,6 +499,17 @@ For [#49](https://github.com/ziacik/amelie-desktop/issues/49), use PipeWire, Wir
 
 Run `./scripts/test-audio.sh` for the [isolated check](compositor/src/standalone/controls/tests/settings.rs). It uses a private session bus, temporary home, policy manager, PipeWire server and four virtual devices. No hardware monitor runs. Compare `target/sound-browse.png`, `target/sound-volume.png` and `target/sound-microphone.png` with the [approved reference](docs/design/surfaces/README.md). The gallery includes wide, compact and offline states at both scales.
 
+### Check network and Bluetooth
+
+For [#50](https://github.com/ziacik/amelie-desktop/issues/50), open **Nastavenia** from the panel gear or Focus after [installing and signing in](#sign-in-to-amelie). Developers can run `target/debug/amelie-desktop settings` from an existing Wayland desktop. Both control **real system services**. Use a disposable hotspot and a spare Bluetooth device, keep an independent keyboard and mouse available, and finish calls and transfers first. Avoid these changes on a remote connection.
+
+1. Open **Sieť**. Compare the current state to NetworkManager. Choose **Hľadať**. Highlight a known network with Tab and the arrows, press Enter, then Esc. The active network must stay the same. Select a test hotspot, type the password in the masked field and choose **Pripojiť**. Confirm that the active row and actual connectivity change. Try an invalid password on the test hotspot and check for failure without exposing the password.
+2. Select the connected test network and confirm **Odpojiť**. The temporary profile should disappear. Reconnect using a saved profile and verify internet access. Check Wi-Fi off and on, plus an Ethernet cable if available. A radio block, offline state, missing service or authorization refusal should explain the problem and leave the other pages usable.
+3. Open **Bluetooth**, turn on the adapter if needed and make the test device pairable. Choose **Hľadať**. Verify that **Zastaviť** ends this scan. Repeat and wait 20 seconds to check automatic stop. Select the device by name and address, choose **Spárovať** and cancel at the code prompt. It must remain unpaired. Repeat, compare both codes and confirm **Zhoduje sa** only on a match. For a keyboard, type the displayed code on that keyboard if prompted.
+4. Verify the paired state, then test **Pripojiť** and **Odpojiť**. Compare with the actual device. Restore the original network, devices and radio states. Record outcomes without passwords, codes, SSIDs, device names or addresses. The [connection decision](docs/decisions/0069-connections.md) lists supported modes and limitations.
+
+Run `./scripts/test-connections.sh` for the [isolated Settings exercise](compositor/src/standalone/controls/tests/settings/connections.rs). It supplies [synthetic services](scripts/test-connections.py) on a private D-Bus with a temporary home. Inspect `target/network-password.png`, `target/network-connected.png`, `target/bluetooth-discovery.png`, `target/bluetooth-confirm.png` and `target/bluetooth-paired.png`. No physical network or Bluetooth device is needed.
+
 ### Test audio keys
 
 With WirePlumber running, rerun `./scripts/standalone-session.sh install` and sign in to **Amélie**. For [#38](https://github.com/ziacik/amelie-desktop/issues/38), compare `wpctl get-volume @DEFAULT_AUDIO_SINK@` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@` before and after each step. Pause playback and close calls before checking limits and microphone mute.

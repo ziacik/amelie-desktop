@@ -64,6 +64,12 @@ pub struct Control<M> {
 	leave: M,
 }
 
+enum Field<M> {
+	Text,
+	Password(M),
+	Query(bool),
+}
+
 fn activate<M: Clone>(key: Named, repeat: bool, action: &M) -> Option<M> {
 	(!repeat && matches!(key, Named::Enter | Named::Space)).then(|| action.clone())
 }
@@ -98,7 +104,10 @@ impl<M: Clone + 'static> Control<M> {
 		let bound = Element::new(Binding {
 			content,
 			focus: (!self.state.disabled).then_some(self.focus),
-			focused: self.state.focused && !self.surface_keys,
+			// Only actions opt out of widget key routing. Native text fields
+			// must still receive edits when a surface handles Tab and arrows.
+			focused: self.state.focused
+				&& !(self.surface_keys && matches!(key, Some(KeyHandler::Action(_)))),
 			key,
 		});
 		mouse_area(bound)
@@ -169,7 +178,18 @@ impl<M: Clone + 'static> Control<M> {
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
 	) -> Element<'static, M> {
-		self.field(id, placeholder, value, edit, Type::Panel, None)
+		self.field(id, placeholder, value, edit, Field::Text, None)
+	}
+
+	pub fn password(
+		self,
+		id: &'static str,
+		placeholder: &str,
+		value: &str,
+		edit: impl Fn(String) -> M + 'static,
+		submit: M,
+	) -> Element<'static, M> {
+		self.field(id, placeholder, value, edit, Field::Password(submit), None)
 	}
 
 	/// A Focus query lives directly on the surface, beside the selection.
@@ -187,11 +207,7 @@ impl<M: Clone + 'static> Control<M> {
 			placeholder,
 			value,
 			edit,
-			if attached {
-				Type::QueryWithSelection
-			} else {
-				Type::Query
-			},
+			Field::Query(attached),
 			Some(KeyHandler::Query {
 				id,
 				shortcut: Box::new(shortcut),
@@ -205,11 +221,16 @@ impl<M: Clone + 'static> Control<M> {
 		placeholder: &str,
 		value: &str,
 		edit: impl Fn(String) -> M + 'static,
-		role: Type,
+		field: Field<M>,
 		key: Option<KeyHandler<M>>,
 	) -> Element<'static, M> {
 		let state = self.state;
-		let query = matches!(role, Type::Query | Type::QueryWithSelection);
+		let query = matches!(field, Field::Query(_));
+		let role = match field {
+			Field::Text | Field::Password(_) => Type::Panel,
+			Field::Query(true) => Type::QueryWithSelection,
+			Field::Query(false) => Type::Query,
+		};
 		let (size, height, face) = role.metrics();
 		let input = text_input(placeholder, value)
 			.id(id)
@@ -237,6 +258,12 @@ impl<M: Clone + 'static> Control<M> {
 				value: theme::TEXT,
 				selection: theme::KEY,
 			});
+		let input = match field {
+			Field::Password(submit) => input
+				.secure(true)
+				.on_submit_maybe((!state.disabled).then_some(submit)),
+			_ => input,
+		};
 		self.bind(input.into(), key)
 	}
 

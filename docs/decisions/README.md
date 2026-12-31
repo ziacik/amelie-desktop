@@ -68,3 +68,4 @@
 - [ADR 0066 — Bind system authorization to the installed login session](0066-polkit-agent.md)
 - [ADR 0067 — Open Settings as a native application and verify audio changes](0067-sound-settings.md)
 - [ADR 0068 — Keep document choice and opening inside Focus](0068-document-permissions.md)
+- [ADR 0069 — Manage connections in Settings through NetworkManager and BlueZ](0069-connections.md)

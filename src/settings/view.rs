@@ -13,18 +13,19 @@ use iced::{
 use amelie_desktop::volume::{MIC, SPEAKER};
 const CHECK: &str = "M4 13l5 5L20 6";
 
-fn icon(page: Direction) -> Ui {
+fn icon(page: Page) -> Ui {
 	glyph(
-		if page == Direction::Output {
-			SPEAKER
-		} else {
-			MIC
+		match page {
+			OUTPUT => SPEAKER,
+			INPUT => MIC,
+			Page::Bluetooth => "M5 6l14 11-7 5V2l7 5-14 11",
+			Page::Network => "M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0M12 20h.1",
 		},
 		20,
 	)
 }
 
-fn drag(title: &'static str) -> Ui {
+pub(super) fn drag(title: &'static str) -> Ui {
 	mouse_area(
 		container(Type::QueryWithSelection.text(title).font(BOLD))
 			.center_y(48)
@@ -59,7 +60,7 @@ impl Settings {
 		.into()
 	}
 
-	fn compact(&self) -> bool {
+	pub(super) fn compact(&self) -> bool {
 		self.size.height < 500. || self.size.width < 700.
 	}
 
@@ -116,7 +117,7 @@ impl Settings {
 	}
 
 	fn sound_controls(&self, target: Endpoint, level: Level) -> Ui {
-		let output = self.page == Direction::Output;
+		let output = self.page == OUTPUT;
 		let caption = if output {
 			"Hlasitosť výstupu"
 		} else {
@@ -153,7 +154,10 @@ impl Settings {
 	}
 
 	fn content(&self) -> Ui {
-		let output = self.page == Direction::Output;
+		if self.page.connections() {
+			return self.connection_content();
+		}
+		let output = self.page == OUTPUT;
 		let caption = if output {
 			"Výstupné zariadenie"
 		} else {

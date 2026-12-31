@@ -1,4 +1,5 @@
 //! Native Settings, opened like any other visible desktop application.
+mod connections;
 mod sound;
 #[cfg(test)]
 mod tests;
@@ -23,11 +24,35 @@ use std::{
 };
 
 use amelie_desktop::{SETTINGS_ID, SETTINGS_SIZE as SIZE};
-const PAGES: [Direction; 2] = [Direction::Output, Direction::Input];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+	Sound(Direction),
+	Network,
+	Bluetooth,
+}
+
+const OUTPUT: Page = Page::Sound(Direction::Output);
+const INPUT: Page = Page::Sound(Direction::Input);
+const PAGES: [Page; 4] = [OUTPUT, INPUT, Page::Network, Page::Bluetooth];
+
+impl Page {
+	fn title(self) -> &'static str {
+		match self {
+			Self::Sound(direction) => direction.title(),
+			Self::Network => "Sieť",
+			Self::Bluetooth => "Bluetooth",
+		}
+	}
+
+	fn connections(self) -> bool {
+		matches!(self, Self::Network | Self::Bluetooth)
+	}
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
-	Page(Direction),
+	Page(Page),
+	Link(connections::Target),
 	Device(Endpoint),
 	Volume,
 	Mute,
@@ -43,7 +68,9 @@ enum Message {
 	Enter(Target),
 	Leave(Target),
 	Frame(Instant),
-	Page(Direction),
+	Page(Page),
+	Connections(connections::Event),
+	Escape,
 	Change(Request),
 	Refresh,
 	Sampled(Direction, Option<Devices>, bool),
@@ -56,7 +83,8 @@ enum Message {
 type Ui = Element<'static, Message>;
 
 struct Settings {
-	page: Direction,
+	page: Page,
+	connections: connections::Model,
 	focus: Target,
 	hover: Option<Target>,
 	hover_start: Option<Instant>,
@@ -75,8 +103,9 @@ struct Settings {
 impl Settings {
 	fn new(motion: Motion) -> Self {
 		Self {
-			page: Direction::Output,
-			focus: Target::Page(Direction::Output),
+			page: OUTPUT,
+			connections: connections::Model::default(),
+			focus: Target::Page(OUTPUT),
 			hover: None,
 			hover_start: None,
 			fill: 1.,
@@ -99,10 +128,15 @@ impl Settings {
 	}
 
 	fn control(&self, id: Target) -> Control<Message> {
+		self.control_enabled(id, true)
+	}
+
+	fn control_enabled(&self, id: Target, enabled: bool) -> Control<Message> {
 		Control::new(
 			amelie_desktop::controls::State {
 				focused: self.focus == id,
 				hover: (self.hover == Some(id)).then_some(self.fill),
+				disabled: !enabled,
 				..Default::default()
 			},
 			Message::Focus(id),
@@ -114,6 +148,9 @@ impl Settings {
 
 	fn tab(&self, reverse: bool) -> Target {
 		let mut order = vec![Target::Page(self.page)];
+		if self.page.connections() {
+			order.extend(self.connections.order().into_iter().map(Target::Link));
+		}
 		if let Some(d) = &self.devices {
 			if let Some(key) = d.current.or_else(|| d.items.first().map(|d| d.key)) {
 				order.push(Target::Device(key));
@@ -137,11 +174,17 @@ impl Settings {
 	}
 
 	fn retry(&self) -> bool {
-		self.sampled && self.devices.as_ref().is_none_or(|d| d.level.is_none())
+		!self.page.connections()
+			&& self.sampled
+			&& self.devices.as_ref().is_none_or(|d| d.level.is_none())
 	}
 
 	fn focus(&mut self, target: Target) -> Task<Message> {
+		let previous = self.focus;
 		self.focus = target;
+		if self.page.connections() {
+			return self.focus_link(previous, target);
+		}
 		match target {
 			Target::Device(key) => self.reveal(key),
 			_ => Task::none(),
@@ -173,11 +216,15 @@ impl Settings {
 		let mut events = vec![
 			window::resize_events().map(|(_, size)| Message::Resized(size)),
 			time::every(Duration::from_millis(800)).map(|_| Message::Refresh),
-			keyboard::listen().filter_map(|event| match event {
-				keyboard::Event::KeyPressed {
+			iced::event::listen_with(|event, _, _| match event {
+				iced::Event::Keyboard(keyboard::Event::KeyPressed {
 					key: Key::Named(Named::Escape),
+					repeat: false,
 					..
-				} => Some(Message::Close),
+				}) => Some(Message::Escape),
+				_ => None,
+			}),
+			keyboard::listen().filter_map(|event| match event {
 				keyboard::Event::KeyPressed {
 					key: Key::Named(Named::Tab),
 					modifiers,
@@ -217,6 +264,7 @@ impl Settings {
 				let i = browse(PAGES.iter().position(|p| *p == page)?, PAGES.len())?;
 				Some(Message::Focus(Target::Page(PAGES[i])))
 			}
+			Target::Link(target) => self.connections.key(target, key, activate),
 			Target::Device(target) if activate => Some(Message::Change(Request {
 				target,
 				change: Change::Select,
@@ -286,12 +334,20 @@ impl Settings {
 				self.size = size;
 				return self.focus(self.focus);
 			}
-			Message::Close => return iced::exit(),
+			Message::Escape if self.page.connections() && self.connections.can_cancel() => {
+				return self.cancel_connection();
+			}
+			Message::Escape | Message::Close => return iced::exit(),
+			Message::Connections(event) if self.page.connections() => {
+				return self.connection_update(event);
+			}
+			Message::Connections(_) => {}
 			Message::Drag => return window::latest().and_then(window::drag),
 			Message::Refresh => return self.poll(),
 			Message::Page(page) => {
 				self.focus = Target::Page(page);
 				if self.page != page {
+					self.connections.leave();
 					self.page = page;
 					self.pending.clear();
 					self.sampled = false;
@@ -319,7 +375,7 @@ impl Settings {
 			Message::Sampled(page, devices, confirmed) => {
 				self.busy = false;
 				let writing = self.writing.take();
-				if page != self.page {
+				if Page::Sound(page) != self.page {
 					return self.poll();
 				}
 				self.sampled = true;
@@ -329,11 +385,11 @@ impl Settings {
 				let previous = self.devices.as_ref().and_then(|d| d.current);
 				self.devices = devices;
 				match self.focus {
-					Target::Device(key) if !self.has(key) => self.focus = Target::Page(page),
+					Target::Device(key) if !self.has(key) => self.focus = Target::Page(self.page),
 					Target::Volume | Target::Mute if self.retry() => {
-						self.focus = Target::Page(page)
+						self.focus = Target::Page(self.page)
 					}
-					Target::Retry if !self.retry() => self.focus = Target::Page(page),
+					Target::Retry if !self.retry() => self.focus = Target::Page(self.page),
 					_ => {}
 				}
 				let current = self.devices.as_ref().and_then(|d| d.current);
@@ -389,6 +445,9 @@ impl Settings {
 
 	// Serialize changes and coalesce the intermediate positions of a drag.
 	fn poll(&mut self) -> Task<Message> {
+		let Page::Sound(page) = self.page else {
+			return self.poll_connections();
+		};
 		if self.busy {
 			return Task::none();
 		}
@@ -400,7 +459,6 @@ impl Settings {
 			self.failed = true;
 		}
 		self.busy = true;
-		let page = self.page;
 		let write = self.writing;
 		Task::perform(
 			async move {
@@ -475,13 +533,14 @@ pub fn samples(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn Error>> 
 	save(&s, "settings", SIZE)?;
 	s.size = Size::new(560., 420.);
 	s.focus = Target::Device(key(2));
-	s.page = Direction::Input;
+	s.page = INPUT;
 	s.devices.as_mut().unwrap().items[0].label = "Vstavaný mikrofón".into();
 	s.devices.as_mut().unwrap().items[1].label = "Mikrofón v slúchadlách".into();
 	save(&s, "settings-small", Size::new(560, 420))?;
 	s.devices = None;
 	s.focus = Target::Retry;
 	save(&s, "settings-offline", Size::new(640, 420))?;
+	connections::examples::render(dir, scale)?;
 	Ok(())
 }
 

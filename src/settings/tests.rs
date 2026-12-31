@@ -37,7 +37,7 @@ fn state(current: u32) -> Settings {
 fn batched_navigation_does_not_change_the_default_and_scrolls_the_focused_row_into_view() {
 	let mut s = state(6);
 	assert!(s.scroll > 0.);
-	assert_eq!(s.focus, Target::Page(Direction::Output));
+	assert_eq!(s.focus, Target::Page(OUTPUT));
 	let _ = s.update(Message::Tab(false));
 	let _ = s.update(Message::Key(Named::ArrowDown, false));
 	assert_eq!(s.focus, Target::Device(endpoint(1)));
@@ -87,7 +87,7 @@ fn unavailable_devices_cancel_stale_focus_and_recover_without_writing() {
 		Some(Devices::default()),
 		true,
 	));
-	assert_eq!(s.focus, Target::Page(Direction::Output));
+	assert_eq!(s.focus, Target::Page(OUTPUT));
 	assert_eq!(s.tab(false), Target::Retry);
 	let _ = s.update(Message::Sampled(Direction::Output, None, true));
 	let _ = s.update(Message::Tab(false));
@@ -104,7 +104,7 @@ fn switching_pages_never_carries_over_a_pending_write_or_a_late_result() {
 	let _ = s.update(Message::Focus(Target::Volume));
 	let _ = s.update(Message::Key(Named::Home, false));
 	let _ = s.update(Message::Key(Named::End, false));
-	let _ = s.update(Message::Page(Direction::Input));
+	let _ = s.update(Message::Page(INPUT));
 	assert!(s.devices.is_none() && s.pending.is_empty());
 	let _ = s.update(Message::Sampled(Direction::Output, Some(devices(2)), true));
 	assert!(s.devices.is_none() && s.writing.is_none() && s.busy);

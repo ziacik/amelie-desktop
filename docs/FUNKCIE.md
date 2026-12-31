@@ -6,6 +6,8 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Bluetooth](../README.md#check-network-and-bluetooth) · #50 | **Nastavenia → Bluetooth → Hľadať**. Vyber zariadenie, skontroluj adresu a pri párovaní porovnaj kód. | Overené na testovacej službe. Skúška so skutočným zariadením zostáva otvorená. |
+| [Sieť a Wi-Fi](../README.md#check-network-and-bluetooth) · #50 | V **Nastavenia → Sieť** otvor známu sieť alebo zadaj heslo dočasného pripojenia. Kliknutím na pripojenú sieť otvoríš možnosť odpojiť sa. | Uložené profily zostávajú zachované. Nový dočasný profil po odpojení zanikne. Zostáva skúška pripojenia cez skutočný adaptér. |
 | [Izolovaný Codex](../README.md#try-the-isolated-codex-example) · #59, #66 | Spusti `./scripts/try-recent.sh --codex`, stlač F7 a Ctrl+Enter. Skontroluj otázku a vyber **Odoslať raz**. | Skutočný klient a miestna simulácia modelu. Bez prihlásenia, internetu a prístupu k osobným súborom. |
 | [Výber životopisu](../README.md#try-the-offline-document-review) · #65 | Spusti `./scripts/try-recent.sh`, stlač F7 a Ctrl+Enter. Povoľ vyhľadanie názvov, vyber súbor a potvrď čítač. | Samostatná ukážka s pevnou odpoveďou. Používa iba vygenerované súbory. |
 | [Zvuk a mikrofón](../README.md#check-sound-settings) · #49 | Na paneli otvor ozubené koliesko → **Zvuk**. Výstup aj mikrofón majú vlastný výber zariadenia, hlasitosť a stíšenie. | Overené na štyroch virtuálnych zariadeniach. Zostáva skúška s hardvérom. |
@@ -31,7 +33,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 ## Čo nasleduje
 
-- Sieť a Bluetooth (#50), Miracast (#60), upozornenia (#51) a profily napájania (#52).
+- Miracast (#60), upozornenia (#51) a profily napájania (#52).
 - Pripínanie aplikácií vo Focuse (#62), samostatný plávajúci panel spustených aplikácií (#61) a vyhľadávanie s preklepmi (#58).
 - Meranie výkonu a spotreby (#53), pracovné nástroje (#54) a návrh ovládania AI tapiet z Focusu (#57).
 
