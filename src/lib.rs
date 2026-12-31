@@ -4,6 +4,7 @@ pub mod authorization;
 pub mod cast;
 pub mod controls;
 pub mod focus;
+pub mod notification;
 pub mod screenshot;
 pub mod suspend;
 pub mod switcher;

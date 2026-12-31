@@ -464,7 +464,7 @@ The [private tests](compositor/src/screenshot/tests.rs) run in `./scripts/test-c
 
 ### Test screen sharing
 
-After [installation and a fresh sign-in](#sign-in-to-amelie), use a native Wayland browser and non-sensitive content on two monitors for [#48](https://github.com/ziacik/amelie-desktop/issues/48). A shared monitor includes any visible windows and notifications. Only one session can share at a time.
+After [installation and a fresh sign-in](#sign-in-to-amelie), use a native Wayland browser and non-sensitive content on two monitors for [#48](https://github.com/ziacik/amelie-desktop/issues/48). A shared monitor includes visible application windows and anything drawn inside them. Amélie keeps its [notification cards](#check-notifications) out of the stream. Only one session can share at a time.
 
 If an application cannot offer a monitor after an update, check the public portal without capturing anything. Both commands should report `u 1` with the Amélie backend.
 
@@ -531,6 +531,16 @@ For [#60](https://github.com/ziacik/amelie-desktop/issues/60), use a Wi-Fi Direc
 
 Run `./scripts/test-projection.sh` for the [two-monitor test](compositor/src/standalone/controls/tests/settings/projection.rs) with [synthetic Wi-Fi Direct](scripts/test-projection-network.py) and a [loopback receiver](scripts/test-projection.py). The test additionally needs GTK 3 and the GStreamer libav decoder. Inspect `target/projection-search.png`, `target/projection-empty.png`, `target/projection-review.png`, `target/projection-live.png` and `target/projection-output.png`. On hosts with Bubblewrap and unprivileged user namespaces, `./scripts/test-projection.sh --isolated` also isolates the network and writes the images under `target/projection-check/`.
 
+### Check notifications
+
+After [sign-in](#sign-in-to-amelie) the desktop handles [#51](https://github.com/ziacik/amelie-desktop/issues/51) if no other service owns `org.freedesktop.Notifications`. Leave a text editor focused while a calendar reminder arrives. For a plain sample, start `sleep 4 && notify-send -a Kalendár -c appointment.reminder 'Stretnutie pred galériou' 'O 15 minút · Hlavný vchod'` in a terminal and switch to the editor.
+
+1. Keep typing. The reminder appears at the top right of the active monitor. **×** dismisses it. **Odložiť o 5 minút** brings it back with the most recent text. A normal reminder with the default timeout disappears after eight seconds.
+2. **Otvoriť** is available only when the application supplies a default action. Use the counter to browse additional actions, then click the action label to choose one. The application decides what happens next. A plain message only offers dismissal and snooze.
+3. Lock with Super+L before a reminder. Check that the lock screen reveals nothing and the reminder is presented after unlocking. While sharing a test monitor or taking a screenshot, verify that Amélie's reminder stays local. Content inside application windows remains visible.
+
+Run [`./scripts/test-notifications.sh`](scripts/test-notifications.sh) for an isolated trial with a private bus, two D-Bus clients and GTK using libnotify. It needs Python GI with GTK 3 and Notify 0.7, jq, D-Bus and software EGL. Compare `target/notification-{calendar,bright,busy,actions,locked}.png` with the [approved reminder](docs/design/surfaces/README.md).
+
 ### Test audio keys
 
 With WirePlumber running, rerun `./scripts/standalone-session.sh install` and sign in to **Amélie**. For [#38](https://github.com/ziacik/amelie-desktop/issues/38), compare `wpctl get-volume @DEFAULT_AUDIO_SINK@` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@` before and after each step. Pause playback and close calls before checking limits and microphone mute.
@@ -595,7 +605,7 @@ Keep the lockfile. The transitive dependency `iced_exdevtools 0.19.1` relies on 
 
 ## Scope of 0.1
 
-The windowed preview uses `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. Dock, notifications and settings are still outside this prototype. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
+The windowed preview uses `assets/montmartre.png`. The Wayland overlay uses whichever wallpaper is already set. The windowed prototype omits the dock, notification service and Settings. Before switching daily sessions, test panel placement, launcher focus, audio and Teams screen sharing on the target machine.
 
 ## License
 

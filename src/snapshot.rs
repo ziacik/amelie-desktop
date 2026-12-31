@@ -177,7 +177,22 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 		scale,
 	)?;
 	d.suspend_available = false;
-	use amelie_desktop::{authorization as auth, cast};
+	use amelie_desktop::{authorization as auth, cast, notification};
+	let notification = notification::Card {
+		app: "Kalendár".into(),
+		summary: "Stretnutie pred galériou".into(),
+		body: "O 15 minút · Hlavný vchod".into(),
+		actions: vec!["Otvoriť".into()],
+		calendar: true,
+		..Default::default()
+	};
+	let invitation = notification::Card {
+		app: "Videohovory".into(),
+		summary: "Pozvánka na poradu s tímom".into(),
+		body: "Plán na ďalší mesiac a otvorené úlohy v piatok o 9.00".into(),
+		actions: vec!["Prijať pozvanie".into(), "Odmietnuť".into()],
+		..Default::default()
+	};
 	let review = auth::Prompt {
 		stage: auth::Stage::Review,
 		action: "org.manjaro.pamac.commit",
@@ -193,6 +208,16 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 			cast::CARD_SIZE,
 		),
 		("cast-stop", cast::stop(), cast::STOP_SIZE),
+		(
+			"notification",
+			notification.view(0, None, "teraz"),
+			notification::SIZE,
+		),
+		(
+			"notification-actions",
+			invitation.view(0, Some(notification::Choice::Invoke), "pripomienka"),
+			notification::SIZE,
+		),
 		("authorize", auth::card(&review, None), auth::SIZE),
 		(
 			"authorize-input",

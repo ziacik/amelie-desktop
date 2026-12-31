@@ -18,7 +18,7 @@ mkdir "$repeat/empty"
 printf '<fontconfig><dir>%s/empty</dir><cachedir>%s/cache</cachedir></fontconfig>\n' "$repeat" "$repeat" > "$repeat/fonts.conf"
 FONTCONFIG_FILE="$repeat/fonts.conf" XDG_DATA_DIRS="$repeat/empty" TZ=Pacific/Honolulu AMELIE_REDUCED_MOTION=1 \
 	target/debug/amelie-desktop gallery-snapshots "$repeat"
-for name in {focus,gallery,controls,invalid,dialog,home,small,catalog,results,windows,windows-small,attached,share,answer,follow-up,plan,partial,panel,suspend,suspend-small,lock-error,cast,cast-stop,authorize,authorize-input,settings,settings-small,settings-offline,network,network-password,network-small,bluetooth,bluetooth-small,bluetooth-code,bluetooth-code-small,projection,projection-review,projection-small,projection-live,projection-search,projection-empty}-{1,2}x.png; do
+for name in {focus,gallery,controls,invalid,dialog,home,small,catalog,results,windows,windows-small,attached,share,answer,follow-up,plan,partial,panel,suspend,suspend-small,lock-error,cast,cast-stop,notification,notification-actions,authorize,authorize-input,settings,settings-small,settings-offline,network,network-password,network-small,bluetooth,bluetooth-small,bluetooth-code,bluetooth-code-small,projection,projection-review,projection-small,projection-live,projection-search,projection-empty}-{1,2}x.png; do
 	cmp "target/gallery/$name" "$repeat/$name"
 done
 ./scripts/test-wallpaper.sh session/wallpaper

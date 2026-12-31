@@ -125,6 +125,13 @@ impl Desktop {
 		}
 		#[cfg(feature = "standalone")]
 		if self.authorizing()
+			|| self.notification_at(
+				self.seat
+					.get_pointer()
+					.unwrap()
+					.current_location()
+					.to_i32_floor(),
+			)
 			|| self.cast_at(
 				self.seat
 					.get_pointer()
@@ -353,6 +360,15 @@ impl Desktop {
 		}
 		let pointer = self.seat.get_pointer().unwrap();
 		#[cfg(feature = "standalone")]
+		if state == ButtonState::Pressed && self.notification_press(button == LEFT) {
+			self.drag_buttons.push(button);
+			return;
+		}
+		#[cfg(feature = "standalone")]
+		if state == ButtonState::Released && button == LEFT && self.drag_buttons.contains(&button) {
+			self.notification_release();
+		}
+		#[cfg(feature = "standalone")]
 		if state == ButtonState::Pressed
 			&& self.drag.is_none()
 			&& self.cast_at(pointer.current_location().to_i32_floor())
@@ -541,13 +557,14 @@ impl Desktop {
 			self.redraw = true;
 		}
 		#[cfg(feature = "standalone")]
-		let over_cast = self.cast_at(location.to_i32_floor());
+		let over_overlay =
+			self.cast_at(location.to_i32_floor()) || self.notification_at(location.to_i32_floor());
 		#[cfg(not(feature = "standalone"))]
-		let over_cast = false;
+		let over_overlay = false;
 		let focus = if self.authorizing() {
 			self.redraw |= pointer.current_location() != location;
 			None
-		} else if over_cast && self.drag.is_none() {
+		} else if over_overlay && self.drag.is_none() {
 			None
 		} else if let Some(picker) = &mut self.capture.picker {
 			picker.motion(location.to_i32_floor(), self.size);

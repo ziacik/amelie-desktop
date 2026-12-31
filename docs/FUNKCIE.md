@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Oznámenia](../README.md#check-notifications) · #51 | Pri písaní môžeš kartu zavrieť, odložiť o päť minút alebo vybrať akciu aplikácie. | Overené s GTK a libnotify. Karta sa neukáže na zamknutej ploche, snímke ani v zdieľanom obraze. |
 | [Miracast](../README.md#check-miracast-projection) · #60 | **Nastavenia → Premietanie → Hľadať**. Počas 20 sekúnd sa prijímače zobrazujú priebežne. Vyber TV, skontroluj adresu a potvrď monitor. Premietanie zastavíš na spodku monitora alebo v Nastaveniach. | Overené s virtuálnym prijímačom. Zvuk ostáva v počítači, Wi-Fi sa môže prerušiť. Zostáva skúška so skutočnou TV. |
 | [Bluetooth](../README.md#check-network-and-bluetooth) · #50 | **Nastavenia → Bluetooth → Hľadať**. Vyber zariadenie, skontroluj adresu a pri párovaní porovnaj kód. | Overené na testovacej službe. Skúška so skutočným zariadením zostáva otvorená. |
 | [Sieť a Wi-Fi](../README.md#check-network-and-bluetooth) · #50 | V **Nastavenia → Sieť** otvor známu sieť alebo zadaj heslo dočasného pripojenia. Kliknutím na pripojenú sieť otvoríš možnosť odpojiť sa. | Uložené profily zostávajú zachované. Nový dočasný profil po odpojení zanikne. Zostáva skúška pripojenia cez skutočný adaptér. |
@@ -34,7 +35,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 ## Čo nasleduje
 
-- Upozornenia (#51) a profily napájania (#52).
+- Profily napájania (#52).
 - Pripínanie aplikácií vo Focuse (#62), samostatný plávajúci panel spustených aplikácií (#61) a vyhľadávanie s preklepmi (#58).
 - Meranie výkonu a spotreby (#53), pracovné nástroje (#54) a návrh ovládania AI tapiet z Focusu (#57).
 

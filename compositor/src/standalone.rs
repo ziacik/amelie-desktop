@@ -568,6 +568,10 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let _activation = smithay_shell.then(|| activation::Display::publish(&server.name));
 	let mut wallpaper = None;
 	if smithay_shell {
+		match super::notifications::Notifications::start(&handle) {
+			Ok(service) => server.state.desktop.notifications = Some(service),
+			Err(_) => eprintln!("Upozornenia nie sú dostupné."),
+		}
 		match super::authorization::start(&handle) {
 			Ok(agent) => server.state.desktop.agent = Some(agent),
 			Err(_) => eprintln!("Systémové overenie nie je dostupné."),

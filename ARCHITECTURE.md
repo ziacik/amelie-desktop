@@ -18,6 +18,8 @@ The [standalone trial](docs/decisions/0019-standalone.md) uses libseat, libinput
 
 [Settings](docs/decisions/0067-sound-settings.md) is a regular Wayland window launched from the same desktop entry in Focus and the panel. Its [audio worker](src/settings/sound.rs) verifies the default, node identity and requested state through PipeWire and WirePlumber. The [volume display](compositor/src/volume.rs) uses a worker-rendered Iced image on the active output. It takes no input and stays out of screenshots and monitor streams.
 
+[Desktop notifications](docs/decisions/0071-notifications.md) arrive on a dedicated session bus connection. The [queue](compositor/src/notifications/queue.rs) tracks owners, revisions, deadlines and snoozes. A [worker](compositor/src/notifications.rs) draws one card for the display pass. It never requests keyboard focus. A click can send an offered key to the original connection.
+
 The [connection pages](docs/decisions/0069-connections.md) use the system bus on the Settings executor. [NetworkManager](src/settings/connections/wifi.rs) manages profiles and routes. [Bluetooth discovery](src/settings/connections/bluetooth.rs) and the [one-device pairing agent](src/settings/connections/pairing.rs) use separate BlueZ connections. The compositor handles neither Wi-Fi credentials nor pairing replies.
 
 [Miracast](docs/decisions/0070-miracast.md) uses the same [monitor chooser](src/cast.rs). [Settings](src/settings/connections/projection.rs) checks the selected receiver again after portal approval and owns one temporary Wi-Fi Direct connection. [A child process](src/settings/connections/projection/worker.rs) reads the restricted PipeWire stream and sends video only over that link. Stopping either part ends projection.

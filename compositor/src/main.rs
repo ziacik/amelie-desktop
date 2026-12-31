@@ -10,6 +10,8 @@ mod geometry;
 mod input;
 mod layers;
 mod lock;
+#[cfg(feature = "standalone")]
+mod notifications;
 mod outputs;
 mod popups;
 mod screenshot;
@@ -113,6 +115,8 @@ struct Desktop {
 	agent: Option<authorization::Agent>,
 	#[cfg(feature = "standalone")]
 	volume: Option<volume::Volume>,
+	#[cfg(feature = "standalone")]
+	notifications: Option<notifications::Notifications>,
 	seats: SeatState<Self>,
 	seat: Seat<Self>,
 	cursor: CursorImageStatus,
@@ -311,6 +315,12 @@ fn render_scene(
 		None
 	};
 	#[cfg(feature = "standalone")]
+	let notification = if overlays.is_some() {
+		desktop.notification_element(renderer, viewport)?
+	} else {
+		None
+	};
+	#[cfg(feature = "standalone")]
 	let volume = if overlays.is_some() {
 		desktop.volume_element(renderer, viewport)?
 	} else {
@@ -387,6 +397,9 @@ fn render_scene(
 		}
 		draw_render_elements(&mut frame, 1., &authorization, &damage)?;
 		draw_render_elements(&mut frame, 1., &casting, &damage)?;
+		if let Some(notification) = notification {
+			draw_render_elements(&mut frame, 1., &[notification], &damage)?;
+		}
 		if let Some(volume) = volume {
 			draw_render_elements(&mut frame, 1., &[volume], &damage)?;
 		}
@@ -497,9 +510,18 @@ impl<B: 'static> Server<B> {
 					.as_ref()
 					.and_then(volume::Volume::timeout),
 			)
+			.chain(
+				self.state
+					.desktop
+					.notifications
+					.as_ref()
+					.and_then(notifications::Notifications::timeout),
+			)
 			.min();
 		self.events.dispatch(timeout, &mut self.state)?;
 		self.state.desktop.expire_notice();
+		#[cfg(feature = "standalone")]
+		self.state.desktop.refresh_notifications();
 		#[cfg(feature = "standalone")]
 		if self
 			.state
@@ -722,6 +744,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		agent: None,
 		#[cfg(feature = "standalone")]
 		volume: None,
+		#[cfg(feature = "standalone")]
+		notifications: None,
 		seats,
 		seat,
 		cursor: CursorImageStatus::default_named(),
