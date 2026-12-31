@@ -18,6 +18,9 @@ fn icon(page: Page) -> Ui {
 		match page {
 			OUTPUT => SPEAKER,
 			INPUT => MIC,
+			Page::Projection => {
+				"M3 8V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6M3 11a9 9 0 0 1 9 9M3 15a5 5 0 0 1 5 5M3 19h1v1H3z"
+			}
 			Page::Bluetooth => "M5 6l14 11-7 5V2l7 5-14 11",
 			Page::Network => "M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0M12 20h.1",
 		},

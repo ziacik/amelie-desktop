@@ -44,4 +44,9 @@ else
 	wireplumber &
 fi
 policy=$!
-"$1" --ignored --nocapture --exact cast::tests::private_portal
+if [[ ${2:-} == projection ]]; then
+	[[ $AMELIE_PROJECTION_TEST == "$XDG_RUNTIME_DIR" && $DBUS_SYSTEM_BUS_ADDRESS == "unix:path=$XDG_RUNTIME_DIR/bus"* ]]
+	"$1" --ignored --nocapture --exact standalone::controls::tests::settings::projection::project_to_receiver
+else
+	"$1" --ignored --nocapture --exact cast::tests::private_portal
+fi

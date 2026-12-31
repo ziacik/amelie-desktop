@@ -4,6 +4,7 @@ mod bluetooth;
 mod bus;
 pub(super) mod examples;
 mod pairing;
+mod projection;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -43,6 +44,7 @@ pub(super) enum Target {
 enum Action {
 	Wifi(wifi::Command),
 	Bluetooth(bluetooth::Command),
+	Projection(projection::Command),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -82,6 +84,7 @@ impl Snapshot {
 					match action {
 						Action::Wifi(_) => "Wi-Fi",
 						Action::Bluetooth(_) => "Bluetooth",
+						Action::Projection(_) => "Miracast",
 					},
 				)
 			}),
@@ -111,14 +114,14 @@ impl Review {
 	fn needs_secret(&self) -> bool {
 		match &self.action {
 			Action::Wifi(command) => command.needs_password(),
-			Action::Bluetooth(_) => false,
+			Action::Bluetooth(_) | Action::Projection(_) => false,
 		}
 	}
 
 	fn valid(&self) -> bool {
 		match &self.action {
 			Action::Wifi(command) => command.valid(&self.secret),
-			Action::Bluetooth(_) => self.secret.text().is_empty(),
+			Action::Bluetooth(_) | Action::Projection(_) => self.secret.text().is_empty(),
 		}
 	}
 }
@@ -134,7 +137,13 @@ enum Change {
 	Loaded(Box<Result<(Service, Snapshot)>>),
 	Activate(Target),
 	Edit(Secret),
-	Applied(Box<Result<Option<bluetooth::Scan>>>),
+	Applied(Box<Result<Option<Discovery>>>),
+}
+
+#[derive(Clone)]
+enum Discovery {
+	Bluetooth(bluetooth::Scan),
+	Miracast(projection::Search),
 }
 
 impl fmt::Debug for Event {
@@ -158,7 +167,9 @@ pub(super) struct Model {
 	review: Option<Review>,
 	error: Option<Failure>,
 	discovery: Option<bluetooth::Scan>,
+	search: projection::Search,
 	pairing: Option<pairing::Session>,
+	projection: Option<projection::Projection>,
 }
 
 impl Model {
@@ -189,11 +200,14 @@ impl Model {
 	}
 
 	pub(super) fn can_cancel(&self) -> bool {
-		self.review.is_some() || self.pairing.is_some()
+		self.review.is_some() || self.pairing.is_some() || self.projection.is_some()
 	}
 
 	pub(super) fn order(&self) -> Vec<Target> {
 		let mut items = vec![];
+		if self.projection.is_some() {
+			return vec![Target::Cancel];
+		}
 		if let Some(pair) = &self.pairing {
 			items.push(Target::Cancel);
 			if let Some(prompt) = &pair.shown
@@ -218,7 +232,7 @@ impl Model {
 			if s.power.is_some() {
 				items.push(Target::Power);
 			}
-			if s.scan.is_some() {
+			if s.scan.is_some() && !self.search.waiting() {
 				items.push(Target::Scan);
 			}
 			items.extend(
@@ -263,6 +277,7 @@ impl Model {
 async fn read(page: Page, service: &Service) -> Result<Snapshot> {
 	match page {
 		Page::Network => wifi::read(service).await,
+		Page::Projection => projection::read(service).await,
 		Page::Bluetooth => bluetooth::read(service).await,
 		_ => Err(Failure::Unavailable),
 	}
@@ -273,7 +288,7 @@ async fn load(page: Page, current: Option<Service>) -> Result<(Service, Snapshot
 		Some(service) => service,
 		None => {
 			Service::connect(match page {
-				Page::Network => wifi::NAME,
+				Page::Network | Page::Projection => wifi::NAME,
 				Page::Bluetooth => bluetooth::NAME,
 				_ => return Err(Failure::Unavailable),
 			})
@@ -290,7 +305,7 @@ async fn apply(
 	service: Service,
 	review: Review,
 	driver: Option<pairing::Driver>,
-) -> Result<Option<bluetooth::Scan>> {
+) -> Result<Option<Discovery>> {
 	service.verify().await?;
 	let current = read(page, &service).await?;
 	if !review.valid() || !current.contains(&review.action) {
@@ -300,13 +315,23 @@ async fn apply(
 		Action::Wifi(command) => wifi::apply(&service, &command, &review.secret)
 			.await
 			.map(|_| None),
-		Action::Bluetooth(command) => bluetooth::apply(&service, command, driver).await,
+		Action::Bluetooth(command) => bluetooth::apply(&service, command, driver)
+			.await
+			.map(|v| v.map(Discovery::Bluetooth)),
+		Action::Projection(projection::Command::Scan(radios)) => projection::scan(&service, radios)
+			.await
+			.map(|s| Some(Discovery::Miracast(s))),
+		Action::Projection(projection::Command::Mirror(_)) => Err(Failure::Denied),
 	}
 }
 
 impl Settings {
 	pub(super) fn poll_connections(&mut self) -> Task<Message> {
 		let m = &mut self.connections;
+		if m.review.is_none() && m.writing.is_none() && m.search.tick(Instant::now()) {
+			// A read already in flight can predate the final peer update.
+			m.version();
+		}
 		if m.discovery
 			.as_ref()
 			.is_some_and(|s| Instant::now() >= s.until)
@@ -347,6 +372,10 @@ impl Settings {
 			return self.focus(Focus::Page(self.page));
 		}
 		m.version();
+		if m.projection.take().is_some() {
+			m.writing = None;
+			m.snapshot = None;
+		}
 		m.review = None;
 		self.scroll = 0.;
 		let focus = self.focus(Focus::Page(self.page));
@@ -360,6 +389,17 @@ impl Settings {
 		};
 		m.version();
 		m.error = None;
+		if let Action::Projection(projection::Command::Mirror(receiver)) = &review.action {
+			let projection = projection::Projection::new(receiver.clone());
+			m.projection = Some(projection.clone());
+			let id = m.id;
+			let (task, handle) = Task::perform(projection.run(service), move |result| {
+				message(id, Change::Applied(Box::new(result.map(|_| None))))
+			})
+			.abortable();
+			m.writing = Some(handle.abort_on_drop());
+			return Task::batch([task, self.focus(Focus::Link(Target::Cancel))]);
+		}
 		let driver = match &review.action {
 			Action::Bluetooth(bluetooth::Command::Device(device, bluetooth::Intent::Pair)) => {
 				let (session, driver) = pairing::Session::start(device.clone());
@@ -393,9 +433,10 @@ impl Settings {
 		match event.change {
 			Change::Loaded(result) => {
 				m.reading = None;
-				m.next = Some(Instant::now() + Duration::from_secs(3));
+				m.next = (!m.search.waiting()).then(|| Instant::now() + Duration::from_secs(3));
 				match *result {
 					Ok((service, state)) => {
+						m.search.observed(&state);
 						if m.snapshot.as_ref() != Some(&state) {
 							if let Focus::Link(Target::Item(i)) = self.focus {
 								let old = m
@@ -431,6 +472,7 @@ impl Settings {
 					Err(error) => {
 						m.id += 1;
 						m.discovery = None;
+						m.search = projection::Search::Idle;
 						m.service = None;
 						m.snapshot = None;
 						m.error = Some(error);
@@ -450,8 +492,10 @@ impl Settings {
 				// waiting for the first read after a write.
 				m.snapshot = None;
 				m.pairing = None;
+				m.projection = None;
 				match *result {
-					Ok(Some(scan)) => m.discovery = Some(scan),
+					Ok(Some(Discovery::Bluetooth(scan))) => m.discovery = Some(scan),
+					Ok(Some(Discovery::Miracast(search))) => m.search = search,
 					Ok(None) => {}
 					Err(error) => m.error = Some(error),
 				}

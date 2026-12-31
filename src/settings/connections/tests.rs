@@ -234,10 +234,13 @@ async fn test_bluetooth(root: &std::path::Path) {
 		["Slúchadlá", "Myš", "Klávesnica"]
 	);
 	let run = |r: Review| apply(page, service.clone(), r, None);
-	let scan = run(review(s.scan.as_ref().unwrap(), ""))
+	let Discovery::Bluetooth(scan) = run(review(s.scan.as_ref().unwrap(), ""))
 		.await
 		.unwrap()
-		.unwrap();
+		.unwrap()
+	else {
+		panic!("Expected a Bluetooth scan")
+	};
 	let found = bluetooth::read(&service).await.unwrap();
 	assert_eq!(found.rows.len(), 4);
 	assert!(found.summary.contains("Hľadám"));
@@ -331,4 +334,62 @@ async fn test_bluetooth(root: &std::path::Path) {
 		3
 	);
 	assert!(!events.contains("4321"));
+}
+
+#[test]
+fn a_fast_find_ack_is_not_a_completed_miracast_search() {
+	use projection::Search;
+	let (mut app, receiver) = examples::projection_example();
+	let now = Instant::now();
+	let m = &mut app.connections;
+	let state = m.snapshot.as_mut().unwrap();
+	state.rows.clear();
+	m.search = Search::start(vec![receiver.adapter.clone()], now);
+	assert!(!m.search.tick(now + Duration::from_millis(100)));
+	m.search.observed(state);
+	assert!(matches!(m.search, Search::Looking { seconds: 20, .. }));
+	assert!(!m.order().contains(&Target::Scan));
+	let _ = app.update(app.connections.activate(Target::Scan));
+	assert!(app.connections.writing.is_none());
+
+	let late = examples::projection_example()
+		.0
+		.connections
+		.snapshot
+		.unwrap();
+	let m = &mut app.connections;
+	assert!(!m.search.tick(now + Duration::from_millis(19_999)));
+	m.search.observed(&late);
+	m.snapshot = Some(late);
+	assert!(matches!(m.search, Search::Looking { seconds: 1, .. }));
+	assert!(m.order().contains(&Target::Item(0)));
+	assert!(m.search.tick(now + Duration::from_secs(20)));
+	assert!(matches!(m.search, Search::Refreshing));
+	assert!(!m.order().contains(&Target::Scan));
+	m.search.observed(m.snapshot.as_ref().unwrap());
+	assert!(matches!(m.search, Search::Complete));
+	assert!(m.order().contains(&Target::Scan));
+
+	m.search = Search::start(vec![receiver.adapter.clone()], now);
+	m.search.observed(&Snapshot::new("Wi-Fi vypnuté"));
+	assert!(matches!(m.search, Search::Idle));
+	m.search = Search::start(vec![receiver.adapter], now);
+	m.leave();
+	assert!(matches!(m.search, Search::Idle));
+}
+
+#[test]
+#[ignore = "read only, prints feature flags and counts without initiating discovery or capture"]
+fn observed_projection() {
+	let runtime = tokio::runtime::Builder::new_current_thread()
+		.enable_all()
+		.build()
+		.unwrap();
+	let (_, snapshot) = runtime.block_on(load(Page::Projection, None)).unwrap();
+	println!(
+		"Miracast service read: {} receivers, ready to scan {}, empty-state {}",
+		snapshot.rows.len(),
+		snapshot.scan.is_some(),
+		snapshot.empty
+	);
 }

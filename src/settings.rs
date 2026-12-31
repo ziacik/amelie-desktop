@@ -29,11 +29,18 @@ enum Page {
 	Sound(Direction),
 	Network,
 	Bluetooth,
+	Projection,
 }
 
 const OUTPUT: Page = Page::Sound(Direction::Output);
 const INPUT: Page = Page::Sound(Direction::Input);
-const PAGES: [Page; 4] = [OUTPUT, INPUT, Page::Network, Page::Bluetooth];
+const PAGES: [Page; 5] = [
+	OUTPUT,
+	INPUT,
+	Page::Network,
+	Page::Bluetooth,
+	Page::Projection,
+];
 
 impl Page {
 	fn title(self) -> &'static str {
@@ -41,11 +48,12 @@ impl Page {
 			Self::Sound(direction) => direction.title(),
 			Self::Network => "Sieť",
 			Self::Bluetooth => "Bluetooth",
+			Self::Projection => "Premietanie",
 		}
 	}
 
 	fn connections(self) -> bool {
-		matches!(self, Self::Network | Self::Bluetooth)
+		matches!(self, Self::Network | Self::Bluetooth | Self::Projection)
 	}
 }
 

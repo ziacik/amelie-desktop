@@ -466,6 +466,15 @@ The [private tests](compositor/src/screenshot/tests.rs) run in `./scripts/test-c
 
 After [installation and a fresh sign-in](#sign-in-to-amelie), use a native Wayland browser and non-sensitive content on two monitors for [#48](https://github.com/ziacik/amelie-desktop/issues/48). A shared monitor includes any visible windows and notifications. Only one session can share at a time.
 
+If an application cannot offer a monitor after an update, check the public portal without capturing anything. Both commands should report `u 1` with the Amélie backend.
+
+```sh
+busctl --user --auto-start=no get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.ScreenCast AvailableSourceTypes
+busctl --user --auto-start=no get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.ScreenCast AvailableCursorModes
+```
+
+Check `XDG_CURRENT_DESKTOP=Amelie` in the user service environment and the [portal configuration](session/amelie-portals.conf). A broker that was already running when the backend was installed may still be using its previous selection. Finish any portal dialogs and sharing sessions first. Running `systemctl --user restart xdg-desktop-portal.service` interrupts those requests. Repeat the two checks and reopen the application's chooser. Amélie does not restart this shared service automatically.
+
 1. Open the [local test page](scripts/test-cast.html) in Firefox. Click **Vybrať obrazovku**, allow the browser to ask the operating system, then press Esc. Expect no preview. Use **Zrušiť** to check cancellation by pointer.
 2. Try again. Click **Zdieľať** on the desired monitor or use Tab to move the outline and Ctrl+Enter to confirm. A bare Enter cannot grant access. Check that the preview follows a moving window on that monitor only. The pointer, chooser and **Zdieľaš · Zastaviť** control should stay out of the preview.
 3. Click **Zastaviť** at the bottom of the shared monitor, including while a window covers it in fullscreen. Expect the live preview to disappear. Repeat and close the tab, then try disconnecting the external display and [locking](#test-the-screen-lock) while sharing. The stream must end each time. Reconnecting and unlocking must never restart it.
@@ -509,6 +518,18 @@ For [#50](https://github.com/ziacik/amelie-desktop/issues/50), open **Nastavenia
 4. Verify the paired state, then test **Pripojiť** and **Odpojiť**. Compare with the actual device. Restore the original network, devices and radio states. Record outcomes without passwords, codes, SSIDs, device names or addresses. The [connection decision](docs/decisions/0069-connections.md) lists supported modes and limitations.
 
 Run `./scripts/test-connections.sh` for the [isolated Settings exercise](compositor/src/standalone/controls/tests/settings/connections.rs). It supplies [synthetic services](scripts/test-connections.py) on a private D-Bus with a temporary home. Inspect `target/network-password.png`, `target/network-connected.png`, `target/bluetooth-discovery.png`, `target/bluetooth-confirm.png` and `target/bluetooth-paired.png`. No physical network or Bluetooth device is needed.
+
+### Check Miracast projection
+
+For [#60](https://github.com/ziacik/amelie-desktop/issues/60), use a Wi-Fi Direct adapter managed by NetworkManager, a Miracast receiver that accepts confirmation on the TV or projector, and the [screen sharing stack](#test-screen-sharing). Settings needs Python 3, PyGObject, GStreamer with the Python bindings, GstVideo, PipeWire, x264, the MPEG-TS muxer and RTP plugins. The [Linux job](.github/workflows/ci.yml) lists the Ubuntu test dependencies. On Manjaro the relevant packages include `python-gobject`, `gst-python`, `gst-plugin-pipewire`, `gst-plugins-base`, `gst-plugins-good`, `gst-plugins-bad` and `gst-plugins-ugly`.
+
+1. Finish calls and transfers first. Use a local session and non-sensitive content. Note the existing network connectivity and audio output. Wi-Fi Direct can interrupt wireless access on adapters that cannot maintain both links. Do not rely on a remote session during this check.
+2. Put the receiver in Miracast mode. Open **Nastavenia → Premietanie → Hľadať**. The 20-second countdown is the requested discovery interval. Previously known receivers can appear immediately. New ones should appear during the countdown. With the receiver off and no other results, expect an empty result after the final refresh. Turn the receiver back on and try **Hľadať znova**.
+3. Check the name and address. Cancel at the warning and again at the monitor picker. Neither should start a connection. Try again, choose **Vybrať monitor**, select the intended monitor and confirm **Zdieľať**. Accept the request on the receiver if prompted. Receivers requiring PIN entry on the computer are unsupported. Keep the Settings page open.
+4. Move a window from the unshared monitor to the shared one. Verify moving content on the TV only after the move. Check that sound still plays locally, the receiver is silent, and whether the original Wi-Fi still provides connectivity. If the receiver cannot connect, check local policy for inbound TCP 7236 on the dedicated P2P interface and the [format limits](docs/decisions/0070-miracast.md). Amélie does not install firewall rules.
+5. Test **Zastaviť** on the monitor and in Settings. Repeat with receiver shutdown, removal of the shared monitor, lock and closing Settings. Expect the stream and temporary connection to end. Unlocking and reconnecting a display require new consent. Verify the original network and audio path afterwards. Record results without device identifiers, names, images or addresses.
+
+Run `./scripts/test-projection.sh` for the [two-monitor test](compositor/src/standalone/controls/tests/settings/projection.rs) with [synthetic Wi-Fi Direct](scripts/test-projection-network.py) and a [loopback receiver](scripts/test-projection.py). The test additionally needs GTK 3 and the GStreamer libav decoder. Inspect `target/projection-search.png`, `target/projection-empty.png`, `target/projection-review.png`, `target/projection-live.png` and `target/projection-output.png`. On hosts with Bubblewrap and unprivileged user namespaces, `./scripts/test-projection.sh --isolated` also isolates the network and writes the images under `target/projection-check/`.
 
 ### Test audio keys
 

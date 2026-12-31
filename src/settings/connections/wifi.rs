@@ -410,7 +410,7 @@ fn profile_data<'a>(ap: &'a Access, password: &'a Secret, user: &str) -> Result<
 	Ok(profile)
 }
 
-async fn user_name() -> Result<String> {
+pub(super) async fn user_name() -> Result<String> {
 	let output = tokio::process::Command::new("/usr/bin/id")
 		.arg("-un")
 		.env_clear()

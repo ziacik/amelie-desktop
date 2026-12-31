@@ -1,5 +1,6 @@
 use super::*;
 mod connections;
+mod projection;
 use crate::{
 	Desktop, Result, Server,
 	geometry::Rect,

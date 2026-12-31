@@ -19,6 +19,10 @@ pub(super) enum Failure {
 	Failed,
 	Timeout,
 	Cancelled,
+	Portal,
+	Encoder,
+	ReceiverLost,
+	Projection,
 }
 
 impl From<zbus::Error> for Failure {

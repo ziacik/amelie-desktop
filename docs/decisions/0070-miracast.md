@@ -1,0 +1,26 @@
+# Project one approved monitor to one Wi-Fi Direct receiver
+
+Accepted · [#60](https://github.com/ziacik/amelie-desktop/issues/60) · Extends [monitor sharing](0062-portal-sharing.md) and [connection controls](0069-connections.md)
+
+## Rationale
+
+A TV needs discovery, an explicit Wi-Fi Direct connection and a video transport. Amélie already has a monitor picker, an on-screen stop control and a revocable PipeWire source. Reusing these keeps lock, monitor removal and consent under the same compositor policy as calls in a browser. The network and encoder work belongs in Settings and its child process.
+
+## Decision
+
+[Premietanie](../../src/settings/connections/projection.rs) lists only [peers](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.WifiP2PPeer.html) advertising a Wi-Fi Display sink. Show busy and PIN-only receivers as unavailable. Discovery is explicit. [StartFind](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.WifiP2P.html) acknowledges the start immediately. [NetworkManager](https://github.com/NetworkManager/NetworkManager/blob/1.58.0/src/core/devices/wifi/nm-device-wifi-p2p.c#L1048-L1050) has no per-request completion signal here. Show a countdown over the requested 20 seconds, refresh the list throughout, allow early choice and read again after the deadline before showing an empty result. Existing peers can be visible immediately. Let the bounded radio search expire. A global StopFind could stop a different client's search.
+
+Review the receiver name and address and warn about Wi-Fi interruption before asking the [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) for one monitor with a hidden cursor. [The media worker](../../src/settings/connections/projection/screen.py) pins the portal owner, opens its restricted PipeWire descriptor and confirms that a frame is available. The picker may take time. Start the media watchdog only after approval. Keep the latest sample in memory and send nothing to a receiver at this stage.
+
+Recheck the system bus owner, management interface, peer object, name, address and availability before and after the picker. Use [AddAndActivateConnection2](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html) on a dedicated bus connection for a user-only, volatile [Wi-Fi P2P profile](https://networkmanager.dev/docs/api/latest/settings-wifi-p2p.html), bound to that client. Disable autoconnect and default routes. Confirm on the receiver when requested. [NetworkManager 1.58](https://github.com/NetworkManager/NetworkManager/blob/1.58.0/src/core/devices/wifi/nm-device-wifi-p2p.c#L448-L459) uses push-button pairing. Do not collect a PIN or change an existing WLAN profile.
+
+[The link monitor](../../src/settings/connections/projection/network.rs) checks the active connection, specific peer and adapter, then supplies only the interface and IPv4 link details over a private pipe. [The transport](../../src/settings/connections/projection/wfd.py) binds TCP 7236 and its outgoing UDP socket to the group interface and address. Accept one on-link control connection, requiring the gateway when one is known. The peer must negotiate one unicast video port and repeat it in SETUP. Ignore alternative destination addresses. Numeric addresses and ports are socket properties. Peer input cannot supply a command or GStreamer expression.
+
+Use the Wi-Fi Display [RTSP exchange](https://android.googlesource.com/platform/frameworks/av/+/54408d8/media/libstagefright/wifi-display/source/WifiDisplaySource.cpp) through PLAY. Encode current frames with [x264](https://gstreamer.freedesktop.org/documentation/x264/index.html), [MPEG-TS](https://gstreamer.freedesktop.org/documentation/mpegtsmux/mpegtsmux.html) and [RTP](https://gstreamer.freedesktop.org/documentation/rtp/rtpmp2tpay.html). Support baseline or high profile at 1280 × 720p30, falling back to 640 × 480p60. Preserve the aspect ratio. Repeated frames adapt the 15 Hz desktop source to the selected rate.
+
+## Consequences
+
+- Projection carries unprotected desktop video only. Audio stays local. Visible windows, including Settings, can appear on the TV. There is no remote input or automatic reconnection.
+- Monitor Stop, Settings Stop, leaving the page, portal closure, lock, output loss, control failure or a changed link ends the session. Drop the worker and release the owned activation. A vanished bus client also releases a pending request. A new connection always needs a new choice.
+- An adapter might interrupt regular Wi-Fi. The group requests the `P2P-WiFi-Display` zone. Amélie does not create a zone, change firewall rules or restart a running portal. An installed policy may prevent the receiver from connecting. A dedicated group without a reported gateway relies on NetworkManager's pairing and the isolation of that group. Use a trusted receiver.
+- The [private trial](../../scripts/test-projection.sh) exercises the real Settings UI, portal, two virtual outputs and video decoding with synthetic network objects. Only [a real receiver test](../../README.md#check-miracast-projection) can verify interoperability, radio coexistence and actual latency.

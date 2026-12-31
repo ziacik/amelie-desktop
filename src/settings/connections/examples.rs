@@ -104,6 +104,45 @@ pub(super) fn bluetooth() -> Settings {
 	s
 }
 
+pub(super) fn projection_example() -> (Settings, projection::Receiver) {
+	let mut s = Settings::new(Motion::Reduced);
+	s.page = Page::Projection;
+	s.focus = Focus::Link(Target::Item(0));
+	let mut snapshot = Snapshot::new("Miracast · Wi-Fi Direct");
+	let receiver = projection::Receiver {
+		adapter: projection::Adapter {
+			path: bus::Path::try_from("/adapter").unwrap(),
+			interface: "p2p-dev-example".into(),
+		},
+		path: bus::Path::try_from("/display").unwrap(),
+		name: "Obývačka".into(),
+		address: "02:00:00:00:00:01".into(),
+	};
+	snapshot.scan = Some(Action::Projection(projection::Command::Scan(vec![
+		receiver.adapter.clone(),
+	])));
+	snapshot.rows = vec![
+		Row {
+			name: receiver.name.clone(),
+			detail: receiver.address.clone(),
+			tag: "Vybrať",
+			active: false,
+			action: Some(Action::Projection(projection::Command::Mirror(
+				receiver.clone(),
+			))),
+		},
+		Row {
+			name: "Projektor".into(),
+			detail: "02:00:00:00:00:02".into(),
+			tag: "Obsadené",
+			active: false,
+			action: None,
+		},
+	];
+	s.connections.snapshot = Some(snapshot);
+	(s, receiver)
+}
+
 pub(in crate::settings) fn render(
 	dir: &std::path::Path,
 	scale: u32,
@@ -151,5 +190,30 @@ pub(in crate::settings) fn render(
 	save(&bt, "bluetooth-code-small")?;
 	bt.size = s.size;
 	save(&bt, "bluetooth-code")?;
+	let (mut p, receiver) = projection_example();
+	save(&p, "projection")?;
+	let (mut finding, _) = projection_example();
+	let now = Instant::now();
+	finding.size = Size::new(560., 420.);
+	finding.focus = Focus::Page(Page::Projection);
+	finding.connections.search = projection::Search::start(vec![receiver.adapter.clone()], now);
+	finding
+		.connections
+		.search
+		.tick(now + Duration::from_secs(8));
+	save(&finding, "projection-search")?;
+	finding.connections.snapshot.as_mut().unwrap().rows.clear();
+	finding.connections.search = projection::Search::Complete;
+	save(&finding, "projection-empty")?;
+	let _ = p.update(p.connections.activate(Target::Item(0)));
+	save(&p, "projection-review")?;
+	p.size = Size::new(560., 420.);
+	save(&p, "projection-small")?;
+	p.connections.review = None;
+	let active = projection::Projection::new(receiver);
+	active.set(projection::Stage::Live);
+	p.connections.projection = Some(active);
+	p.focus = Focus::Link(Target::Cancel);
+	save(&p, "projection-live")?;
 	Ok(())
 }
