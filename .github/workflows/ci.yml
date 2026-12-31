@@ -18,6 +18,7 @@ jobs:
       - run: dbus-run-session -- ./scripts/test-video.sh
       - run: ./scripts/test-cast.sh
       - run: ./scripts/test-audio.sh
+      - run: ./scripts/try-recent.sh --test
       - uses: actions/upload-artifact@v4
         with:
           name: preview

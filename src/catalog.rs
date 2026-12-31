@@ -1,5 +1,6 @@
 pub mod actions;
 mod home;
+pub mod sample;
 use freedesktop_desktop_entry as xdg;
 pub use home::Home;
 use std::{

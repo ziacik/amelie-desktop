@@ -472,6 +472,9 @@ impl Desktop {
 			self.cancel_authorization();
 		}
 		if !focused {
+			if self.focus_mode == Some("recent") {
+				self.cancel_focus();
+			}
 			#[cfg(feature = "standalone")]
 			self.stop_cast();
 			self.cancel_capture();

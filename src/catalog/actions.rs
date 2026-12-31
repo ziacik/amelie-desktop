@@ -60,19 +60,43 @@ impl App {
 	}
 }
 
-// Single point for launch policy. Only the current, visible XDG entry can
-// supply a path, working directory or advertised action.
 pub(super) fn launch_entry<'a>(
 	app: &DesktopId,
 	apps: &'a [App],
 	mode: Launch,
 ) -> Result<&'a App, ActionError> {
+	start(app, apps, Delivery::Application(mode))
+}
+
+enum Delivery {
+	Application(Launch),
+	Sample(Box<crate::recent::Approved>),
+}
+
+pub fn deliver_sample(
+	action: Action,
+	grant: Box<crate::recent::Approved>,
+) -> Result<Outcome, ActionError> {
+	let Action::LaunchApp { app } = action else {
+		return Err(ActionError::UnknownAction);
+	};
+	start(&app, &installed(), Delivery::Sample(grant))?;
+	Ok(Outcome::LaunchAccepted { app })
+}
+
+// Single point for launch policy. Only the current, visible XDG entry can
+// supply a path, working directory or advertised action.
+fn start<'a>(app: &DesktopId, apps: &'a [App], mode: Delivery) -> Result<&'a App, ActionError> {
 	let entry = apps
 		.iter()
 		.find(|entry| app.as_str().strip_suffix(".desktop") == Some(entry.id.as_str()))
 		.ok_or(ActionError::MissingApp)?;
 	match mode {
-		Launch::Open => {
+		Delivery::Sample(grant) => {
+			let (reader, document, expires) = grant.open()?;
+			reader.receive(entry, document, expires)?;
+		}
+		Delivery::Application(Launch::Open) => {
 			let status = Command::new("gio")
 				.stdin(Stdio::null())
 				.arg("launch")
@@ -83,7 +107,7 @@ pub(super) fn launch_entry<'a>(
 				return Err(ActionError::LaunchFailed);
 			}
 		}
-		Launch::NewWindow => {
+		Delivery::Application(Launch::NewWindow) => {
 			let Some([program, args @ ..]) = entry.new_window.as_deref() else {
 				return Err(ActionError::LaunchFailed);
 			};

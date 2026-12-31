@@ -1,0 +1,38 @@
+# Čo už Amélie vie
+
+Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu nemení spustenú plochu. Nové súčasti relácie sa prejavia po [inštalácii a novom prihlásení](../README.md#sign-in-to-amelie). Odkazy vedú na postupy, podľa ktorých sa dá správanie overiť.
+
+## Posledné zmeny
+
+| Funkcia | Ako ju vyskúšať | Stav |
+| --- | --- | --- |
+| [Výber životopisu](../README.md#try-the-offline-document-review) · #65 | Spusti `./scripts/try-recent.sh`, stlač F7 a Ctrl+Enter. Povoľ vyhľadanie názvov, vyber súbor a potvrď čítač. | Samostatná ukážka s pevnou odpoveďou. Používa iba vygenerované súbory. |
+| [Zvuk a mikrofón](../README.md#check-sound-settings) · #49 | Na paneli otvor ozubené koliesko → **Zvuk**. Výstup aj mikrofón majú vlastný výber zariadenia, hlasitosť a stíšenie. | Overené na štyroch virtuálnych zariadeniach. Zostáva skúška s hardvérom. |
+| [Systémové oprávnenia](../README.md#check-system-authorization) · #64 | Pri požiadavke cez polkit skontroluj účet a akciu. Esc žiadosť zruší. Dialóg sa nezdieľa s obrazovkou. | Skúška s Pamacom a testovacím overením prešla. Zostáva kontrola v reálnej relácii vrátane Shelly. |
+| [Denná tapeta](../README.md#check-the-daily-wallpaper) · #56 | Služba pri zmeškanom behu počká na prihlásenie do Amélie. Po ďalšom plánovanom behu skontroluj zmenu aj pohyb videa. | Voliteľná úprava používateľskej služby. |
+| [Pamac vo Focuse](../README.md#find-pamac-in-focus) · #63 | Super → `pamac-manager` alebo `pamac`. | Opravené vyhľadanie aj pri chýbajúcom základnom preklade kľúčových slov. |
+| [Obnovenie správcu súborov](../README.md#test-reopening-files) · #55 | Minimalizuj jediné okno Súborov a otvor aplikáciu znova cez Focus. | Overené s Nautilom. Ctrl+N zostáva samostatnou voľbou pre nové okno. |
+| [Zdieľanie monitora](../README.md#test-screen-sharing) · #48 | V aplikácii spusti zdieľanie, vyber monitor a klikni na **Zdieľať**. Dole ho zastavíš. Vyskúšaj aj [lokálnu stránku](../scripts/test-cast.html). | Overené s portálom, PipeWire a Firefoxom. Zostáva reálny hovor. Premietanie na TV cez Miracast má vlastný plán. |
+| [Uspatie](../README.md#test-suspend-and-resume) · #23 | Po [kontrole zámku](../README.md#test-the-screen-lock) spusti skúšobnú reláciu podľa návodu. Na paneli sa zobrazí **Uspať**. | Bežné prihlásenie má túto voľbu vypnutú. Zostáva fyzické prebudenie so zmenou monitorov. |
+
+## Focus a ovládanie plochy
+
+| Čo chceš urobiť | Postup |
+| --- | --- |
+| [Spustiť aplikáciu alebo nájsť okno](../README.md#test-local-window-search) | Stlač a pusť Super. Píš názov aplikácie alebo okna aj bez diakritiky. Šípky a Enter vyberú výsledok. Tab pri prázdnom poli otvorí celý zoznam. |
+| [Opýtať sa alebo zadať pokyn](../README.md#test-desktop-proposals) | Ctrl+Enter otvorí kontrolu textu. **Odoslať raz** kontaktuje Codex cez prihlásený účet a čerpá jeho limit. Bežné vyhľadávanie ostáva miestne. |
+| [Rozložiť viac okien](../README.md#test-a-window-plan) | Skús „Daj vedľa seba Firefox a editor“. Skontroluj kroky a potvrď ich. Esc zastaví zostávajúce kroky. |
+| [Prepnúť okno](../README.md#test-the-window-switcher) | Podrž Alt a stláčaj Tab. Pustením Alt výber potvrdíš, Esc ho zruší. |
+| [Presunúť okno alebo zmeniť veľkosť](../README.md#test-native-move-and-resize) | Podrž Super a ťahaj ľavým alebo pravým tlačidlom myši. |
+| [Zachytiť obrazovku](../README.md#test-screenshots) | Print skopíruje celú plochu. Shift+Print otvorí výber oblasti, okna alebo monitora. Tab zmení režim. |
+| [Prepnúť klávesnicu](../README.md#test-slovak-input) | Super+medzerník alebo klik na US/SK v paneli. |
+| [Ukázať plochu](../README.md#test-show-desktop) alebo [zamknúť reláciu](../README.md#test-the-screen-lock) | Super+D skryje okná. Super+L zamkne plochu. |
+
+## Čo nasleduje
+
+- Izolovaná skúška s klientom Codex a ukážkovými súbormi (#59, #66).
+- Sieť a Bluetooth (#50), Miracast (#60), upozornenia (#51) a profily napájania (#52).
+- Pripínanie aplikácií vo Focuse (#62), samostatný plávajúci panel spustených aplikácií (#61) a vyhľadávanie s preklepmi (#58).
+- Meranie výkonu a spotreby (#53), pracovné nástroje (#54) a návrh ovládania AI tapiet z Focusu (#57).
+
+[Podrobný plán](../ROADMAP.md) · [Čo ešte čaká na skúšku v reálnej relácii](https://github.com/ziacik/amelie-desktop/labels/needs-testing)

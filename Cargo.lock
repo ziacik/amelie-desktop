@@ -86,6 +86,7 @@ dependencies = [
  "iced_layershell",
  "iced_runtime",
  "image",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

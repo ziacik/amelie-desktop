@@ -2,6 +2,7 @@ mod conversation;
 mod provider;
 use provider::{Intent, Plan, Planner};
 mod proposal;
+mod recent;
 use amelie_actions::Dispatcher;
 use amelie_desktop::focus::{Handle, Reply, Request, Thumbnail, Window};
 use proposal::Proposal;
@@ -40,6 +41,8 @@ enum Mode {
 #[derive(Clone, Debug)]
 enum Msg {
 	Ask,
+	DecideDocument(u64, Option<usize>),
+	ExpireDocument(std::time::Instant),
 	NewConversation,
 	Advance(u64),
 	Proposed(u64, Plan),
@@ -98,6 +101,7 @@ struct Desktop {
 	suspend_available: bool,
 	active_title: String,
 	planner: Option<Planner>,
+	trial: Option<recent::Source>,
 	generation: u64,
 	waiting: bool,
 	proposal: Proposal,
@@ -260,6 +264,7 @@ impl Desktop {
 			suspend_available: false,
 			active_title: String::new(),
 			planner: None,
+			trial: None,
 			generation: 0,
 			waiting: false,
 			proposal: Proposal::Idle,
@@ -362,6 +367,8 @@ impl Desktop {
 			Msg::DismissFocus => return self.close(),
 			Msg::Proposed(id, plan) => return self.proposed(id, plan),
 			Msg::Planned(reply) => return self.planned(reply),
+			Msg::DecideDocument(revision, index) => return self.decide_document(revision, index),
+			Msg::ExpireDocument(until) => return self.expire_document(until),
 			Msg::Launched(handle, app_id, pid)
 				if self.open && matches!(self.proposal, Proposal::Sending(None)) =>
 			{
@@ -408,6 +415,7 @@ impl Desktop {
 					self.proposal,
 					Proposal::Conversation
 						| Proposal::Share
+						| Proposal::Document(_)
 						| Proposal::Review(_)
 						| Proposal::Choose(..)
 						| Proposal::Progress(_)
@@ -425,6 +433,9 @@ impl Desktop {
 			Msg::Close if !matches!(self.proposal, Proposal::Idle) => {
 				self.cancel_proposal();
 				return operation::focus("query");
+			}
+			Msg::Step(n) if matches!(self.proposal, Proposal::Document(_)) => {
+				return self.step_document(n);
 			}
 			Msg::Step(n) if let Proposal::Choose(rows, i) = &mut self.proposal => {
 				*i = (*i as isize + n).rem_euclid(rows.len() as isize) as usize;
@@ -777,7 +788,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 	let mode = match command.as_str() {
 		"preview" => Mode::Preview,
 		"panel" | "smithay-panel" => Mode::Panel,
-		"launcher" | "fixture" | "codex" | "smithay-focus" => Mode::Launcher,
+		"launcher" | "fixture" | "codex" | "smithay-focus" | "recent" => Mode::Launcher,
+		"sample-reader" if args.len() == 0 => return recent::reader::run(),
+		"sample-entry" if args.len() == 0 => {
+			print!("{}", catalog::sample::entry_text()?);
+			return Ok(());
+		}
 		"gallery" if args.len() == 0 => return gallery::run(),
 		"settings" if args.len() == 0 => return settings::run(),
 		"gallery-snapshots" if args.len() == 1 => {
@@ -837,9 +853,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 	};
 	let panel_channel = command == "smithay-panel";
 
-	let focus_channel = matches!(command.as_str(), "smithay-focus" | "codex" | "fixture");
+	let trial = (command == "recent").then_some(recent::Source::Fixture);
+	let focus_channel =
+		trial.is_some() || matches!(command.as_str(), "smithay-focus" | "codex" | "fixture");
 	let planner = match command.as_str() {
-		"fixture" => Some(Planner::Fixture),
+		"fixture" | "recent" => Some(Planner::Fixture),
 		"codex" | "smithay-focus" => Some(Planner::Codex),
 		_ => None,
 	};
@@ -848,6 +866,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 			let (mut d, t) = Desktop::boot(mode);
 			d.panel_channel = panel_channel;
 			d.planner = planner;
+			d.trial = trial;
+			if trial.is_some() {
+				d.search(recent::QUERY.into());
+			}
 			if panel_channel {
 				return (d, Task::batch([t, panel_updates()]));
 			}

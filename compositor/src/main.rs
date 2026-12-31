@@ -543,6 +543,7 @@ fn main() -> Result<()> {
 		[arg] if arg == "--virtual-outputs" => nested(true, None),
 		[arg] if arg == "--focus-fixture" => nested(false, Some("fixture")),
 		[arg] if arg == "--focus-codex" => nested(false, Some("codex")),
+		[arg] if arg == "--focus-recent" => nested(false, Some("recent")),
 		_ => Err(
 			"Použitie: amelie-compositor [--desktop | --standalone [--refresh Hz] | --virtual-outputs | --focus-fixture | --focus-codex]"
 				.into(),

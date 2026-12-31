@@ -33,6 +33,7 @@ pub enum Proposal {
 	Idle,
 	Conversation,
 	Share,
+	Document(Box<crate::recent::Review>),
 	Planning {
 		_handle: iced::task::Handle,
 		windows: Vec<Window>,
@@ -137,6 +138,9 @@ impl Desktop {
 			return Task::none();
 		}
 		self.error = None;
+		if self.trial.is_some() {
+			return self.ask_document();
+		}
 		if matches!(provider, crate::Planner::Codex) {
 			if self.query.chars().any(char::is_control) {
 				self.error = Some("Zadaj otázku v jednom riadku.".into());
@@ -229,6 +233,7 @@ impl Desktop {
 		self.waiting = false;
 		let current = std::mem::take(&mut self.proposal);
 		match (reply, current) {
+			(reply, Proposal::Document(review)) => return self.document_ready(*review, reply),
 			(reply, Proposal::Progress(p)) => return self.progress(p, reply),
 			(Some(Reply::Plans(plans)), Proposal::Loading)
 				if (1..=255).contains(&plans.len())

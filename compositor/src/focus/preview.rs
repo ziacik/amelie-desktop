@@ -180,6 +180,7 @@ impl Preview {
 				return self.propose(desktop, operation, selection);
 			}
 			Request::CheckLaunch => return Ok(Reply::Ready),
+			Request::CheckDocument(revision) => return Ok(Reply::DocumentReady(revision)),
 			Request::Confirm(choice) => {
 				let (expires, targets) = pending.ok_or(ActionError::Denied)?;
 				let index = choice.checked_sub(1).ok_or(ActionError::InvalidTargets)?;

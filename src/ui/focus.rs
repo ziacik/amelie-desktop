@@ -76,6 +76,7 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 	let empty = d.query.is_empty();
 	let attached = d.local.attached.is_some();
 	let browsing = matches!(d.proposal, Proposal::Idle);
+	let document = matches!(d.proposal, Proposal::Document(_)).then_some(d.generation);
 	let input = Control::new(state, Msg::Editing, Msg::Editing, Msg::Editing).query(
 		"query",
 		if d.conversation.is_some() {
@@ -90,7 +91,10 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 		&d.query,
 		Msg::Search,
 		attached,
-		move |event| shortcut(event, empty, attached, browsing),
+		move |event| match (shortcut(event, empty, attached, browsing), document) {
+			(Some(Msg::Run), Some(id)) => Some(Msg::DecideDocument(id, None)),
+			(action, _) => action,
+		},
 	);
 	let mark = svg(svg::Handle::from_memory(
 		include_bytes!("../../assets/spark.svg").as_slice(),
@@ -396,6 +400,7 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 	line = line.push(space().width(Fill));
 	if let Some(planner) = d.planner {
 		let caption = match planner {
+			_ if d.trial.is_some() => "Skúsiť dokument",
 			Planner::Fixture if compact => "Ukážka",
 			Planner::Fixture => "Skúšobný návrh",
 			Planner::Codex if compact => "Codex",
@@ -453,7 +458,9 @@ fn proposal(d: &Desktop) -> (Ui<'_>, Ui<'static>) {
 		Proposal::Loading => ("Hľadám okná…".into(), "", None),
 		Proposal::Planning { .. } => ("Čakám na odpoveď…".into(), "", None),
 		Proposal::Sending(_) => ("Vykonávam akciu…".into(), "", None),
-		Proposal::Idle | Proposal::Conversation | Proposal::Progress(_) => unreachable!(),
+		Proposal::Idle | Proposal::Conversation | Proposal::Document(_) | Proposal::Progress(_) => {
+			unreachable!()
+		}
 	};
 	let origin = match d.planner {
 		_ if matches!(d.proposal, Proposal::Sending(_)) => "Len na tomto zariadení",
@@ -561,6 +568,8 @@ pub fn view(d: &Desktop, size: Size, snapshot: bool) -> Ui<'_> {
 		(local(d, grid, compact), shortcuts(d, compact))
 	} else if matches!(d.proposal, Proposal::Conversation) {
 		conversation::view(d, compact)
+	} else if let Proposal::Document(r) = &d.proposal {
+		crate::recent::view::document(d, r, compact)
 	} else if let Proposal::Progress(p) = &d.proposal {
 		progress::view(d, p)
 	} else {

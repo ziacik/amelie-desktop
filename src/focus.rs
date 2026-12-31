@@ -87,6 +87,7 @@ pub enum Request {
 	Arrange(Arrangement),
 	Advance,
 	CheckLaunch,
+	CheckDocument(u64),
 	Cancel,
 	Confirm(u8),
 }
@@ -107,6 +108,7 @@ pub enum Reply {
 	InvalidTargets,
 	Done,
 	Ready,
+	DocumentReady(u64),
 	MissingOutput,
 	Fullscreen,
 	Minimized,

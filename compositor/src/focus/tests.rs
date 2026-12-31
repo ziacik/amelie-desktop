@@ -1,6 +1,8 @@
 #[cfg(feature = "standalone")]
 mod nautilus;
 mod proposals;
+#[cfg(feature = "standalone")]
+mod recent;
 use super::*;
 use crate::{
 	Result, send_frames,
@@ -18,7 +20,7 @@ use std::{
 };
 
 #[track_caller]
-fn wait(server: &mut Server<()>, ready: impl Fn(&Desktop) -> bool) {
+fn wait(server: &mut Server<()>, mut ready: impl FnMut(&Desktop) -> bool) {
 	let start = Instant::now();
 	loop {
 		server.dispatch().unwrap();

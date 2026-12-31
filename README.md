@@ -4,7 +4,7 @@ A small Rust desktop shell for Wayland. Focus opens a grid of pinned and frequen
 
 ## Project direction
 
-[Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
+[Prehľad funkcií po slovensky](docs/FUNKCIE.md) · [Vision](VISION.md) · [Roadmap and open work](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Contributor guide](AGENTS.md)
 
 The Iced preview and the [nested Smithay compositor](#run-the-nested-compositor) run independently. Try [three virtual outputs](#try-three-virtual-outputs) in one window or [sign in to Amélie](#sign-in-to-amelie) through GDM.
 
@@ -141,6 +141,17 @@ WAYLAND_DISPLAY=amelie-12345 foot -a firefox -T Calendar &
 Press F7 inside the nested window. Type `Aktivuj Firefox` and press Ctrl+Enter. The [fixture](fixtures/activate.tsv) holds one sample input, a display name and matching Wayland application IDs. There is no model or network call. Ordinary typing searches installed apps and live windows. To restrict the proposal to the current matches, type `fire`, press Tab and then type the instruction.
 
 Use ↑ or ↓ and Enter to choose a window. Check the target, then press Esc to cancel or Enter to activate. With one match the review appears immediately. To test a stale target, close the chosen terminal from outside the nested window and open another with the same title before confirming. The review should report that the selected window closed. A new Ctrl+Enter takes a fresh snapshot.
+
+### Try the offline document review
+
+Run `./scripts/try-recent.sh` from a Wayland session. It builds the checkout, starts a nested desktop with its own home, application catalog and session bus, and uses a fixed response. The example reader needs Python 3, PyGObject and GIO. This exercise runs offline and needs no installation, account or personal documents.
+
+1. In the nested window press F7. The field contains “Otvor mi nedávny životopis.” Press Ctrl+Enter and read the first question. Press Enter to continue.
+2. Press Esc at **Vyhľadať životopis?**. No results should appear. Repeat Ctrl+Enter and Enter. This time choose **Povoliť raz**. The private directory contains three recent matches, an unrelated note and an old CV. Only the three recent matches appear.
+3. Click **CV – práca.txt** or press ↓ and Enter. Check the exact file and recipient. Esc discards the choice. **Otvoriť raz** should show “Ukážka B · vývoj aplikácií” in a separate reader. Close it with Esc.
+4. Repeat and wait 60 seconds before confirming or switch away from the nested window. The review must expire or close. Close the nested desktop when done.
+
+Run `./scripts/try-recent.sh --test` for the [automated Wayland exercise](compositor/src/focus/tests/recent.rs) with surfaceless EGL. It also checks replacement of the receiving app and session lock. Inspect `target/recent-*.png`. From an installed Amélie session run the same nested exercise, then open regular Focus with Super. Local app search should still work. The sample reader and document tool must be absent in that session.
 
 ### Check the local Codex protocol
 
