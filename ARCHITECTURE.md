@@ -79,6 +79,8 @@ The [document permission design](docs/decisions/0068-document-permissions.md) ke
 
 In the [nested exercise](README.md#try-the-offline-document-review), [Focus](src/recent.rs) asks Smithay to check the active seat before metadata access and again before launch. The [temporary collection](src/recent/documents.rs) owns a finite set of generated files and pins its directory. The one-use document grant travels alongside the dispatcher's app approval. The [shared launch path](src/catalog/actions.rs) rechecks the [recipient](src/catalog/sample.rs) against its original identity and hands one open descriptor to GIO. No filename is expanded into a command. Dismissing Focus releases the collection.
 
+The [development provider](src/recent/planner.rs) is opt-in. The nested debug shell starts a cancellable offline process after reviewing the fixed question. A single bounded reply and a successful exit can advance only the current review. The [protocol test](scripts/codex-tools.py) checks the loopback requests before returning that reply. The ordinary account provider stays separate.
+
 Treat model output, selected content and future MCP tool results as untrusted data. Deny unknown operations. Access to titles, files, clipboard, screenshots and external transmission needs separate scope. No ambient desktop capture. Expire pending requests on lock or revocation. Keep credentials, prompts, titles and document bodies out of diagnostics.
 
 Test with a fake desktop and fake provider before a nested Wayland session. Cover rejection, replay, cancellation, provider failure and focus regressions. Real display hotplug and suspend require hardware evidence.

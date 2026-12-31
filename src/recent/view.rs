@@ -1,4 +1,4 @@
-use super::{Phase, Review};
+use super::{Phase, Review, Source};
 use crate::{Desktop, Msg, catalog::sample::READER};
 use amelie_desktop::{
 	controls::{Control, State, flat, hint},
@@ -14,7 +14,21 @@ use iced::{
 type Ui = Element<'static, Msg>;
 
 pub fn document(d: &Desktop, r: &Review, compact: bool) -> (Ui, Ui) {
+	let codex = matches!(d.trial, Some(Source::CodexLab));
+	let caller = if codex {
+		"Codex · miestna skúška"
+	} else {
+		"Miestna ukážka  ·  bez internetu"
+	};
 	let (title, details, confirm) = match &r.phase {
+		Phase::Share if codex => (
+			"Odoslať otázku skúšobnému modelu?",
+			format!(
+				"„{}“\n\nMiestny model dostane otázku a opis prázdneho skúšobného prostredia. Bez účtu, internetu a prístupu k tvojim súborom.",
+				d.query
+			),
+			Some("Odoslať raz"),
+		),
 		Phase::Share => (
 			"Použiť skúšobný návrh?",
 			format!(
@@ -23,6 +37,7 @@ pub fn document(d: &Desktop, r: &Review, compact: bool) -> (Ui, Ui) {
 			),
 			Some("Pokračovať"),
 		),
+		Phase::Planning { .. } => ("Čakám na miestny návrh…", String::new(), None),
 		Phase::Permission(samples) => (
 			"Vyhľadať životopis?",
 			format!(
@@ -49,9 +64,7 @@ pub fn document(d: &Desktop, r: &Review, compact: bool) -> (Ui, Ui) {
 		Phase::CheckOpen(..) => ("Overujem súbor a čítač…", String::new(), None),
 	};
 	let mut body = column![
-		Type::Section
-			.text("Miestna ukážka  ·  bez internetu")
-			.color(d.palette.accent),
+		Type::Section.text(caller).color(d.palette.accent),
 		Type::Title.text(title),
 		Type::Answer
 			.text(details)

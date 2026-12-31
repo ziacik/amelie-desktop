@@ -67,6 +67,22 @@ fn pointer_choice(server: &mut Server<()>, renderer: &mut GlesRenderer) -> Resul
 	Ok(())
 }
 
+fn wait_for_error(server: &mut Server<()>, renderer: &mut GlesRenderer) {
+	wait(server, |d| {
+		d.exclusive.is_some()
+			&& d.windows.is_empty()
+			&& d.read_monitor(renderer, Rect::new((320, 320).into(), (790, 508).into()))
+				.unwrap()
+				.as_raw()
+				.as_chunks::<4>()
+				.0
+				.iter()
+				.filter(|p| p[..3] == [255, 171, 163])
+				.count()
+				> 20
+	});
+}
+
 #[test]
 #[ignore = "scripts/try-recent.sh --test supplies a private catalog and synthetic documents"]
 fn local_document() -> Result<()> {
@@ -86,6 +102,24 @@ fn local_document() -> Result<()> {
 	let mut renderer = capture::renderer()?;
 	server.launch_focus("recent")?;
 	wait(&mut server, |d| d.exclusive.is_some());
+	// Cancelling the first prompt must leave the local field usable.
+	step(&mut server, &mut renderer, &[37, 36], &[]);
+	cancel(&mut server, &mut renderer);
+	if std::env::var("AMELIE_RECENT_CLIENT").is_ok_and(|value| value == format!("{root}/missing")) {
+		step(&mut server, &mut renderer, &[37, 36], &[]);
+		chord(&mut server.state.desktop, &[36]);
+		wait_for_error(&mut server, &mut renderer);
+		capture::frame(
+			&server.state.desktop,
+			&mut renderer,
+			"recent-unavailable.png",
+		)?;
+		chord(&mut server.state.desktop, &[9]);
+		wait(&mut server, |d| {
+			d.launcher.is_none() && d.windows.is_empty()
+		});
+		return Ok(());
+	}
 	start(&mut server, &mut renderer)?;
 	cancel(&mut server, &mut renderer);
 	// Select a different row with the mouse. Even an identical replacement
@@ -98,22 +132,7 @@ fn local_document() -> Result<()> {
 	fs::copy(&entry, &replacement)?;
 	fs::rename(replacement, entry)?;
 	click(&mut server, 1010., 784.);
-	wait(&mut server, |d| {
-		d.exclusive.is_some()
-			&& d.windows.is_empty()
-			&& d.read_monitor(
-				&mut renderer,
-				Rect::new((320, 320).into(), (790, 508).into()),
-			)
-			.unwrap()
-			.as_raw()
-			.as_chunks::<4>()
-			.0
-			.iter()
-			.filter(|p| p[..3] == [255, 171, 163])
-			.count()
-				> 20
-	});
+	wait_for_error(&mut server, &mut renderer);
 	capture::frame(&server.state.desktop, &mut renderer, "recent-changed.png")?;
 	pointer_choice(&mut server, &mut renderer)?;
 	cancel(&mut server, &mut renderer);

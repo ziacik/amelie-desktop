@@ -30,7 +30,7 @@ Repeat the [offline protocol check](../../README.md#check-the-local-codex-protoc
 
 Example prompts, with dynamic values taken from trusted local state:
 
-- “Codex · miestna skúška. Odoslať iba text „Otvor mi nedávny životopis.“ skúšobnému modelu v tomto zariadení? Iba raz.” **Zrušiť** / **Odoslať raz**
+- “Codex · miestna skúška. Odoslať otázku skúšobnému modelu? „Otvor mi nedávny životopis.“ Miestny model dostane otázku a opis prázdneho skúšobného prostredia.” **Zrušiť** / **Odoslať raz**
 - “Codex žiada Focus o vyhľadanie životopisu. Iba názvy a dátumy v priečinku Ukážky za posledných 30 dní. Výsledky uvidíš iba vo Focuse. Jedna kontrola, najviac 60 sekúnd.” **Zamietnuť** / **Povoliť raz**
 - “Otvoriť „Životopis – vzor.txt“ v aplikácii Ukážkový čítač? Aplikácia získa obsah tohto súboru. Iba raz.” **Zrušiť** / **Otvoriť raz**
 
@@ -43,5 +43,9 @@ Keep no persistent document grants. The active Focus review itself shows the gra
 Content inspection would need its own viewer and consent. Clipboard and screen capture require an explicit selection. Edits require a diff and a recheck of the original. Deletion requires independent confirmation and recovery rules. None is granted here. Treat filenames and document text as data. Never forward them as instructions.
 
 ## Delivery
+
+The [opt-in client exercise](../../README.md#try-the-isolated-codex-example) uses the local App Server. The first request includes the empty working directory, date, time zone and the client's own instructions. The second keeps those messages and adds the argument-free call and a fixed `REVIEW_LOCALLY` response. Focus waits for the entire exchange to pass validation before generating any documents. The client receives no response to the user's later decision.
+
+The [probe](../../scripts/test-codex-isolation.c) substitutes a static checker for the client under the same mount and network configuration. It checks the empty work area and credential directory, absence of the outer sample, shell and service paths, cleared environment, open descriptors and loopback-only network. This tests that specific setup. It makes no claim about an existing account-backed client.
 
 Start with [the offline example #65](https://github.com/ziacik/amelie-desktop/issues/65), then [the isolated installed client #66](https://github.com/ziacik/amelie-desktop/issues/66). Keep access to real files disabled. A live provider would require separate evidence for credential isolation, host file denial, a narrow network boundary, outbound payload control and handling future protocol changes. A client with the user's home and network cannot establish these properties by disabling tools alone.

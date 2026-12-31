@@ -81,7 +81,7 @@ class Model(BaseHTTPRequestHandler):
 			usage=dict(input_tokens=8, output_tokens=5, total_tokens=13)))
 
 
-def client(mode):
+def client(mode, executable="/opt/codex"):
 	if mode == "mcp":
 		# Only the comparison needs a second Python interpreter. Still in the
 		# outer private environment. Never used for a Focus request.
@@ -89,7 +89,8 @@ def client(mode):
 	# The static client gets only its executable, empty storage, a private
 	# process table and the *outer* namespace's isolated loopback.
 	return ["/usr/bin/bwrap", "--unshare-all", "--share-net", "--die-with-parent",
-		"--new-session", "--clearenv", "--ro-bind", "/opt/codex", "/bin/codex",
+		"--unshare-user", "--disable-userns", "--hostname", "example",
+		"--new-session", "--clearenv", "--ro-bind", executable, "/bin/codex",
 		"--dir", "/client", "--dir", "/client/codex", "--dir", "/tmp/task",
 		"--proc", "/proc", "--dev", "/dev", "--setenv", "HOME", "/client",
 		"--setenv", "CODEX_HOME", "/client/codex", "--setenv", "PATH", "/bin",
@@ -138,8 +139,9 @@ def rpc(process, number, method, **params):
 			return message["result"]
 
 
-def validate(params, thread, turn):
-	return (set(params) <= {"threadId", "turnId", "callId", "namespace", "tool", "arguments"}
+def validate(method, params, thread, turn, called):
+	return (not called and method == "item/tool/call" and isinstance(params, dict)
+		and set(params) <= {"threadId", "turnId", "callId", "namespace", "tool", "arguments"}
 		and params.get("threadId") == thread and params.get("turnId") == turn
 		and params.get("tool") == REQUEST and params.get("namespace") is None
 		and params.get("callId") == "call_test" and params.get("arguments") == {})
@@ -147,11 +149,18 @@ def validate(params, thread, turn):
 
 def check_rejections():
 	sample = dict(threadId="thread", turnId="turn", tool=REQUEST, arguments={}, callId="call_test")
-	require(validate(sample, "thread", "turn"))
+	def accepts(params, method="item/tool/call", called=False):
+		return validate(method, params, "thread", "turn", called)
+
+	require(accepts(sample))
+	require(not accepts(sample, called=True))
+	for method in ["item/commandExecution/requestApproval", "item/fileChange/requestApproval",
+			"item/tool/requestUserInput", "mcpServer/elicitation/request"]:
+		require(not accepts(sample, method=method))
 	for patch in [dict(threadId="old"), dict(turnId="old"), dict(tool="shell"),
 			dict(arguments={"path": "PRIVATE_SAMPLE.txt"}), dict(namespace="mcp__cv"),
-			dict(callId="old"), dict(extra=True)]:
-		require(not validate(dict(sample, **patch), "thread", "turn"))
+			dict(callId="old"), dict(arguments=[]), dict(arguments=None), dict(extra=True)]:
+		require(not accepts(dict(sample, **patch)))
 
 
 def app_server(process, mode):
@@ -173,20 +182,37 @@ def app_server(process, mode):
 		method = message.get("method")
 		params = message.get("params", {})
 		if "id" in message:
-			require(not called)
-			called = True
 			if mode == "mcp":
-				require(method == "mcpServer/elicitation/request" and params["serverName"] == "cv")
+				require(not called and method == "mcpServer/elicitation/request" and params["serverName"] == "cv")
 				reply = dict(action="decline")
 			else:
-				require(method == "item/tool/call" and validate(params, thread, turn))
+				require(validate(method, params, thread, turn, called))
 				# No search, approval, result or error crosses this boundary.
 				reply = dict(contentItems=[dict(type="inputText", text=MARKER)], success=True)
+			called = True
 			send(process, id=message["id"], result=reply)
 		elif method == "turn/completed":
 			require(called and params["threadId"] == thread and params["turn"]["id"] == turn)
 			require(params["turn"]["status"] == "completed")
 			return
+
+
+def check_dynamic(requests):
+	# The CLI supplies the empty sandbox's context and developer instructions.
+	# The only other user message must be the exact reviewed example.
+	initial, follow_up = (request["input"] for request in requests)
+	require(all(item["type"] == "message" and item["role"] in ("developer", "user")
+		for item in initial))
+	context, question = [item["content"] for item in initial if item["role"] == "user"]
+	require(len(context) == 1 and context[0]["text"].startswith("<environment_context>")
+		and "<cwd>/tmp/task</cwd>" in context[0]["text"])
+	require(question == [dict(type="input_text", text=QUERY)])
+	require(follow_up[:len(initial)] == initial)
+	call, answer = follow_up[len(initial):]
+	require(call["type"] == "function_call" and call["name"] == REQUEST
+		and call["arguments"] == "{}" and call["call_id"] == "call_test")
+	require(answer["type"] == "function_call_output" and answer["call_id"] == "call_test"
+		and answer["output"] == MARKER)
 
 
 def trial(mode):
@@ -214,8 +240,12 @@ def trial(mode):
 	require(len(requests) == (1 if mode == "exec" else 2))
 	for request in requests:
 		raw = json.dumps(request, ensure_ascii=False)
-		require(QUERY in raw and "PRIVATE_SAMPLE" not in raw)
+		require(QUERY in raw)
+		for private in ["PRIVATE_SAMPLE", "/home/", "/run/user/", "Ukážky", "Životopis – vzor",
+				"CV – práca", "Résumé – projekt", "Ukážka A", "Ukážka B", "Ukážka C"]:
+			require(private not in raw)
 		tools = {t["name"]: t for t in request["tools"]}
+		require(len(tools) == len(request["tools"]))
 		allowed = {"request_user_input"}
 		if mode == "dynamic":
 			allowed.add(REQUEST)
@@ -224,7 +254,7 @@ def trial(mode):
 			require([t["name"] for t in tools["mcp__cv"]["tools"]] == [REQUEST])
 		require(set(tools) == allowed)
 	if mode == "dynamic":
-		require(MARKER in json.dumps(requests[1]["input"]))
+		check_dynamic(requests)
 	if mode == "mcp":
 		require(not Path("/tmp/unexpected-call").exists())
 		require("user rejected MCP tool call" in json.dumps(requests[1]["input"]))
@@ -246,6 +276,10 @@ def main():
 	require(sys.argv[1:] == ["check"])
 	check_rejections()
 	Path("PRIVATE_SAMPLE.txt").write_text("PRIVATE_SAMPLE")
+	subprocess.run(["cc", "-std=gnu11", "-static", "-Wall", "-Wextra", "-Werror",
+		"/isolation.c", "-o", "/tmp/probe"], check=True, timeout=10)
+	subprocess.run(client("dynamic", "/tmp/probe"), check=True, timeout=5,
+		env=dict(os.environ, AMELIE_EXAMPLE_SECRET="synthetic"), stdin=subprocess.DEVNULL)
 	for mode in ["exec", "dynamic", "mcp"]:
 		trial(mode)
 		print(mode, "passed")

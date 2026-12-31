@@ -19,6 +19,65 @@ fn decide(d: &mut Desktop) {
 	let _ = d.update(Msg::DecideDocument(d.generation, None));
 }
 
+#[test]
+fn isolated_planner_may_only_offer_a_fresh_local_review() {
+	let (mut d, rx) = begin();
+	d.trial = Some(Source::CodexLab);
+	let _ = d.update(Msg::Close);
+	assert!(matches!(d.proposal, Proposal::Idle));
+	let _ = d.update(Msg::Ask);
+	decide(&mut d);
+	let old = d.generation;
+	assert!(matches!(phase(&d), Phase::Planning { .. }));
+	decide(&mut d);
+	assert!(matches!(phase(&d), Phase::Planning { .. }));
+	let _ = d.update(Msg::Close);
+	let _ = d.update(Msg::DocumentProposed(old, true));
+	assert!(matches!(d.proposal, Proposal::Idle));
+
+	let _ = d.update(Msg::Ask);
+	decide(&mut d);
+	let id = d.generation;
+	let _ = d.update(Msg::DocumentProposed(old, true));
+	assert!(matches!(phase(&d), Phase::Planning { .. }));
+	let _ = d.update(Msg::DocumentProposed(id, true));
+	assert!(matches!(phase(&d), Phase::Permission(_)));
+	let _ = d.update(Msg::DocumentProposed(id, true));
+	assert!(matches!(phase(&d), Phase::Permission(_)));
+	assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn missing_isolation_and_expired_or_edited_requests_do_not_fall_back() {
+	for case in 0..3 {
+		let (mut d, rx) = begin();
+		d.trial = Some(Source::CodexLab);
+		decide(&mut d);
+		let id = d.generation;
+		match case {
+			0 => {}
+			1 => {
+				let Proposal::Document(r) = &mut d.proposal else {
+					panic!()
+				};
+				r.until = Instant::now() - Duration::from_secs(1);
+			}
+			_ => {
+				let _ = d.update(Msg::Search("Iná otázka".into()));
+			}
+		}
+		let _ = d.update(Msg::DocumentProposed(id, case != 0));
+		assert!(matches!(d.proposal, Proposal::Idle));
+		assert!(rx.try_recv().is_err());
+		if case == 0 {
+			assert!(d.error.as_ref().unwrap().contains("Bubblewrap"));
+		}
+		if case == 1 {
+			assert_eq!(d.error.as_deref(), Some(EXPIRED));
+		}
+	}
+}
+
 fn phase(d: &Desktop) -> &Phase {
 	let Proposal::Document(r) = &d.proposal else {
 		panic!("expected a local review")

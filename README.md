@@ -155,7 +155,16 @@ Run `./scripts/try-recent.sh --test` for the [automated Wayland exercise](compos
 
 ### Check the local Codex protocol
 
-For the [document permission design](docs/decisions/0068-document-permissions.md), use a trusted static Codex CLI (tested with 0.172.0), Bubblewrap, Python 3 and a system that allows unprivileged user namespaces. Run `./scripts/test-codex-tools.sh`. This [experiment](scripts/codex-tools.py) uses a private loopback server and a fixed Slovak question. It has no login, host home directory or outside connection. It checks which tools the current client advertises, the App Server request and its follow-up, and denial of a scoped MCP call. Expect `exec passed`, `dynamic passed` and `mcp passed`. A changed contract stops the check. No real documents are available and nothing is sent to OpenAI.
+For the [document permission design](docs/decisions/0068-document-permissions.md), use a trusted static Codex CLI on PATH (tested with 0.172.0), Bubblewrap, Python 3, a C compiler with static libc and a system that allows unprivileged user namespaces. Run `./scripts/test-codex-tools.sh`. This [experiment](scripts/codex-tools.py) uses a private loopback server and a fixed Slovak question. It has no login, host home directory or outside connection. It checks [the client environment](scripts/test-codex-isolation.c), advertised tools, the App Server request and its follow-up, and denial of a scoped MCP call. Expect `isolation passed`, `exec passed`, `dynamic passed` and `mcp passed`. A changed contract stops the check. No real documents are available and nothing is sent to OpenAI.
+
+### Try the isolated Codex example
+
+1. In a trusted checkout, run `./scripts/try-recent.sh --codex`. In the nested window press F7 and Ctrl+Enter. Review the question and **Codex · miestna skúška**. Esc returns to local search without starting the client.
+2. Repeat and choose **Odoslať raz**. The installed client talks to a local model stub. It includes a description of its empty environment with the fixed request. Its only permitted callback asks for a local review. The follow-up contains a fixed acknowledgment. The client exits before Focus creates any samples.
+3. Try **Zamietnuť** at the next question. Repeat and [select a sample](#try-the-offline-document-review). Confirm the receiving app separately. A missing client, unavailable isolation or unexpected response must stop the exercise. Close the nested desktop to finish.
+4. Repeat from a terminal in an installed Amélie session. Switch to another window before opening a file. Returning must require fresh consent. Regular Super search must still work without this trial. The installed shell has no provider for document requests.
+
+For the automated check run `./scripts/try-recent.sh --test-codex`. This runs the actual client against a synthetic model. CI runs `--test` without any Codex dependency and covers the unavailable client. See [the boundary and remaining requirements for live use](docs/decisions/0068-document-permissions.md#delivery).
 
 ### Try Codex with ChatGPT
 

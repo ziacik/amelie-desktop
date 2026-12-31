@@ -1,5 +1,6 @@
 //! Single-use local authorization for the synthetic Focus exercise.
 mod documents;
+mod planner;
 pub mod reader;
 #[cfg(test)]
 mod tests;
@@ -28,10 +29,22 @@ const LIFETIME: Duration = Duration::from_secs(60);
 #[derive(Clone, Copy)]
 pub enum Source {
 	Fixture,
+	CodexLab,
+}
+
+impl Source {
+	pub fn selected() -> Self {
+		if std::env::var_os("AMELIE_RECENT_PLANNER").as_deref() == Some("codex".as_ref()) {
+			Self::CodexLab
+		} else {
+			Self::Fixture
+		}
+	}
 }
 
 enum Phase {
 	Share,
+	Planning { _handle: iced::task::Handle },
 	Permission(Samples),
 	CheckSearch(Samples),
 	Choose(Samples, Vec<Match>, usize),
@@ -100,7 +113,7 @@ impl Desktop {
 	}
 
 	pub fn expire_document(&mut self, until: Instant) -> Task<Msg> {
-		if matches!(&self.proposal,Proposal::Document(r) if r.until==until && Instant::now()>=until)
+		if matches!(&self.proposal, Proposal::Document(r) if r.until == until && Instant::now() >= until)
 		{
 			return self.document_error(EXPIRED);
 		}
@@ -131,10 +144,37 @@ impl Desktop {
 		task
 	}
 
+	fn request_search_permission(&mut self, until: Instant) -> Task<Msg> {
+		let Ok(samples) = Samples::create() else {
+			return self.document_error("Ukážky sa nepodarilo pripraviť.");
+		};
+		self.show_document(Review {
+			until,
+			phase: Phase::Permission(samples),
+		})
+	}
+
+	pub fn document_proposed(&mut self, id: u64, valid: bool) -> Task<Msg> {
+		let Proposal::Document(r) = &self.proposal else {
+			return Task::none();
+		};
+		if id != self.generation || !matches!(r.phase, Phase::Planning { .. }) {
+			return Task::none();
+		}
+		if Instant::now() >= r.until {
+			return self.document_error(EXPIRED);
+		}
+		if !valid || self.query != QUERY || !matches!(self.trial, Some(Source::CodexLab)) {
+			return self.document_error("Miestna skúška zlyhala. Skontroluj Codex a Bubblewrap.");
+		}
+		// Create this review's samples only after the provider exits.
+		self.request_search_permission(r.until)
+	}
+
 	pub fn decide_document(&mut self, revision: u64, index: Option<usize>) -> Task<Msg> {
 		if self.waiting
 			|| revision != self.generation
-			|| !matches!(self.proposal, Proposal::Document(_))
+			|| !matches!(&self.proposal, Proposal::Document(r) if !matches!(r.phase, Phase::Planning { .. }))
 		{
 			return Task::none();
 		}
@@ -146,15 +186,21 @@ impl Desktop {
 			return self.document_error(EXPIRED);
 		}
 		let next = match phase {
-			Phase::Share if index.is_none() => {
-				if !matches!(self.trial, Some(Source::Fixture)) || self.query != QUERY {
-					return self.document_error(DENIED);
+			Phase::Share if index.is_none() && self.query == QUERY => match self.trial {
+				Some(Source::Fixture) => return self.request_search_permission(until),
+				Some(Source::CodexLab) => {
+					let id = self.generation + 1;
+					let (task, handle) = Task::perform(planner::request(), move |valid| {
+						Msg::DocumentProposed(id, valid)
+					})
+					.abortable();
+					let phase = Phase::Planning {
+						_handle: handle.abort_on_drop(),
+					};
+					return Task::batch([task, self.show_document(Review { until, phase })]);
 				}
-				let Ok(samples) = Samples::create() else {
-					return self.document_error("Ukážky sa nepodarilo pripraviť.");
-				};
-				Phase::Permission(samples)
-			}
+				None => return self.document_error(DENIED),
+			},
 			Phase::Permission(samples) if index.is_none() => {
 				return self.check_document(Review {
 					until,
@@ -199,7 +245,7 @@ impl Desktop {
 	}
 
 	pub fn document_ready(&mut self, review: Review, reply: Option<Reply>) -> Task<Msg> {
-		if !matches!(reply,Some(Reply::DocumentReady(id)) if id==self.generation) {
+		if !matches!(reply, Some(Reply::DocumentReady(id)) if id == self.generation) {
 			return self.document_error(DENIED);
 		}
 		if Instant::now() >= review.until {

@@ -2,15 +2,23 @@
 # Keep the entire document exercise in a temporary catalog and private session bus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset AMELIE_RECENT_CLIENT AMELIE_RECENT_PLANNER
+if [[ ${1:-} == --codex || ${1:-} == --test-codex ]]; then
+	export AMELIE_RECENT_PLANNER=codex
+	# Resolve the local client before replacing HOME. It is run only by the
+	# isolated provider and only after the user reviews the fixed question.
+	AMELIE_RECENT_CLIENT=$(type -P codex || true)
+	export AMELIE_RECENT_CLIENT
+fi
 case ${1:-nested} in
-	nested)
+	nested|--codex)
 		host=${WAYLAND_DISPLAY:?Start this from a Wayland session}
 		if [[ $host != /* ]]; then host="$XDG_RUNTIME_DIR/$host"; fi
 		[[ -S $host ]]
 		cargo build --locked
 		command=("$PWD/target/debug/amelie-compositor" --focus-recent)
 		;;
-	--test)
+	--test|--test-codex)
 		cargo build --locked -p amelie-desktop
 		client=$(cargo test --locked -p amelie-compositor --features standalone --no-run --message-format=json |
 			jq -er 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
@@ -42,4 +50,10 @@ cat > "$root/bus.conf" <<'BUS'
 	</policy>
 </busconfig>
 BUS
+if [[ ${1:-} == --test ]]; then
+	# The offline CI runner has no account or client. A missing client must
+	# stop before the metadata prompt instead of selecting the fixture.
+	AMELIE_RECENT_PLANNER=codex AMELIE_RECENT_CLIENT="$root/missing" \
+		dbus-run-session --config-file="$root/bus.conf" -- "${command[@]}"
+fi
 dbus-run-session --config-file="$root/bus.conf" -- "${command[@]}"

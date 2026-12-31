@@ -42,6 +42,7 @@ enum Mode {
 enum Msg {
 	Ask,
 	DecideDocument(u64, Option<usize>),
+	DocumentProposed(u64, bool),
 	ExpireDocument(std::time::Instant),
 	NewConversation,
 	Advance(u64),
@@ -368,6 +369,7 @@ impl Desktop {
 			Msg::Proposed(id, plan) => return self.proposed(id, plan),
 			Msg::Planned(reply) => return self.planned(reply),
 			Msg::DecideDocument(revision, index) => return self.decide_document(revision, index),
+			Msg::DocumentProposed(id, valid) => return self.document_proposed(id, valid),
 			Msg::ExpireDocument(until) => return self.expire_document(until),
 			Msg::Launched(handle, app_id, pid)
 				if self.open && matches!(self.proposal, Proposal::Sending(None)) =>
@@ -853,7 +855,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 	};
 	let panel_channel = command == "smithay-panel";
 
-	let trial = (command == "recent").then_some(recent::Source::Fixture);
+	let trial = (command == "recent").then(recent::Source::selected);
 	let focus_channel =
 		trial.is_some() || matches!(command.as_str(), "smithay-focus" | "codex" | "fixture");
 	let planner = match command.as_str() {

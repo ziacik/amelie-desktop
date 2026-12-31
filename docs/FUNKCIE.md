@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Izolovaný Codex](../README.md#try-the-isolated-codex-example) · #59, #66 | Spusti `./scripts/try-recent.sh --codex`, stlač F7 a Ctrl+Enter. Skontroluj otázku a vyber **Odoslať raz**. | Skutočný klient a miestna simulácia modelu. Bez prihlásenia, internetu a prístupu k osobným súborom. |
 | [Výber životopisu](../README.md#try-the-offline-document-review) · #65 | Spusti `./scripts/try-recent.sh`, stlač F7 a Ctrl+Enter. Povoľ vyhľadanie názvov, vyber súbor a potvrď čítač. | Samostatná ukážka s pevnou odpoveďou. Používa iba vygenerované súbory. |
 | [Zvuk a mikrofón](../README.md#check-sound-settings) · #49 | Na paneli otvor ozubené koliesko → **Zvuk**. Výstup aj mikrofón majú vlastný výber zariadenia, hlasitosť a stíšenie. | Overené na štyroch virtuálnych zariadeniach. Zostáva skúška s hardvérom. |
 | [Systémové oprávnenia](../README.md#check-system-authorization) · #64 | Pri požiadavke cez polkit skontroluj účet a akciu. Esc žiadosť zruší. Dialóg sa nezdieľa s obrazovkou. | Skúška s Pamacom a testovacím overením prešla. Zostáva kontrola v reálnej relácii vrátane Shelly. |
@@ -30,7 +31,6 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 ## Čo nasleduje
 
-- Izolovaná skúška s klientom Codex a ukážkovými súbormi (#59, #66).
 - Sieť a Bluetooth (#50), Miracast (#60), upozornenia (#51) a profily napájania (#52).
 - Pripínanie aplikácií vo Focuse (#62), samostatný plávajúci panel spustených aplikácií (#61) a vyhľadávanie s preklepmi (#58).
 - Meranie výkonu a spotreby (#53), pracovné nástroje (#54) a návrh ovládania AI tapiet z Focusu (#57).
