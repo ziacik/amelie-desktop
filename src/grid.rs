@@ -150,8 +150,18 @@ impl Grid {
 		}
 	}
 
+	pub fn pin_spacing(self) -> f32 {
+		if self.pins == 0 { GAP } else { INSET }
+	}
+
 	fn catalog_start(self) -> f32 {
-		FIRST_ROW + self.pins.div_ceil(self.columns) as f32 * TILE_PITCH.1 - 10. + SECTION
+		let rows = self.pins.div_ceil(self.columns);
+		let tiles = if rows == 0 {
+			0.
+		} else {
+			rows as f32 * TILE_PITCH.1 - 10.
+		};
+		FIRST_ROW + tiles + SECTION - INSET + self.pin_spacing()
 	}
 
 	fn row(self, index: usize) -> (usize, usize) {
@@ -176,9 +186,7 @@ impl Grid {
 	}
 
 	fn offset(self, index: usize, current: f32) -> f32 {
-		let (top, height) = if self.pins == 0 {
-			(FIRST_ROW + index as f32 * RESULT_PITCH, RESULT_PITCH)
-		} else if index < self.pins {
+		let (top, height) = if index < self.pins {
 			if self.fixed {
 				return 0.;
 			}
@@ -228,7 +236,7 @@ impl Desktop {
 
 	pub fn reveal_selection(&mut self) -> Task<Msg> {
 		let grid = Grid::new(self, self.size);
-		let offset = if self.local.groups.is_empty() {
+		let offset = if self.query.trim().is_empty() && self.local.attached.is_none() {
 			grid.offset(self.selected, self.scroll_y)
 		} else {
 			grid.result_offset(self)

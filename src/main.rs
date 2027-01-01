@@ -56,6 +56,8 @@ enum Msg {
 	Attach(Vec<Handle>),
 	Detach,
 	NewWindow,
+	PinSelected,
+	Pin(usize, bool),
 	Open(usize),
 	Tick,
 	Sample,
@@ -462,6 +464,8 @@ impl Desktop {
 			Msg::Run
 			| Msg::Activate(_)
 			| Msg::Open(_)
+			| Msg::Pin(..)
+			| Msg::PinSelected
 			| Msg::Attach(_)
 			| Msg::Detach
 			| Msg::NewWindow
@@ -615,17 +619,8 @@ impl Desktop {
 			Msg::Catalog if !self.query.trim().is_empty() => return self.attach(self.selected),
 			Msg::Catalog => {
 				self.catalog = !self.catalog;
-				self.results = if self.catalog {
-					self.home
-						.pins
-						.iter()
-						.copied()
-						.chain(0..self.apps.len())
-						.collect()
-				} else {
-					self.home.items()
-				};
-				self.selected = if self.catalog {
+				self.refresh_results();
+				self.selected = if self.catalog && self.results.len() > self.home.pins.len() {
 					self.home.pins.len()
 				} else {
 					0
@@ -663,6 +658,18 @@ impl Desktop {
 			}
 			Msg::Activate(handle) if self.open => {
 				return self.request(Request::Activate(handle));
+			}
+			Msg::PinSelected if self.open && !self.local.stale => {
+				if let Some(Target::App(index)) = self.target(self.selected) {
+					return self.pin(index);
+				}
+			}
+			Msg::Pin(index, pinned)
+				if self.open
+					&& self.results.contains(&index)
+					&& self.home.pins.contains(&index) == pinned =>
+			{
+				return self.pin(index);
 			}
 			Msg::NewWindow if self.open && !self.local.stale => {
 				self.local.pending = None;
@@ -951,7 +958,7 @@ mod tests {
 
 	#[test]
 	fn catalog_search_and_escape_keep_one_local_selection() {
-		let apps: Vec<_> = (0..35)
+		let apps: Vec<_> = (0..42)
 			.map(|i| catalog::App::sample(&format!("App {i}")))
 			.collect();
 		let mut d = Desktop::with_apps(
@@ -969,8 +976,8 @@ mod tests {
 		let _ = d.update(Msg::Step(1));
 		assert_eq!(d.selected, 7);
 		let _ = d.update(Msg::Catalog);
-		assert_eq!(d.results.len(), 42);
-		assert_eq!(d.results[d.selected], 0);
+		assert_eq!(d.results, (0..42).collect::<Vec<_>>());
+		assert_eq!(d.results[d.selected], 7);
 		for _ in 0..4 {
 			let _ = d.update(Msg::Step(1));
 		}

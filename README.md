@@ -25,7 +25,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland desktop.
 - With an empty field, press Tab or click **Všetky aplikácie** for the alphabetical catalog. Scroll or use the arrows. The field stays in place. Esc returns home. Esc from home or search dismisses Focus. Click **Amélie** to reopen it.
 - Preview and a separately started `launcher` search apps only. Preview has no AI provider. The [offline exercise](#try-the-offline-focus-proposal) and [Codex trial](#try-codex-with-chatgpt) use the same field and separate review states.
 
-To choose pins, list up to seven desktop IDs, one per line without the `.desktop` suffix, in `$XDG_CONFIG_HOME/amelie/pins` (default `~/.config/amelie/pins`). For example, use `firefox` and `org.gnome.Nautilus`. Reopen the launcher to reload the file. [Defaults](src/catalog/home.rs) and then alphabetical order fill empty slots. Only installed, visible apps qualify.
+Use **Pripnúť** or **Odopnúť** on an app or press Ctrl+P to [edit favorites](#check-focus-favorites). Preview keeps changes in its own window. The launcher saves the exact order, including an empty selection.
 
 The launcher ranks up to fourteen other apps by successful launches, breaking ties alphabetically. It keeps only counts and desktop IDs in `$XDG_STATE_HOME/amelie/launches` (default `~/.local/state/amelie/launches`). Remove that file to reset the ranking. Preview reads the order without recording launches.
 
@@ -259,6 +259,18 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 1. Tap Super. Expect a fixed field above a grid, with up to seven pins and fourteen other apps. Check that the pointer highlight and keyboard outline can be on different tiles. Open **Všetky aplikácie**, move beyond the first visible rows and scroll back. On a smaller display expect fewer columns and a scrollable body. Esc returns home.
 2. Type part of a name. Check local results, use arrows and launch with Enter. Reopen and try a click. Open Focus again, type a synthetic line, press Ctrl+Enter and check the exact text and provider. Esc cancels before sending and preserves the line. Another Esc returns typing to the previous window.
 3. Check the [battery](#test-battery-status), [US/SK button](#test-slovak-input) and [volume keys](#test-audio-keys). The panel should stay centered with wallpaper visible around the ends. Check **Odhlásiť sa** then **Zrušiť**. Confirm logout only after saving work.
+
+### Check Focus favorites
+
+For [#62](https://github.com/ziacik/amelie-desktop/issues/62), tap Super in the [updated session](#sign-in-to-amelie). Check the same controls without saving in `target/debug/amelie-desktop preview`.
+
+1. Hover over a tile or move onto it with the keyboard. Click the pin in the upper right or press Ctrl+P. **Odopnúť** removes it. **Pripnúť** appends it. Focus stays open and launches nothing. When seven favorites are present, adding an eighth should explain how to make room.
+2. Open **Všetky aplikácie** with Tab. Each app appears once, with favorites above the alphabetical list. Try the same change there, then type a name. The local app row has an independent pin button. Ctrl+P on a window card leaves the selection alone. Enter, ordinary clicks and Ctrl+N retain their [usual behavior](#test-local-window-search).
+3. Return home and check that favorites are absent from **Často používané**. Close and reopen Focus. Check the order again after closing the last window of a favorite. Removing the last favorite should leave **Pripnuté** empty even after reopening.
+
+The launcher keeps one desktop file ID per line without the final `.desktop` in `$XDG_CONFIG_HOME/amelie/pins` (default `~/.config/amelie/pins`). For example, use `firefox` and `org.gnome.Nautilus`. An existing file is the full selection. Only a missing file starts with [defaults](src/catalog/home.rs) and alphabetical fallback. Reopen Focus to pick up manual edits. A read-only file or a symbolic link keeps its original contents.
+
+The [private display test](compositor/src/focus/tests/pins.rs) in [`./scripts/test-compositor.sh`](scripts/test-compositor.sh) uses temporary desktop files. It checks duplicate and hidden IDs, persistence across separate Focus processes, changes by mouse and keyboard, full and empty selections, a disappearing app and a failed save. Compare `home`, `catalog`, `pins-empty`, `pins-full` and `results` at both [gallery scales](#try-the-iced-gallery).
 
 ### Test local window search
 

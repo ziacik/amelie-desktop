@@ -149,12 +149,40 @@ impl Desktop {
 	pub fn refresh_results(&mut self) {
 		self.results = if self.local.attached.is_some() {
 			Vec::new()
+		} else if self.catalog {
+			self.home.catalog(self.apps.len())
 		} else if self.query.trim().is_empty() {
 			self.home.items()
 		} else {
 			catalog::search(&self.apps, &self.query)
 		};
 		self.local.filter(&self.apps, &self.query, &self.results);
+	}
+
+	pub fn pin(&mut self, index: usize) -> Task<Msg> {
+		self.local.pending = None;
+		self.local.stale = false;
+		self.hovered = None;
+		self.hover_start = None;
+		match self
+			.home
+			.toggle(&self.apps, index, self.mode == crate::Mode::Launcher)
+		{
+			Ok(home) => {
+				self.home = home;
+				self.error = None;
+				self.refresh_results();
+			}
+			Err(error) => self.error = Some(error.message().into()),
+		}
+		// Follow the same app into its new section. An unpinned app may
+		// fall outside the fourteen most frequent entries on the home page.
+		self.selected = self
+			.results
+			.iter()
+			.position(|&i| i == index)
+			.map_or(0, |i| self.local.count() + i);
+		self.reveal_selection()
 	}
 
 	pub fn windows(&mut self, windows: Vec<Window>) -> Task<Msg> {

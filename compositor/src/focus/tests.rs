@@ -1,5 +1,6 @@
 #[cfg(feature = "standalone")]
 mod nautilus;
+mod pins;
 mod proposals;
 #[cfg(feature = "standalone")]
 mod recent;
@@ -45,6 +46,28 @@ fn wait(server: &mut Server<()>, mut ready: impl FnMut(&Desktop) -> bool) {
 
 fn previews(d: &Desktop) -> usize {
 	d.launcher.as_ref().map_or(0, |l| l.thumbnails.len())
+}
+
+fn open_focus(root: &Path, server: &mut Server<()>) -> Result<TestClient> {
+	let (channel, input) = UnixStream::pair()?;
+	let client = TestClient(
+		Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/amelie-desktop"))
+			.arg("fixture")
+			.env_remove("WAYLAND_SOCKET")
+			.env("XDG_RUNTIME_DIR", root)
+			.env("XDG_DATA_HOME", root)
+			.env("XDG_DATA_DIRS", root)
+			.env("XDG_STATE_HOME", root)
+			.env("XDG_CONFIG_HOME", root)
+			.env("WAYLAND_DISPLAY", "display")
+			.env("ICED_BACKEND", "tiny-skia")
+			.env("AMELIE_REDUCED_MOTION", "1")
+			.stdin(OwnedFd::from(input))
+			.spawn()?,
+	);
+	server.attach_focus(channel, client.0.id())?;
+	wait(server, |d| d.exclusive.is_some());
+	Ok(client)
 }
 
 #[test]
@@ -107,29 +130,7 @@ fn local_focus_search() -> Result<()> {
 			root.display()
 		),
 	)?;
-	let open = |server: &mut Server<()>| -> Result<TestClient> {
-		let (channel, input) = UnixStream::pair()?;
-		let client = TestClient(
-			Command::new(
-				Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/amelie-desktop"),
-			)
-			.arg("fixture")
-			.env_remove("WAYLAND_SOCKET")
-			.env("XDG_RUNTIME_DIR", root)
-			.env("XDG_DATA_HOME", root)
-			.env("XDG_DATA_DIRS", root)
-			.env("XDG_STATE_HOME", root)
-			.env("XDG_CONFIG_HOME", root)
-			.env("WAYLAND_DISPLAY", "display")
-			.env("ICED_BACKEND", "tiny-skia")
-			.env("AMELIE_REDUCED_MOTION", "1")
-			.stdin(OwnedFd::from(input))
-			.spawn()?,
-		);
-		server.attach_focus(channel, client.0.id())?;
-		wait(server, |d| d.exclusive.is_some());
-		Ok(client)
-	};
+	let open = |server: &mut Server<()>| open_focus(root, server);
 	let search = |server: &mut Server<()>| -> Result<TestClient> {
 		let client = open(server)?;
 		for key in [41, 31, 27, 26] {

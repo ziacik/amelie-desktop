@@ -128,6 +128,13 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 	save("small", &d, small)?;
 	let _ = d.update(crate::Msg::Catalog);
 	save("catalog", &d, Size::new(1024, 720))?;
+	let _ = d.update(crate::Msg::PinSelected);
+	save("pins-full", &d, small)?;
+	let mut empty = specimen();
+	empty.home.pins.clear();
+	empty.home.frequent = (0..14).collect();
+	empty.refresh_results();
+	save("pins-empty", &empty, small)?;
 	d.search("fire".into());
 	save("results", &d, small)?;
 	// Composited previews are covered by the native Wayland test. These
@@ -350,6 +357,63 @@ mod tests {
 		);
 		let _ = d.update(Msg::Ask);
 		assert!(d.thumbnails().is_empty());
+	}
+
+	#[test]
+	fn pin_actions_follow_apps_without_opening_windows_or_changing_a_review() {
+		let mut d = window_results(true);
+		let rows = d.thumbnails();
+		let original = d.home.pins.clone();
+		let _ = d.update(Msg::PinSelected);
+		assert_eq!(d.home.pins, original);
+		let _ = d.update(Msg::Step(1));
+		let _ = d.update(Msg::Step(1));
+		let firefox = d.results[0];
+		assert_eq!(d.selected, 2);
+		d.local.pending = Some(crate::search::Pending::Open(firefox));
+		let _ = d.update(Msg::PinSelected);
+		assert!(!d.home.pins.contains(&firefox));
+		assert!(d.open && d.local.pending.is_none());
+		assert_eq!(d.selected, 2);
+		assert_eq!(d.query, "fire");
+		assert_eq!(d.thumbnails(), rows);
+		// A delayed click on Odopnúť must not pin the same item again.
+		let _ = d.update(Msg::Pin(firefox, true));
+		assert!(!d.home.pins.contains(&firefox));
+		let _ = d.update(Msg::Ask);
+		let _ = d.update(Msg::Pin(firefox, false));
+		let _ = d.update(Msg::PinSelected);
+		assert!(matches!(d.proposal, crate::Proposal::Share));
+		assert!(!d.home.pins.contains(&firefox));
+		let _ = d.update(Msg::Close);
+		let _ = d.update(Msg::Pin(firefox, false));
+		assert_eq!(d.home.pins.last(), Some(&firefox));
+		assert_eq!(&d.home.pins[..6], &original[1..]);
+		assert!(!d.home.frequent.contains(&firefox));
+	}
+
+	#[test]
+	fn empty_pins_keep_tile_navigation_in_the_narrow_catalog() {
+		let mut d = specimen();
+		let _ = d.update(Msg::Resize(Size::new(540., 480.)));
+		for i in d.home.pins.clone() {
+			let _ = d.update(Msg::Pin(i, true));
+		}
+		assert!(d.home.pins.is_empty());
+		let _ = d.update(Msg::Catalog);
+		assert_eq!(d.selected, 0);
+		assert_eq!(d.results.len(), d.apps.len());
+		let _ = d.update(Msg::Step(1));
+		assert_eq!(d.selected, 4);
+		let grid = crate::grid::Grid::new(&d, d.size);
+		assert!(d.scroll_y > 0. && d.scroll_y < 112.);
+		assert_eq!(grid.columns, 4);
+		let _ = d.update(Msg::PinSelected);
+		assert_eq!(d.home.pins, [4]);
+		assert_eq!(d.results[0], 4);
+		assert_eq!(d.selected, 0);
+		assert_eq!(d.scroll_y, 0.);
+		assert_eq!(d.results.len(), d.apps.len());
 	}
 
 	#[test]
