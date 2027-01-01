@@ -2,6 +2,8 @@
 
 Accepted · [#23](https://github.com/ziacik/amelie-desktop/issues/23) · Supersedes only the temporary opt-in in [ADR 0061](0061-guarded-suspend.md).
 
+[ADR 0075](0075-suspend-from-lock.md) also offers the command while the desktop is locked.
+
 ## Rationale
 
 Testing from a separate console hid the panel command from the people using the normal login entry. The owner chose to expose it during regular use while the physical wake-up checks remain open.

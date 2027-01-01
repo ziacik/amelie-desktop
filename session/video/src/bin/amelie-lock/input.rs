@@ -23,6 +23,7 @@ pub struct Input {
 	name: String,
 	password: Secret,
 	auth: Option<JoinHandle<bool>>,
+	discard_result: bool,
 	failed: bool,
 	hint: &'static str,
 }
@@ -34,6 +35,7 @@ impl Input {
 			name,
 			password: Secret::new(String::with_capacity(513)),
 			auth: None,
+			discard_result: false,
 			failed: false,
 			hint: "",
 		}
@@ -44,11 +46,21 @@ impl Input {
 	pub fn authenticated(&mut self) -> bool {
 		if self.auth.as_ref().is_some_and(|job| job.is_finished()) {
 			let ok = self.auth.take().unwrap().join().unwrap_or(false);
+			if std::mem::take(&mut self.discard_result) {
+				self.changed = true;
+				return false;
+			}
 			self.failed = !ok;
 			self.changed = true;
 			return ok;
 		}
 		false
+	}
+	fn lose_focus(&mut self) {
+		self.password.zeroize();
+		self.discard_result = self.busy();
+		self.failed = false;
+		self.changed = true;
 	}
 	fn press(&mut self, key: Keysym, text: Option<&str>) {
 		if self.busy() {
@@ -117,8 +129,7 @@ impl SeatHandler for App {
 				}
 				*s != seat
 			});
-			self.input.password.zeroize();
-			self.input.changed = true;
+			self.input.lose_focus();
 		}
 	}
 }
@@ -134,7 +145,16 @@ impl KeyboardHandler for App {
 		_: &[Keysym],
 	) {
 	}
-	fn leave(&mut self, _: &Connection, _: &Q, _: &WlKeyboard, _: &WlSurface, _: u32) {}
+	fn leave(&mut self, _: &Connection, _: &Q, _: &WlKeyboard, _: &WlSurface, serial: u32) {
+		self.input.lose_focus();
+		// Confirm only this focus withdrawal. An authentication in progress
+		// cannot unlock after a seat change or authorize a suspend.
+		if let Some(status) = &self.status
+			&& !self.input.busy()
+		{
+			let _ = status.send(&serial.to_ne_bytes());
+		}
+	}
 	fn press_key(&mut self, _: &Connection, _: &Q, _: &WlKeyboard, _: u32, mut event: KeyEvent) {
 		if self.lock.as_ref().is_some_and(|l| l.is_locked()) {
 			self.input.press(event.keysym, event.utf8.as_deref());
@@ -168,6 +188,23 @@ delegate_keyboard!(App);
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn losing_focus_drops_partial_password_and_late_authentication() {
+		let mut i = Input::new("test".into());
+		i.press(Keysym::a, Some("abc"));
+		i.lose_focus();
+		assert!(i.password.is_empty());
+		i.auth = Some(std::thread::spawn(|| true));
+		i.lose_focus();
+		while i.busy() {
+			assert!(!i.authenticated());
+		}
+		assert!(!i.failed);
+		i.auth = Some(std::thread::spawn(|| true));
+		while !i.authenticated() {
+			assert!(i.busy());
+		}
+	}
 	#[test]
 	fn editing_cannot_unlock() {
 		let mut i = Input::new("test".into());

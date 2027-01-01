@@ -123,7 +123,22 @@ printf '{"activeId":"test","history":[{"id":"test","videoFile":"%s/test.mp4"}]}'
 testbin=$(cargo test --release --manifest-path session/video/Cargo.toml --locked --target-dir target/video --bin amelie-lock --no-run --message-format=json |
     jq -er 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
 LD_PRELOAD="$wrapper" PAM_WRAPPER=1 PAM_WRAPPER_DEBUGLEVEL=2 PAM_WRAPPER_SERVICE_DIR="$tmp/pam" "$testbin" --ignored --exact auth::private_pam_stack
+# The login fixture owns a separate socket and both bus addresses in its
+# test process. Losing the private service can never reach the host login1.
+cat > "$tmp/login.conf" <<BUS
+<busconfig>
+	<type>session</type>
+	<listen>unix:path=$tmp/login-bus</listen>
+	<auth>EXTERNAL</auth>
+	<policy context="default">
+		<allow send_destination="*" eavesdrop="false"/>
+		<allow receive_sender="*"/>
+		<allow own="*"/>
+	</policy>
+</busconfig>
+BUS
 AMELIE_TEST_PAM_WRAPPER="$wrapper" AMELIE_TEST_PAM_DIR="$tmp/pam" AMELIE_TEST_CONFIG="$tmp/config-home" \
+	DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/login-bus" dbus-run-session --config-file="$tmp/login.conf" -- \
 	cargo test --locked -p amelie-compositor --features standalone lock_on_smithay -- --ignored --nocapture
 # Keep a keyboard attached to the otherwise input-less headless seat.
 wtype -s 5000 -d 80 wrong -k Return -s 5500 -k Escape -d 80 amelietest -k Return -s 3000 &

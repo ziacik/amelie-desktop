@@ -86,3 +86,5 @@ async fn request(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(in crate::lock) use tests::private_login;

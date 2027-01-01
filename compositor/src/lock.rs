@@ -23,7 +23,10 @@ use std::process::Child;
 pub(crate) mod suspend;
 #[cfg(feature = "standalone")]
 use std::{
-	os::{fd::OwnedFd, unix::net::UnixStream},
+	os::{
+		fd::OwnedFd,
+		unix::net::{UnixDatagram, UnixStream},
+	},
 	process::{Command, Stdio},
 	sync::Arc,
 	time::{Duration, Instant},
@@ -39,6 +42,8 @@ pub(super) fn manager(display: &DisplayHandle) -> SessionLockManagerState {
 pub(super) struct Guard {
 	#[cfg(feature = "standalone")]
 	suspend: Option<suspend::Attempt>,
+	#[cfg(feature = "standalone")]
+	button: suspend::Button,
 	locker: Option<Locker>,
 	attempts: u8,
 	desktop_group: u32,
@@ -46,7 +51,9 @@ pub(super) struct Guard {
 
 struct Locker {
 	#[cfg(feature = "standalone")]
-	status: UnixStream,
+	status: UnixDatagram,
+	#[cfg(feature = "standalone")]
+	busy: bool,
 	#[cfg(feature = "standalone")]
 	ready: bool,
 	client: ClientId,
@@ -193,6 +200,7 @@ impl Desktop {
 			if connected {
 				handle.kill_client(locker.client.clone(), DisconnectReason::ConnectionClosed);
 			}
+			guard.button = Default::default();
 			let mut failed = guard.locker.take().unwrap();
 			let _ = failed.child.kill();
 			std::thread::spawn(move || {
@@ -251,7 +259,7 @@ impl Desktop {
 impl Locker {
 	fn start(display: &mut DisplayHandle, command: &mut Command) -> Result<Self> {
 		let (server, socket) = UnixStream::pair()?;
-		let (status, writer) = UnixStream::pair()?;
+		let (status, writer) = UnixDatagram::pair()?;
 		status.set_nonblocking(true)?;
 		let client = display.insert_client(
 			server,
@@ -261,6 +269,7 @@ impl Locker {
 			}),
 		)?;
 		let child = command
+			.arg("--session")
 			.env_remove("WAYLAND_DISPLAY")
 			.env_remove("WAYLAND_DEBUG")
 			.env("WAYLAND_SOCKET", "0")
@@ -270,6 +279,7 @@ impl Locker {
 		Ok(Self {
 			status,
 			ready: false,
+			busy: false,
 			child,
 			client: client.id(),
 			started: Instant::now(),

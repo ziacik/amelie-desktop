@@ -1,3 +1,4 @@
+mod pointer;
 use super::*;
 use crate::{
 	new_desktop, render, send_frames,
@@ -43,13 +44,22 @@ fn lock_on_smithay() -> Result<()> {
 	let pam = env::var("AMELIE_TEST_PAM_DIR")?;
 	let config = env::var("AMELIE_TEST_CONFIG")?;
 	assert!(Path::new(&wrapper).is_file() && Path::new(&pam).join("system-auth").is_file());
+	let still = tempfile::tempdir()?;
+	let use_still = std::cell::Cell::new(false);
 	let command = || {
 		let mut cmd =
 			Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/amelie-lock"));
-		cmd.env("XDG_CONFIG_HOME", &config)
-			.env("LD_PRELOAD", &wrapper)
-			.env("PAM_WRAPPER", "1")
-			.env("PAM_WRAPPER_SERVICE_DIR", &pam);
+		cmd.env(
+			"XDG_CONFIG_HOME",
+			if use_still.get() {
+				still.path()
+			} else {
+				Path::new(&config)
+			},
+		)
+		.env("LD_PRELOAD", &wrapper)
+		.env("PAM_WRAPPER", "1")
+		.env("PAM_WRAPPER_SERVICE_DIR", &pam);
 		Ok(cmd)
 	};
 	let dir = tempfile::tempdir()?;
@@ -228,6 +238,7 @@ fn lock_on_smithay() -> Result<()> {
 	let second = d.lock_client().unwrap().clone();
 	d.confirm_lock([Some(&second); 3].into_iter());
 	observe(&mut d, &mut dispatch)?;
+	locked_suspend(&mut d, &mut renderer, &mut dispatch)?;
 	// Keep Enter held through successful PAM authentication.
 	for key in [38, 58, 26, 46, 31, 26, 28, 26, 39, 28] {
 		chord(&mut d, &[key]);
@@ -240,5 +251,193 @@ fn lock_on_smithay() -> Result<()> {
 	d.key(Keycode::new(36), KeyState::Released, 4);
 	assert!(d.consumed.is_empty());
 	assert!(d.screens.iter().all(|s| s.lock_surface.is_none()));
+
+	// A fresh still lock must render the same action without animation,
+	// and retain keyboard editing after leaving the action with Escape.
+	use_still.set(true);
+	d.configure_nested((1200, 720).into(), 1);
+	d.request_lock();
+	wait(&mut d, &mut dispatch, &mapped)?;
+	let third = d.lock_client().unwrap().clone();
+	d.confirm_lock([Some(&third)].into_iter());
+	let start = Instant::now();
+	loop {
+		dispatch(&mut d)?;
+		d.check_suspend(true);
+		assert!(start.elapsed() < Duration::from_secs(8));
+		if d.lock_button_available()
+			&& (std::mem::take(&mut d.redraw) || std::mem::take(&mut d.screens[0].frame_dirty))
+		{
+			let frame =
+				crate::tests::capture::frame(&d, &mut renderer, "locked-suspend-still.png")?;
+			if frame
+				.as_chunks::<4>()
+				.0
+				.iter()
+				.take(1200 * 200)
+				.filter(|p| p[0] > 80 && p[1] < 40)
+				.count()
+				> 2000
+			{
+				break;
+			}
+		}
+	}
+	pointer::absolute(&mut d, 1154., 46.);
+	let hover = crate::tests::capture::frame(&d, &mut renderer, "locked-suspend-hover.png")?;
+	pointer::relative(&mut d, -804., 404.);
+	let idle = crate::tests::capture::frame(&d, &mut renderer, "locked-suspend-away.png")?;
+	let name = |frame: &[u8]| {
+		frame
+			.as_chunks::<4>()
+			.0
+			.as_chunks::<1200>()
+			.0
+			.iter()
+			.skip(28)
+			.take(36)
+			.flat_map(|r| &r[1068..1130])
+			.filter(|p| p[0] > 225 && p[1] > 225 && p[2] > 225)
+			.count()
+	};
+	assert!(name(&hover) > 40 && name(&idle) == 0);
+	chord(&mut d, &[23]);
+	crate::tests::capture::frame(&d, &mut renderer, "locked-suspend-key.png")?;
+	chord(&mut d, &[9]);
+	for key in [38, 58, 26, 46, 31, 26, 28, 26, 39, 28, 36] {
+		chord(&mut d, &[key]);
+	}
+	wait(&mut d, &mut dispatch, &|d| !d.locked())?;
+	Ok(())
+}
+
+fn locked_suspend(
+	d: &mut Desktop,
+	renderer: &mut GlesRenderer,
+	dispatch: &mut dyn FnMut(&mut Desktop) -> Result<()>,
+) -> Result<()> {
+	use crate::tests::capture::frame_on;
+	use smithay::backend::input::ButtonState::{Pressed, Released};
+	use std::sync::atomic::Ordering::SeqCst;
+	let (_login, sent) = suspend::private_login();
+	let (tx, rx) = calloop::channel::channel();
+	suspend::prepare_buttons(tx.clone());
+	d.suspend_events = Some(tx);
+	let client = d.lock_client().unwrap().clone();
+	let keyboard = d.seat.get_keyboard().unwrap();
+	let mut until =
+		|d: &mut Desktop, protected, ready: &mut dyn FnMut(&Desktop) -> bool| -> Result<()> {
+			let start = Instant::now();
+			loop {
+				dispatch(d)?;
+				while let Ok(event) = rx.try_recv() {
+					d.suspend_event(event);
+				}
+				d.check_suspend(protected);
+				assert_eq!(d.lock_client(), Some(&client));
+				assert!(d.locked() && d.front_to_back().next().is_none());
+				if ready(d) {
+					return Ok(());
+				}
+				assert!(
+					start.elapsed() < Duration::from_secs(8),
+					"lock action timed out after {} calls",
+					sent.load(SeqCst)
+				);
+			}
+		};
+	until(d, true, &mut |d| d.lock_button_available())?;
+	d.request_suspend(); // Even a current panel cannot act through the lock.
+	assert!(!d.suspending());
+	let idle = frame_on(d, renderer, "locked-suspend.png", 1)?;
+	let count = |image: &[u8], rgb: [u8; 3]| {
+		image
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.take(80 * 480)
+			.filter(|p| p[..3] == rgb)
+			.count()
+	};
+	assert!(count(&idle, [245, 255, 255]) > 8);
+	// A mismatched release over the same button on another screen cancels.
+	pointer::absolute(d, 434., 46.);
+	let cursor = d.seat.get_pointer().unwrap();
+	assert_eq!(cursor.current_location(), (434., 46.).into());
+	assert!(matches!(
+		d.cursor_status(),
+		smithay::input::pointer::CursorImageStatus::Named(_)
+	));
+	let mut theme = crate::cursor::Theme::default();
+	assert!(
+		!d.cursor_elements(renderer, d.screens[0].rect, Some(&mut theme))?
+			.is_empty()
+	);
+	pointer::button(d, 0x111, Pressed);
+	pointer::button(d, 0x111, Released);
+	assert!(!d.suspending());
+	pointer::button(d, 0x110, Pressed);
+	pointer::relative(d, 480., 0.);
+	assert_eq!(cursor.current_location(), (914., 46.).into());
+	pointer::button(d, 0x110, Released);
+	assert!(!d.suspending());
+	assert!(d.seat.get_pointer().unwrap().current_focus().is_none());
+	chord(d, &[23]);
+	chord(d, &[9]);
+	chord(d, &[25]); // Partial password must not survive refusal.
+	pointer::button(d, 0x110, Pressed);
+	pointer::button(d, 0x110, Released);
+	assert!(d.suspending() && keyboard.current_focus().is_none());
+	d.suspend_from_lock();
+	d.unlock();
+	until(d, true, &mut |d| {
+		d.lock_notice(renderer, d.screens[1].rect)
+			.unwrap()
+			.is_some()
+	})?;
+	assert!(d.lock_button_available());
+	assert_eq!(sent.load(SeqCst), 1);
+	let error = frame_on(d, renderer, "locked-suspend-refused.png", 1)?;
+	assert!(
+		error
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.skip(370 * 480)
+			.any(|p| p[..3] == [255, 171, 163])
+	);
+	assert!(
+		!error
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.skip(110 * 480)
+			.take(16 * 480)
+			.any(|p| p[..3] == [16, 35, 42])
+	);
+	chord(d, &[25]);
+	chord(d, &[23]);
+	let focus = frame_on(d, renderer, "locked-suspend-selected.png", 1)?;
+	assert!(count(&focus, [117, 239, 208]) > 100);
+	chord(d, &[36]);
+	assert!(d.suspending() && keyboard.current_focus().is_none());
+	until(d, false, &mut |d| suspend::armed(d))?;
+	assert_eq!(
+		sent.load(SeqCst),
+		1,
+		"an unconfirmed output must block the permit"
+	);
+	frame_on(d, renderer, "locked-suspend-wait.png", 1)?;
+	pointer::button(d, 0x110, Pressed);
+	pointer::button(d, 0x110, Released);
+	until(d, true, &mut |d| d.lock_button_available())?;
+	assert_eq!(sent.load(SeqCst), 2);
+	assert_eq!(keyboard.current_focus().as_ref(), d.screens[0].lock_root());
+	// The same guard can sleep again. Successful PAM below proves both
+	// password fragments were cleared and the real session stayed usable.
+	pointer::button(d, 0x110, Pressed);
+	pointer::button(d, 0x110, Released);
+	until(d, true, &mut |d| d.lock_button_available())?;
+	assert_eq!(sent.load(SeqCst), 3);
 	Ok(())
 }

@@ -25,8 +25,9 @@ use std::{
 	ffi::{CStr, CString},
 	io::{self, Write},
 	os::{
-		fd::{FromRawFd, OwnedFd},
+		fd::{AsFd, FromRawFd, OwnedFd},
 		unix::ffi::OsStrExt,
+		unix::net::UnixDatagram,
 	},
 	rc::Rc,
 };
@@ -141,6 +142,7 @@ struct App {
 	registry: RegistryState,
 	shm: Shm,
 	input: input::Input,
+	status: Option<UnixDatagram>,
 	lock: Option<SessionLock>,
 	finished: bool,
 }
@@ -261,7 +263,17 @@ fn main() -> Result<()> {
 	let (globals, mut events) = registry_queue_init::<App>(&conn)?;
 	let q = events.handle();
 	let compositor = CompositorState::bind(&globals, &q)?;
+	// Only the compositor supplies a private datagram socket on stdout.
+	// Never send keyboard events, account data or password length over it.
+	let status = if std::env::args().nth(1).as_deref() == Some("--session") {
+		let socket = UnixDatagram::from(io::stdout().as_fd().try_clone_to_owned()?);
+		socket.set_nonblocking(true)?;
+		Some(socket)
+	} else {
+		None
+	};
 	let mut app = App {
+		status,
 		screens: vec![],
 		subs: SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &q)?,
 		compositor,
@@ -297,6 +309,7 @@ fn main() -> Result<()> {
 	let mut photo = None;
 	let mut animation = None;
 	let mut announced = false;
+	let mut busy = false;
 	let mut minute = -1;
 	loop {
 		events.dispatch_pending(&mut app)?;
@@ -321,6 +334,12 @@ fn main() -> Result<()> {
 				animation = Some((gpu, file));
 			}
 		}
+		if busy != app.input.busy() {
+			busy = app.input.busy();
+			if let Some(status) = &app.status {
+				status.send(if busy { b"B" } else { b"I" })?;
+			}
+		}
 		let now = chrono::Local::now().timestamp() / 60;
 		let changed = std::mem::take(&mut app.input.changed) || minute != now;
 		minute = now;
@@ -335,7 +354,11 @@ fn main() -> Result<()> {
 			&& app.screens.iter().all(|s| !s.redraw)
 		{
 			// The desktop waits for this acknowledgement before requesting suspend.
-			let _ = io::stdout().write_all(b"\n");
+			if let Some(status) = &app.status {
+				status.send(b"\n")?;
+			} else {
+				io::stdout().write_all(b"\n")?;
+			}
 			announced = true;
 		}
 		if announced && let Some((gpu, file)) = &animation {

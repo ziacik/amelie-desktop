@@ -478,6 +478,7 @@ impl<B: 'static> Server<B> {
 					resume(&mut state.backend);
 				}
 			})?;
+		super::lock::suspend::prepare_buttons(tx.clone());
 		self.state.desktop.suspend_events = Some(tx);
 		self.launch_panel()
 	}

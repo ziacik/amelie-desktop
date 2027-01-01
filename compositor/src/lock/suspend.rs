@@ -1,9 +1,13 @@
-//! Only the physical desktop can install this private panel command.
+//! Only the physical desktop enables the panel and lock-screen commands.
 //! The lock guard owns the request, including its non-transferable permit.
+mod button;
 mod worker;
 use super::*;
 use amelie_desktop::suspend::{Failure, SIZE};
+pub(super) use button::Button;
+pub(crate) use button::{Images, prepare_buttons};
 use calloop::channel;
+use smithay::utils::Serial;
 use smithay::{
 	backend::{
 		allocator::Fourcc,
@@ -17,9 +21,12 @@ use smithay::{
 	},
 	utils::Transform,
 };
-use std::io::{self, Read};
+use std::io;
+#[cfg(test)]
+pub(super) use worker::private_login;
 
 pub(crate) enum Event {
+	Buttons(Vec<Vec<u8>>),
 	Ready(Arc<()>, async_channel::Sender<()>),
 	Finished(Arc<()>, std::result::Result<(), Failure>),
 	Banner(Arc<()>, Failure, Vec<u8>),
@@ -32,6 +39,7 @@ pub(super) struct Attempt {
 }
 
 enum Phase {
+	Withdrawing(Serial),
 	Starting,
 	Armed(async_channel::Sender<()>),
 	Submitted,
@@ -48,7 +56,17 @@ impl Attempt {
 	}
 
 	fn waiting(&self) -> bool {
-		matches!(self.state, Phase::Starting | Phase::Armed(_))
+		matches!(
+			self.state,
+			Phase::Withdrawing(_) | Phase::Starting | Phase::Armed(_)
+		)
+	}
+
+	fn start(&mut self, tx: &channel::Sender<Event>) {
+		self.state = Phase::Starting;
+		if worker::start(tx.clone(), self.id.clone(), self.deadline).is_err() {
+			self.fail(Failure::Refused, Some(tx));
+		}
 	}
 
 	fn fail(&mut self, reason: Failure, events: Option<&channel::Sender<Event>>) {
@@ -74,16 +92,27 @@ impl Attempt {
 }
 
 impl Locker {
-	fn acknowledged(&mut self) -> io::Result<bool> {
-		if !self.ready {
-			let mut byte = [0];
-			match self.status.read(&mut byte) {
-				Ok(1) if byte[0] == b'\n' => self.ready = true,
-				Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+	// Datagram boundaries distinguish the initial ready byte, changes in PAM
+	// state and a reply for one specific wl_keyboard.leave serial.
+	fn update(&mut self, expected: Option<Serial>) -> io::Result<bool> {
+		let mut confirmed = false;
+		let mut bytes = [0; 5];
+		loop {
+			match self.status.recv(&mut bytes) {
+				Ok(1) => match bytes[0] {
+					b'\n' => self.ready = true,
+					b'B' => self.busy = true,
+					b'I' => self.busy = false,
+					_ => return Err(io::ErrorKind::InvalidData.into()),
+				},
+				Ok(4) => {
+					let serial = u32::from_ne_bytes(bytes[..4].try_into().unwrap());
+					confirmed |= expected == Some(serial.into());
+				}
+				Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(confirmed),
 				_ => return Err(io::ErrorKind::InvalidData.into()),
 			}
 		}
-		Ok(true)
 	}
 }
 
@@ -100,9 +129,7 @@ impl Desktop {
 			return;
 		};
 		let mut attempt = Attempt::new();
-		if worker::start(tx, attempt.id.clone(), attempt.deadline).is_err() {
-			attempt.fail(Failure::Refused, self.suspend_events.as_ref());
-		}
+		attempt.start(&tx);
 		guard.suspend = Some(attempt);
 	}
 
@@ -125,11 +152,39 @@ impl Desktop {
 	// Run after checking the child and connector set, on the desktop owner.
 	pub(crate) fn check_suspend(&mut self, presented: bool) {
 		let Some(guard) = &mut self.guard else { return };
+		if let Some(locker) = &mut guard.locker {
+			let before = (locker.ready, locker.busy);
+			let expected = guard.suspend.as_ref().and_then(|s| match s.state {
+				Phase::Withdrawing(serial) => Some(serial),
+				_ => None,
+			});
+			let reply = locker.update(expected);
+			if before != (locker.ready, locker.busy) {
+				guard.button = Button::default();
+				self.redraw = true;
+			}
+			if reply.is_err() {
+				self.abort_pending_suspend();
+				return;
+			}
+			if expected.is_some() {
+				if locker.busy {
+					guard.suspend = None;
+					self.layout();
+					return;
+				}
+				if matches!(reply, Ok(true))
+					&& let Some(tx) = &self.suspend_events
+				{
+					guard.suspend.as_mut().unwrap().start(tx);
+				}
+			}
+		}
 		let Some(s) = &mut guard.suspend else { return };
 		if !s.waiting() {
 			return;
 		}
-		let error = if !self.focused || guard.attempts > 1 {
+		let error = if !self.focused {
 			Failure::Lock
 		} else if Instant::now() >= s.deadline {
 			Failure::Timeout
@@ -138,6 +193,7 @@ impl Desktop {
 				return;
 			};
 			if !presented
+				|| !locker.ready
 				|| !locker.confirmed
 				|| self.screens.is_empty()
 				|| self.screens.iter().any(|o| o.lock_root().is_none())
@@ -147,22 +203,19 @@ impl Desktop {
 			let Phase::Armed(permit) = &s.state else {
 				return;
 			};
-			match locker.acknowledged() {
-				Ok(false) => return,
-				Ok(true)
-					if matches!(locker.child.try_wait(), Ok(None))
-						&& self
-							.clients
-							.backend_handle()
-							.get_client_data(locker.client.clone())
-							.is_ok()
-						&& permit.try_send(()).is_ok() =>
-				{
-					s.state = Phase::Submitted;
-					return;
-				}
-				_ => Failure::Lock,
+			if !locker.busy
+				&& matches!(locker.child.try_wait(), Ok(None))
+				&& self
+					.clients
+					.backend_handle()
+					.get_client_data(locker.client.clone())
+					.is_ok()
+				&& permit.try_send(()).is_ok()
+			{
+				s.state = Phase::Submitted;
+				return;
 			}
+			Failure::Lock
 		};
 		s.fail(error, self.suspend_events.as_ref());
 		self.layout();
@@ -170,6 +223,11 @@ impl Desktop {
 
 	// Returns true only after a matched prepare/resume pair.
 	pub(crate) fn suspend_event(&mut self, event: Event) -> bool {
+		if let Event::Buttons(frames) = event {
+			self.lock_buttons = Some(Images::new(frames));
+			self.redraw |= self.locked();
+			return false;
+		}
 		let Some(guard) = &mut self.guard else {
 			return false;
 		};
@@ -224,9 +282,29 @@ impl Desktop {
 		else {
 			return Ok(None);
 		};
-		let width = (SIZE.width as i32).min(viewport.size.w);
-		let height = width * SIZE.height as i32 / SIZE.width as i32;
-		let origin = ((viewport.size.w - width) as f64 / 2., 16.);
+		// Don't obscure the clock or cover the action when its label opens.
+		let w = viewport.size.w as f64;
+		let h = viewport.size.h as f64;
+		let margin = (h / 60.).min(16.);
+		let scale = 1_f64.min(w / 370.).min(h / 400.);
+		let below = self.lock_button_available()
+			&& w < SIZE.width as f64 + 2. * (amelie_desktop::suspend::BUTTON.0 as f64 + 24.);
+		let available = if below {
+			h * 0.53 - 156. * scale - margin
+		} else {
+			h * 0.47 - 114. * scale - 2. * margin
+		};
+		let factor = 1_f64
+			.min(w / SIZE.width as f64)
+			.min(available / SIZE.height as f64);
+		let width = (SIZE.width as f64 * factor).round().max(1.) as i32;
+		let height = (SIZE.height as f64 * factor).round().max(1.) as i32;
+		let y = if below {
+			h - height as f64 - margin
+		} else {
+			margin
+		};
+		let origin = ((w - width as f64) / 2., y);
 		Ok(Some(MemoryRenderBufferRenderElement::from_buffer(
 			renderer,
 			origin,
@@ -249,6 +327,14 @@ pub(super) fn arm_test(d: &mut Desktop) -> (Arc<()>, async_channel::Receiver<()>
 	let (tx, rx) = async_channel::bounded(1);
 	assert!(!d.suspend_event(Event::Ready(id.clone(), tx)));
 	(id, rx)
+}
+
+#[cfg(test)]
+pub(super) fn armed(d: &Desktop) -> bool {
+	d.guard
+		.as_ref()
+		.and_then(|g| g.suspend.as_ref())
+		.is_some_and(|s| matches!(s.state, Phase::Armed(_)))
 }
 
 #[cfg(test)]

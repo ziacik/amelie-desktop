@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Uspať zo zámku](../README.md#test-suspend-and-resume) · #67 | Po **Super+L** klikni na mesiačik vpravo hore alebo stlač **Tab → Enter**. Keď naň ukážeš, zobrazí sa **Uspať**. | Rozpísané heslo sa vymaže. Po prebudení ostane plocha zamknutá a môžeš ju znova uspať. Skúška na notebooku zostáva otvorená. |
 | [Pripínanie aplikácií](../README.md#check-focus-favorites) · #62 | Stlač Super, vyber aplikáciu a použi **Ctrl+P** alebo špendlík v rohu. Pri vyhľadávaní je vedľa aplikácie **Pripnúť** alebo **Odopnúť**. | Focus si pamätá poradie až siedmich aplikácií aj prázdny zoznam. V režime ukážky ostane zmena len v okne. |
 | [Napájanie](../README.md#check-power-profiles) · #52 | **Nastavenia → Napájanie** zobrazí batériu, pripojenie nabíjačky a dostupné profily. Klikni na profil alebo použi Tab, šípky a Enter. | Značku **Aktívny** presunie až po potvrdení zmeny systémom. Čítanie overené na notebooku, prepínanie na skúšobnej službe. |
 | [Uspatie](../README.md#test-suspend-and-resume) · #23 | V hornom paneli klikni na **Uspať** medzi zámkom a odhlásením. Na úzkej obrazovke je tam mesiačik. | Po novom prihlásení je voľba dostupná bez prepínača. Amélie pred uspaním overí zámok na všetkých monitoroch. Uspatie aj prebudenie prebehli na notebooku. Zostáva skúška zámku pri zmene monitorov. |

@@ -209,7 +209,7 @@ fn panel(d: &Desktop, width: f32) -> Ui<'_> {
 			if d.suspend_available {
 				bar = bar.push(control(
 					"Uspať",
-					"M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z",
+					amelie_desktop::suspend::MOON,
 					Msg::Suspend,
 				));
 			}

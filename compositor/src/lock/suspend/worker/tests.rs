@@ -33,8 +33,7 @@ impl Login {
 		#[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
 	) -> zbus::fdo::Result<()> {
 		assert!(!interactive);
-		self.sent.fetch_add(1, Ordering::SeqCst);
-		if self.reject {
+		if self.sent.fetch_add(1, Ordering::SeqCst) == 0 && self.reject {
 			return Err(zbus::fdo::Error::AccessDenied("denied".into()));
 		}
 		Self::prepare_for_sleep(&emitter, true).await.unwrap();
@@ -44,6 +43,38 @@ impl Login {
 
 	#[zbus(signal)]
 	async fn prepare_for_sleep(emitter: &SignalEmitter<'_>, active: bool) -> zbus::Result<()>;
+}
+
+pub(in crate::lock) fn private_login() -> (zbus::Connection, Arc<AtomicUsize>) {
+	let path = format!(
+		"unix:path={}/login-bus",
+		std::env::var("XDG_RUNTIME_DIR").unwrap()
+	);
+	assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS").unwrap(), path);
+	assert!(
+		std::env::var("DBUS_SESSION_BUS_ADDRESS")
+			.unwrap()
+			.starts_with(&path)
+	);
+	let sent = Arc::new(AtomicUsize::new(0));
+	let service = async_io::block_on(
+		Builder::address(path.as_str())
+			.unwrap()
+			.name(NAME)
+			.unwrap()
+			.serve_at(
+				PATH,
+				Login {
+					sent: sent.clone(),
+					allowed: true,
+					reject: true,
+				},
+			)
+			.unwrap()
+			.build(),
+	)
+	.unwrap();
+	(service, sent)
 }
 
 #[test]

@@ -107,6 +107,8 @@ struct Desktop {
 	guard: Option<lock::Guard>,
 	#[cfg(feature = "standalone")]
 	suspend_events: Option<calloop::channel::Sender<lock::suspend::Event>>,
+	#[cfg(feature = "standalone")]
+	lock_buttons: Option<lock::suspend::Images>,
 	clipboard_owner: Option<ClientId>,
 	capture: screenshot::Capture,
 	#[cfg(feature = "standalone")]
@@ -327,6 +329,12 @@ fn render_scene(
 		None
 	};
 	#[cfg(feature = "standalone")]
+	let lock_buttons = if overlays.is_some() {
+		desktop.lock_button_elements(renderer, viewport)?
+	} else {
+		Vec::new()
+	};
+	#[cfg(feature = "standalone")]
 	let notice = if overlays.is_some() {
 		desktop.lock_notice(renderer, viewport)?
 	} else {
@@ -396,6 +404,7 @@ fn render_scene(
 			frame.draw_solid(damage[0], &damage, Color32F::new(s.r, s.g, s.b, 1.) * s.a)?;
 		}
 		draw_render_elements(&mut frame, 1., &authorization, &damage)?;
+		draw_render_elements(&mut frame, 1., &lock_buttons, &damage)?;
 		draw_render_elements(&mut frame, 1., &casting, &damage)?;
 		if let Some(notification) = notification {
 			draw_render_elements(&mut frame, 1., &[notification], &damage)?;
@@ -736,6 +745,8 @@ fn new_desktop(clients: DisplayHandle) -> Result<Desktop> {
 		guard: None,
 		#[cfg(feature = "standalone")]
 		suspend_events: None,
+		#[cfg(feature = "standalone")]
+		lock_buttons: None,
 		clipboard_owner: None,
 		capture: Default::default(),
 		#[cfg(feature = "standalone")]

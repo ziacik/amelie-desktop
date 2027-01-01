@@ -74,3 +74,4 @@
 - [ADR 0072 — Show Suspend on the native panel by default](0072-suspend-button.md)
 - [ADR 0073 — Read system power and verify profile selection](0073-power-profiles.md)
 - [ADR 0074 — Edit a persistent selection of Focus favorites](0074-focus-pins.md)
+- [ADR 0075 — Offer suspend on an already locked desktop](0075-suspend-from-lock.md)

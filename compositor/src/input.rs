@@ -98,6 +98,8 @@ enum Shortcut {
 	Screenshot(bool),
 	Picker(Keysym, bool),
 	Lock,
+	#[cfg(feature = "standalone")]
+	SuspendLocked,
 	ShowDesktop,
 	SwitchLayout,
 	Cycle(bool),
@@ -121,6 +123,10 @@ impl Desktop {
 
 	pub fn cursor_status(&self) -> CursorImageStatus {
 		if self.locked() {
+			#[cfg(feature = "standalone")]
+			if self.lock_pointer_visible() {
+				return CursorImageStatus::Named(CursorIcon::Default);
+			}
 			return CursorImageStatus::Hidden;
 		}
 		#[cfg(feature = "standalone")]
@@ -360,6 +366,22 @@ impl Desktop {
 		}
 		let pointer = self.seat.get_pointer().unwrap();
 		#[cfg(feature = "standalone")]
+		if self.locked() && (state == ButtonState::Pressed || self.drag_buttons.contains(&button)) {
+			// Consume both halves of a lock click, even if authentication
+			// finishes before release. Earlier application grabs are cleared
+			// by request_lock with a synthetic release and no pointer target.
+			let pressed = state == ButtonState::Pressed;
+			if pressed {
+				self.drag_buttons.push(button);
+			} else {
+				self.drag_buttons.retain(|b| *b != button);
+			}
+			if button == LEFT {
+				self.lock_button_press(pressed);
+			}
+			return;
+		}
+		#[cfg(feature = "standalone")]
 		if state == ButtonState::Pressed && self.notification_press(button == LEFT) {
 			self.drag_buttons.push(button);
 			return;
@@ -484,6 +506,7 @@ impl Desktop {
 		self.focused = focused;
 		#[cfg(feature = "standalone")]
 		if changed {
+			self.reset_lock_button();
 			self.hide_volume();
 			self.cancel_authorization();
 		}
@@ -557,11 +580,18 @@ impl Desktop {
 			self.redraw = true;
 		}
 		#[cfg(feature = "standalone")]
+		if self.locked() {
+			self.lock_button_motion(location);
+			self.redraw |= pointer.current_location() != location;
+		}
+		#[cfg(feature = "standalone")]
 		let over_overlay =
 			self.cast_at(location.to_i32_floor()) || self.notification_at(location.to_i32_floor());
 		#[cfg(not(feature = "standalone"))]
 		let over_overlay = false;
-		let focus = if self.authorizing() {
+		let focus = if self.locked() {
+			None
+		} else if self.authorizing() {
 			self.redraw |= pointer.current_location() != location;
 			None
 		} else if over_overlay && self.drag.is_none() {
@@ -687,6 +717,17 @@ impl Desktop {
 					return FilterResult::Intercept(Some(Shortcut::Lock));
 				}
 				if desktop.locked() {
+					#[cfg(feature = "standalone")]
+					if state == KeyState::Pressed
+						&& let Some(activate) = desktop.lock_button_key(
+							key.modified_sym(),
+							!mods.alt && !mods.ctrl && !mods.logo,
+						) {
+						desktop.consumed.push(code);
+						return FilterResult::Intercept(
+							activate.then_some(Shortcut::SuspendLocked),
+						);
+					}
 					return FilterResult::Forward;
 				}
 				#[cfg(feature = "standalone")]
@@ -809,6 +850,8 @@ impl Desktop {
 			#[cfg(feature = "standalone")]
 			Shortcut::Authorize(key, ctrl, plain) => self.auth_key(key, ctrl, plain),
 			Shortcut::Lock => self.request_lock(),
+			#[cfg(feature = "standalone")]
+			Shortcut::SuspendLocked => self.suspend_from_lock(),
 			Shortcut::Screenshot(interactive) => self.start_capture(interactive),
 			Shortcut::Picker(key, shift) => self.capture_key(key, shift),
 			Shortcut::SwitchLayout => self.switch_layout(),
@@ -904,6 +947,8 @@ impl Desktop {
 		let pointer = self.seat.get_pointer().unwrap();
 		match event {
 			InputEvent::DeviceRemoved { .. } => {
+				#[cfg(feature = "standalone")]
+				self.reset_lock_button();
 				self.cancel_capture();
 				self.super_tap = None;
 				self.cancel_switch();
@@ -911,7 +956,6 @@ impl Desktop {
 			InputEvent::Keyboard { event } => {
 				self.key(event.key_code(), event.state(), event.time_msec());
 			}
-			_ if self.locked() => {}
 			InputEvent::PointerMotion { event } => {
 				self.pointer_motion(
 					pointer.current_location() + event.delta(),
@@ -924,7 +968,7 @@ impl Desktop {
 			InputEvent::PointerButton { event } => {
 				self.button(event.button_code(), event.state(), event.time_msec());
 			}
-			InputEvent::PointerAxis { event } => {
+			InputEvent::PointerAxis { event } if !self.locked() => {
 				let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
 				for axis in [Axis::Horizontal, Axis::Vertical] {
 					frame = scroll_axis(frame, axis, event.amount(axis), event.amount_v120(axis))

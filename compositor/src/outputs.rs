@@ -89,6 +89,7 @@ impl Desktop {
 				.any(|((output, mode), s)| {
 					s.output != *output || output.current_mode() != Some(*mode)
 				}) {
+			self.reset_lock_button();
 			self.stop_cast();
 			self.hide_volume();
 			self.cancel_authorization();
