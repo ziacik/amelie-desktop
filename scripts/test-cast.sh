@@ -6,9 +6,10 @@ if [[ $# == 0 ]]; then
 	testbin=$(cargo test --locked -p amelie-compositor --features standalone --no-run --message-format=json |
 		jq -er 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
 	tmp=$(mktemp -d)
-	trap 'rm -rf -- "$tmp"' EXIT
+	source scripts/test-portal-runtime.sh
 	unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY PIPEWIRE_REMOTE PIPEWIRE_CORE PIPEWIRE_RUNTIME_DIR PIPEWIRE_CONFIG_DIR PIPEWIRE_CONFIG_NAME WIREPLUMBER_CONFIG_DIR DBUS_SESSION_BUS_ADDRESS
 	export AMELIE_CAST_TEST="$tmp" HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CURRENT_DESKTOP=Amelie
+	trap 'cleanup_portal_runtime "$tmp"' EXIT
 	export XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_HOME="$tmp/data"
 	export XDG_DESKTOP_PORTAL_DIR="$tmp/portals" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus"
 	export LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland NO_AT_BRIDGE=1
