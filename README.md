@@ -548,9 +548,11 @@ Run `./scripts/test-projection.sh` for the [two-monitor test](compositor/src/sta
 
 After [sign-in](#sign-in-to-amelie) the desktop handles [#51](https://github.com/ziacik/amelie-desktop/issues/51) if no other service owns `org.freedesktop.Notifications`. Leave a text editor focused while a calendar reminder arrives. For a plain sample, start `sleep 4 && notify-send -a Kalendár -c appointment.reminder 'Stretnutie pred galériou' 'O 15 minút · Hlavný vchod'` in a terminal and switch to the editor.
 
-1. Keep typing. The reminder appears at the top right of the active monitor. **×** dismisses it. **Odložiť o 5 minút** brings it back with the most recent text. A normal reminder with the default timeout disappears after eight seconds.
+1. Keep typing. The reminder appears at the top right of the active monitor. **×** dismisses it. **Odložiť o 5 minút** brings it back with the most recent text. An untouched reminder with the default timeout disappears after eight seconds.
 2. **Otvoriť** is available only when the application supplies a default action. Use the counter to browse additional actions, then click the action label to choose one. The application decides what happens next. A plain message only offers dismissal and snooze.
 3. Lock with Super+L before a reminder. Check that the lock screen reveals nothing and the reminder is presented after unlocking. While sharing a test monitor or taking a screenshot, verify that Amélie's reminder stays local. Content inside application windows remains visible.
+
+For [#68](https://github.com/ziacik/amelie-desktop/issues/68), run `notify-send -t 5000 'Pripomienka' 'Prečítaj si túto správu.'` and point at the message within five seconds. Stay there for at least six seconds and move across the padding and buttons. The card stays open until you move off it and the remaining time elapses. Repeat without moving onto the card to check the original five-second timeout.
 
 Run [`./scripts/test-notifications.sh`](scripts/test-notifications.sh) for an isolated trial with a private bus, two D-Bus clients and GTK using libnotify. It needs Python GI with GTK 3 and Notify 0.7, jq, D-Bus and software EGL. Compare `target/notification-{calendar,bright,busy,actions,locked}.png` with the [approved reminder](docs/design/surfaces/README.md).
 

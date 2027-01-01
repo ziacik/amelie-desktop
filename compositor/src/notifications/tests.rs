@@ -217,6 +217,31 @@ fn private_notifications() -> Result<()> {
 	t.mark("no-action");
 	t.wait("no-action-checked");
 	t.click(388, 24);
+	t.d().pointer_motion((120., 460.).into(), 4);
+	t.mark("hover-test");
+	t.see("Čítam oznámenie", 0);
+	let current = t.n().queue.current().unwrap().ticket;
+	for (x, y, duration) in [(100, 88, 1100), (10, 95, 140), (270, 165, 310)] {
+		t.d()
+			.pointer_motion((area.loc + Position::from((x, y))).to_f64(), 5);
+		let start = Instant::now();
+		t.until(|s| {
+			assert_eq!(s.n().queue.current().map(|e| e.ticket), Some(current));
+			assert!(s.n().visible().is_some() && s.n().timeout().is_none());
+			assert_eq!(keyboard.current_focus(), Some(focused.clone()));
+			start.elapsed() >= Duration::from_millis(duration)
+		});
+	}
+	t.mark("reading");
+	t.wait("still-visible");
+	t.d().pointer_motion((120., 460.).into(), 6);
+	t.see("Na odvolanie", 0);
+	t.d().pointer_motion((1150., 189.).into(), 7);
+	t.until(|s| s.n().timeout().is_none());
+	t.mark("withdraw");
+	t.until(|s| s.n().visible().is_none());
+	t.d().pointer_motion((120., 460.).into(), 8);
+	t.mark("untouched");
 	t.see("Len na chvíľu", 0);
 	t.wait("expired");
 	t.see("Súkromný text", 0);
@@ -237,6 +262,7 @@ fn private_notifications() -> Result<()> {
 	t.wait("unlock");
 	// This fixture has no PAM process. End the simulated lock and verify
 	// that the waiting notification is presented before its timer starts.
+	t.d().pointer_motion((120., 460.).into(), 10);
 	t.d().guard = None;
 	t.d().layout();
 	t.see("Skrytá pripomienka", 0);

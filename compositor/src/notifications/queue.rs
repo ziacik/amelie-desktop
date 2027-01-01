@@ -24,12 +24,18 @@ pub(super) struct Ticket {
 	revision: u64,
 }
 
+#[derive(Clone, Copy)]
+enum Expiry {
+	Running(Instant),
+	Paused(Duration),
+}
+
 pub(super) struct Entry {
 	pub ticket: Ticket,
 	pub notice: Notice,
 	pub index: usize,
 	pub reminded: bool,
-	expires: Option<Instant>,
+	expires: Option<Expiry>,
 	snoozed: Option<Instant>,
 }
 
@@ -134,7 +140,26 @@ impl Queue {
 			&& entry.snoozed.is_none()
 			&& entry.expires.is_none()
 		{
-			entry.expires = entry.notice.lifetime.map(|life| now + life);
+			entry.expires = entry
+				.notice
+				.lifetime
+				.map(|life| Expiry::Running(now + life));
+		}
+	}
+
+	// Track the visible card as a whole. Moving between its text, margins
+	// and controls must never reset the remaining lifetime.
+	pub fn hover(&mut self, over: Option<Ticket>, now: Instant) {
+		for entry in &mut self.items {
+			match (entry.expires, over == Some(entry.ticket)) {
+				(Some(Expiry::Running(deadline)), true) if deadline > now => {
+					entry.expires = Some(Expiry::Paused(deadline - now));
+				}
+				(Some(Expiry::Paused(left)), false) => {
+					entry.expires = Some(Expiry::Running(now + left));
+				}
+				_ => {}
+			}
 		}
 	}
 
@@ -180,7 +205,10 @@ impl Queue {
 	pub fn timeout(&self, now: Instant) -> Option<Duration> {
 		self.items
 			.iter()
-			.filter_map(|v| v.expires.or(v.snoozed))
+			.filter_map(|v| match v.expires {
+				Some(Expiry::Running(deadline)) => Some(deadline),
+				_ => v.snoozed,
+			})
 			.min()
 			.map(|deadline| deadline.saturating_duration_since(now))
 	}
@@ -190,7 +218,7 @@ impl Queue {
 		let mut wake = vec![];
 		let mut i = 0;
 		while i < self.items.len() {
-			if self.items[i].expires.is_some_and(|t| t <= now) {
+			if matches!(self.items[i].expires, Some(Expiry::Running(deadline)) if deadline <= now) {
 				signals.push(self.remove(i, 1));
 			} else if self.items[i].snoozed.is_some_and(|t| t <= now) {
 				let mut entry = self.items.remove(i).unwrap();
@@ -222,6 +250,35 @@ mod tests {
 			lifetime: Some(Duration::from_secs(8)),
 			resident: false,
 		}
+	}
+
+	#[test]
+	fn hover_freezes_only_the_remaining_time_of_the_visible_revision() {
+		let mut queue = Queue::default();
+		let start = Instant::now();
+		let at = |s| start + Duration::from_secs(s);
+		let id = queue.notify(0, notice()).unwrap();
+		let first = queue.current().unwrap().ticket;
+		queue.presented(first, start);
+		queue.hover(Some(first), at(5));
+		queue.hover(Some(first), at(17));
+		assert_eq!(queue.timeout(at(17)), None);
+		assert!(queue.tick(at(20)).is_empty());
+		queue.hover(None, at(20));
+		assert_eq!(queue.timeout(at(20)), Some(Duration::from_secs(3)));
+		queue.hover(Some(first), at(22));
+		queue.notify(id, notice()).unwrap();
+		let next = queue.current().unwrap().ticket;
+		queue.presented(next, at(42));
+		queue.hover(Some(first), at(42));
+		assert_eq!(queue.timeout(at(42)), Some(Duration::from_secs(8)));
+		queue.hover(Some(next), at(48));
+		queue.hover(None, at(66));
+		assert!(queue.tick(at(67)).is_empty());
+		assert_eq!(
+			queue.tick(at(68)),
+			vec![Signal::Closed(":1.5".into(), id, 1)]
+		);
 	}
 
 	#[test]

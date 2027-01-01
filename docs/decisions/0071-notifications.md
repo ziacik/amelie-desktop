@@ -2,6 +2,8 @@
 
 Accepted · [#51](https://github.com/ziacik/amelie-desktop/issues/51) · Uses the [approved reminder](../design/surfaces/README.md) and extends [monitor sharing](0062-portal-sharing.md).
 
+[ADR 0076](0076-notification-hover.md) amends the dismissal timer while the pointer is over a card.
+
 ## Rationale
 
 A reminder can arrive while the user is typing or sharing a monitor. Opening a regular window would disturb keyboard input. Rendering it into the shared scene could disclose a message. The application already knows what its actions mean.

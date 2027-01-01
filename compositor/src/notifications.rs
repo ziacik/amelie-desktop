@@ -306,6 +306,10 @@ impl Desktop {
 		let pointer = self.notification_pointer();
 		n.update(place, pointer, now);
 		let new = n.visible();
+		let hovered = new
+			.filter(|p| p.bounds.contains(pointer))
+			.and_then(|_| n.shown.as_ref().map(|card| card.look.ticket));
+		n.queue.hover(hovered, now);
 		self.notifications = Some(n);
 		if old != new {
 			self.redraw = true;
