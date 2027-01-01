@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Podčiarknutie vo Focuse](../README.md#test-the-d2-launcher-and-panel) · #73 | Po stlačení Super prejdi myšou nad ikonu aplikácie. | Čiara sedí pod názvom aj pri dvoch riadkoch. Výber klávesnicou ostáva na pôvodnej aplikácii. |
 | [Zámok pri uspatí systému](../README.md#test-system-initiated-sleep) · #69 | Ak máš uspatie pri zatvorení veka nastavené v systéme, po prebudení má zostať obrazovka zamknutá. | Amélie požiada o krátky odklad na zakrytie okien. Jeho dĺžku obmedzuje systém. Správanie skutočného veka ešte čaká na skúšku. |
 | [Čítanie oznámení](../README.md#check-notifications) · #68 | Prejdi myšou nad oznámenie. Kým je kurzor kdekoľvek na karte, máš čas správu dočítať aj kliknúť na tlačidlo. | Po odchode kurzora dobehne zvyšný čas. Písať môžeš ďalej do pôvodného okna. |
 | [Uspať zo zámku](../README.md#test-suspend-and-resume) · #67 | Po **Super+L** klikni na mesiačik vpravo hore alebo stlač **Tab → Enter**. Keď naň ukážeš, zobrazí sa **Uspať**. | Rozpísané heslo sa vymaže. Po prebudení ostane plocha zamknutá a môžeš ju znova uspať. Skúška na notebooku zostáva otvorená. |

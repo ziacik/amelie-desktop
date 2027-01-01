@@ -195,15 +195,17 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 		.align_y(Center)
 		.into()
 	} else {
+		// Center the rich label as a whole. Its underline is relative to
+		// the paragraph origin, even when the glyphs have been centered.
 		let tile = column![
 			icon(app, APP_ICON),
 			label
-				.width(Fill)
 				.align_x(Center)
 				.line_height(iced::widget::text::LineHeight::Absolute(18.into()))
 				.wrapping(iced::widget::text::Wrapping::WordOrGlyph)
 		]
 		.spacing(1)
+		.width(Fill)
 		.align_x(Center);
 		container(tile)
 			.width(TILE_SIZE.0)

@@ -260,6 +260,8 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 2. Type part of a name. Check local results, use arrows and launch with Enter. Reopen and try a click. Open Focus again, type a synthetic line, press Ctrl+Enter and check the exact text and provider. Esc cancels before sending and preserves the line. Another Esc returns typing to the previous window.
 3. Check the [battery](#test-battery-status), [US/SK button](#test-slovak-input) and [volume keys](#test-audio-keys). The panel should stay centered with wallpaper visible around the ends. Check **Odhlásiť sa** then **Zrušiť**. Confirm logout only after saving work.
 
+For [#73](https://github.com/ziacik/amelie-desktop/issues/73), leave keyboard selection on a neighboring tile and hover over the body of **Konzola** or another short app name. The underline should start and end under the text. Check both lines of a wrapped and an ellipsized name. Moving off removes the underline without moving the label, icon or keyboard selection. The [pixel regression](src/snapshot/hover.rs) checks the Focus grid at 1× and 2×.
+
 ### Check Focus favorites
 
 For [#62](https://github.com/ziacik/amelie-desktop/issues/62), tap Super in the [updated session](#sign-in-to-amelie). Check the same controls without saving in `target/debug/amelie-desktop preview`.
