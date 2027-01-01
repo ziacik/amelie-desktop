@@ -1,7 +1,7 @@
 //! Connection pages run on the Settings executor. The compositor never handles
 //! credentials, pairing replies or system service traffic.
 mod bluetooth;
-mod bus;
+use super::bus;
 pub(super) mod examples;
 mod pairing;
 mod projection;

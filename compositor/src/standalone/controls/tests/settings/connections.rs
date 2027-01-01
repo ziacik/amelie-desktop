@@ -151,6 +151,50 @@ fn connection_pages() -> Result<()> {
 		events().lines().filter(|v| *v == "pair-confirmed").count(),
 		1
 	);
+	// The separate profile service acknowledges a change before applying it.
+	let active = |d: &Desktop, renderer: &mut GlesRenderer, index: i32| {
+		pixels(d, renderer, 1040, 420 + 52 * index, 78, 28) > 18
+	};
+	let mode = |value| fs::write(Path::new(&root).join("power-mode"), value).unwrap();
+	click(&mut server.state.desktop, 385., 584.);
+	wait(&mut server, |d| active(d, &mut renderer, 1));
+	key(&mut server, 23);
+	key(&mut server, 116);
+	settle(&mut server, 140);
+	capture::frame(&server.state.desktop, &mut renderer, "power-browse.png")?;
+	assert!(!events().contains("requested-"));
+	assert!(active(&server.state.desktop, &mut renderer, 1));
+	key(&mut server, 36);
+	wait(&mut server, |d| {
+		events().contains("active-performance") && active(d, &mut renderer, 2)
+	});
+	assert!(!active(&server.state.desktop, &mut renderer, 1));
+	mode("denied");
+	click(&mut server.state.desktop, 620., 434.);
+	wait(&mut server, |d| {
+		events().contains("requested-power-saver")
+			&& d.read_monitor(
+				&mut renderer,
+				Rect::new((533, 688).into(), (520, 60).into()),
+			)
+			.unwrap()
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.filter(|p| p[0..3] == [255, 171, 163])
+			.count()
+				> 25
+	});
+	assert!(active(&server.state.desktop, &mut renderer, 2));
+	capture::frame(&server.state.desktop, &mut renderer, "power-refused.png")?;
+	mode("external");
+	wait(&mut server, |d| active(d, &mut renderer, 1));
+	mode("");
+	click(&mut server.state.desktop, 620., 434.);
+	wait(&mut server, |d| {
+		events().contains("active-power-saver") && active(d, &mut renderer, 0)
+	});
+	capture::frame(&server.state.desktop, &mut renderer, "power-saver.png")?;
 	click(&mut server.state.desktop, 1100., 259.);
 	wait(&mut server, |d| d.windows.is_empty());
 	server

@@ -18,6 +18,7 @@ fn icon(page: Page) -> Ui {
 		match page {
 			OUTPUT => SPEAKER,
 			INPUT => MIC,
+			Page::Power => "M2 6h18v12H2z M22 10v4 M12 7l-4 5h5l-3 5",
 			Page::Projection => {
 				"M3 8V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6M3 11a9 9 0 0 1 9 9M3 15a5 5 0 0 1 5 5M3 19h1v1H3z"
 			}
@@ -157,6 +158,9 @@ impl Settings {
 	}
 
 	fn content(&self) -> Ui {
+		if self.page == Page::Power {
+			return self.power_content();
+		}
 		if self.page.connections() {
 			return self.connection_content();
 		}

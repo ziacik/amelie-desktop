@@ -277,6 +277,72 @@ class Bluetooth:
 			GLib.VariantType.new("()"), 0, 15000, None, confirmed)
 
 
+# A private power service has no route to hardware. Changes can be refused,
+# acknowledged without applying, or delayed beyond the Properties.Set reply.
+POWER = "org.freedesktop.UPower.PowerProfiles"
+LEGACY = "net.hadess.PowerProfiles"
+
+
+class Power:
+	def __init__(self):
+		self.active = "balanced"
+		for name in (POWER, LEGACY):
+			register("/" + name.replace(".", "/"), "org.freedesktop.DBus.Properties", """
+				<method name="GetAll"><arg type="s"/><arg type="a{sv}" direction="out"/></method>
+				<method name="Set"><arg type="s"/><arg type="s"/><arg type="v"/></method>
+			""", self.method)
+		self.owned = None
+		GLib.timeout_add(25, self.service)
+
+	def service(self):
+		target = (root / "power-name").read_text() if (root / "power-name").exists() else ""
+		if self.owned != target:
+			if self.owned:
+				bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+					"ReleaseName", variant("(s)", (self.owned,)), GLib.VariantType.new("(u)"), 0, 3000, None)
+			if target:
+				assert target in (POWER, LEGACY)
+				own(target)
+			self.owned = target
+			(root / "power-ready").write_text(target or "absent")
+		return True
+
+	def apply(self, target):
+		self.active = target
+		report("active-" + target)
+		return False
+
+	def method(self, _, sender, path, interface, method, params, call):
+		args = params.unpack()
+		assert args[0] in (POWER, LEGACY) and path == '/' + args[0].replace('.', '/')
+		mode = (root / "power-mode").read_text().strip() if (root / "power-mode").exists() else ""
+		if method == "GetAll":
+			choices = ["power-saver", "balanced"]
+			if mode != "short":
+				choices.append("performance")
+			if mode == "external":
+				self.active = "balanced"
+			properties = {
+				"Profiles": variant("aa{sv}", [{"Profile": variant("s", name)} for name in choices]),
+				"ActiveProfile": variant("s", self.active),
+				"PerformanceDegraded": variant("s", "high-operating-temperature" if mode == "hot" else ""),
+				"PerformanceInhibited": variant("s", "firmware" if mode == "inhibited" else ""),
+				"ActiveProfileHolds": variant("aa{sv}", [{"Profile": variant("s", self.active)}] if mode == "held" else []),
+			}
+			call.return_value(variant("(a{sv})", (properties,)))
+			return
+		assert method == "Set" and args[1] == "ActiveProfile"
+		target = args[2]
+		report("requested-" + target)
+		if mode == "denied":
+			deny(call)
+			return
+		call.return_value(variant("()", ()))
+		if mode != "ignored":
+			GLib.timeout_add(260, self.apply, target)
+
+
+power = Power()
 network = Network()
 bluetooth = Bluetooth()
 own(NM)

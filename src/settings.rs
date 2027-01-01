@@ -1,5 +1,7 @@
 //! Native Settings, opened like any other visible desktop application.
+mod bus;
 mod connections;
+mod power;
 mod sound;
 #[cfg(test)]
 mod tests;
@@ -30,16 +32,18 @@ enum Page {
 	Network,
 	Bluetooth,
 	Projection,
+	Power,
 }
 
 const OUTPUT: Page = Page::Sound(Direction::Output);
 const INPUT: Page = Page::Sound(Direction::Input);
-const PAGES: [Page; 5] = [
+const PAGES: [Page; 6] = [
 	OUTPUT,
 	INPUT,
 	Page::Network,
 	Page::Bluetooth,
 	Page::Projection,
+	Page::Power,
 ];
 
 impl Page {
@@ -49,6 +53,7 @@ impl Page {
 			Self::Network => "Sieť",
 			Self::Bluetooth => "Bluetooth",
 			Self::Projection => "Premietanie",
+			Self::Power => "Napájanie",
 		}
 	}
 
@@ -61,6 +66,7 @@ impl Page {
 enum Target {
 	Page(Page),
 	Link(connections::Target),
+	Profile(power::Profile),
 	Device(Endpoint),
 	Volume,
 	Mute,
@@ -78,6 +84,7 @@ enum Message {
 	Frame(Instant),
 	Page(Page),
 	Connections(connections::Event),
+	Power(power::Event),
 	Escape,
 	Change(Request),
 	Refresh,
@@ -93,6 +100,7 @@ type Ui = Element<'static, Message>;
 struct Settings {
 	page: Page,
 	connections: connections::Model,
+	power: power::Model,
 	focus: Target,
 	hover: Option<Target>,
 	hover_start: Option<Instant>,
@@ -113,6 +121,7 @@ impl Settings {
 		Self {
 			page: OUTPUT,
 			connections: connections::Model::default(),
+			power: power::Model::default(),
 			focus: Target::Page(OUTPUT),
 			hover: None,
 			hover_start: None,
@@ -159,6 +168,11 @@ impl Settings {
 		if self.page.connections() {
 			order.extend(self.connections.order().into_iter().map(Target::Link));
 		}
+		if self.page == Page::Power
+			&& let Some(profile) = self.power.selected()
+		{
+			order.push(Target::Profile(profile));
+		}
 		if let Some(d) = &self.devices {
 			if let Some(key) = d.current.or_else(|| d.items.first().map(|d| d.key)) {
 				order.push(Target::Device(key));
@@ -174,7 +188,9 @@ impl Settings {
 		let index = order
 			.iter()
 			.position(|t| match (t, self.focus) {
-				(Target::Page(_), Target::Page(_)) | (Target::Device(_), Target::Device(_)) => true,
+				(Target::Page(_), Target::Page(_))
+				| (Target::Device(_), Target::Device(_))
+				| (Target::Profile(_), Target::Profile(_)) => true,
 				_ => *t == self.focus,
 			})
 			.unwrap_or(0);
@@ -182,7 +198,7 @@ impl Settings {
 	}
 
 	fn retry(&self) -> bool {
-		!self.page.connections()
+		matches!(self.page, Page::Sound(_))
 			&& self.sampled
 			&& self.devices.as_ref().is_none_or(|d| d.level.is_none())
 	}
@@ -273,6 +289,7 @@ impl Settings {
 				Some(Message::Focus(Target::Page(PAGES[i])))
 			}
 			Target::Link(target) => self.connections.key(target, key, activate),
+			Target::Profile(current) => self.power.key(current, key, activate),
 			Target::Device(target) if activate => Some(Message::Change(Request {
 				target,
 				change: Change::Select,
@@ -349,13 +366,15 @@ impl Settings {
 			Message::Connections(event) if self.page.connections() => {
 				return self.connection_update(event);
 			}
-			Message::Connections(_) => {}
+			Message::Power(event) if self.page == Page::Power => return self.power_update(event),
+			Message::Connections(_) | Message::Power(_) => {}
 			Message::Drag => return window::latest().and_then(window::drag),
 			Message::Refresh => return self.poll(),
 			Message::Page(page) => {
 				self.focus = Target::Page(page);
 				if self.page != page {
 					self.connections.leave();
+					self.power.leave();
 					self.page = page;
 					self.pending.clear();
 					self.sampled = false;
@@ -453,6 +472,9 @@ impl Settings {
 
 	// Serialize changes and coalesce the intermediate positions of a drag.
 	fn poll(&mut self) -> Task<Message> {
+		if self.page == Page::Power {
+			return self.power.poll();
+		}
 		let Page::Sound(page) = self.page else {
 			return self.poll_connections();
 		};
@@ -549,6 +571,13 @@ pub fn samples(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn Error>> 
 	s.focus = Target::Retry;
 	save(&s, "settings-offline", Size::new(640, 420))?;
 	connections::examples::render(dir, scale)?;
+	for (name, state) in power::examples() {
+		save(
+			&state,
+			name,
+			Size::new(state.size.width as u32, state.size.height as u32),
+		)?;
+	}
 	Ok(())
 }
 

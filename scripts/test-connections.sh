@@ -52,6 +52,7 @@ for i in {1..100}; do
 done
 [[ -f $root/ready ]]
 "$1" --ignored --nocapture --exact settings::connections::tests::private_services
+"$1" --ignored --nocapture --exact settings::power::tests::private_profiles
 : > "$root/events"
 "$2" --ignored --nocapture --exact standalone::controls::tests::settings::connections::connection_pages
 grep -Fxq join-protected "$root/events"

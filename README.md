@@ -425,7 +425,7 @@ To test GPU playback without logging out, run `./scripts/build-video.sh` then `c
 
 1. For [#27](https://github.com/ziacik/amelie-desktop/issues/27), use `wallpaper history` and note the active entry. Choose an existing video with `wallpaper restore <id-prefix>`. Check that it loops silently and fills every display without stretching. Switch to a still and back without logging out. Restore the original selection afterwards.
 2. Open Focus from the panel, type in a terminal and move a window between displays. The background stays behind all three and never takes focus. Repeat the [Super+D checks](#test-show-desktop) with video and still images.
-3. Unplug and reconnect an external display. Check coverage on the remaining and returning outputs. Switch away to a VT and return. Check playback again after a physical suspend and resume once [safe suspend](https://github.com/ziacik/amelie-desktop/issues/23) is available.
+3. Unplug and reconnect an external display. Check coverage on the remaining and returning outputs. Switch away to a VT and return. Check playback again after [suspend and resume](#test-suspend-and-resume).
 4. Save work and log out. From another session check that the old session’s `amelie-video` or `amelie-still` process has exited. Keep personal paths and wallpaper history out of reports.
 
 ### Test brightness keys
@@ -540,6 +540,17 @@ After [sign-in](#sign-in-to-amelie) the desktop handles [#51](https://github.com
 3. Lock with Super+L before a reminder. Check that the lock screen reveals nothing and the reminder is presented after unlocking. While sharing a test monitor or taking a screenshot, verify that Amélie's reminder stays local. Content inside application windows remains visible.
 
 Run [`./scripts/test-notifications.sh`](scripts/test-notifications.sh) for an isolated trial with a private bus, two D-Bus clients and GTK using libnotify. It needs Python GI with GTK 3 and Notify 0.7, jq, D-Bus and software EGL. Compare `target/notification-{calendar,bright,busy,actions,locked}.png` with the [approved reminder](docs/design/surfaces/README.md).
+
+### Check power profiles
+
+For [#52](https://github.com/ziacik/amelie-desktop/issues/52), open the panel gear → **Napájanie** or run `target/debug/amelie-desktop settings` after a build. Battery and charger readings work independently of `power-profiles-daemon`.
+
+1. Compare the percentage and state with the [panel and system battery](#test-battery-status). Check the system charger's `online` value under `/sys/class/power_supply/`. Unplug it, wait a few seconds and reconnect. External power can be present even when the battery is full or charging has paused.
+2. With the profile service running, compare the choices with `powerprofilesctl list` and record `powerprofilesctl get`. Skip manual switching while an application holds a profile. A manual change can cancel that request.
+3. Press Tab from **Napájanie** and use ↑ or ↓. The outline moves. **Aktívny** stays at the reported profile. Use Enter or Space to select a different available profile. Compare **Aktívny** with `powerprofilesctl get` again, then click the original profile to restore it. Check the result. A denied or unconfirmed request should show an explanation in Slovak.
+4. On a computer without a battery, check the external power reading and available profiles. Without a profile service, expect the battery card and a message about unavailable profiles. No page action should lock or suspend the computer.
+
+Run [`./scripts/test-connections.sh`](scripts/test-connections.sh) for an isolated service, including denied, delayed and unconfirmed writes, external changes, the legacy interface and a missing service. Inspect `target/power-{browse,refused,saver}.png`. [Supply fixtures](src/settings/power/tests.rs) cover charger and battery changes without unplugging hardware.
 
 ### Test audio keys
 
