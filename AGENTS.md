@@ -7,6 +7,12 @@
 3. Follow the user's issue or priority. For “pokračuj podľa plánu”, use the roadmap order and pick the first open task with satisfied prerequisites. Check for work already underway. Reuse an existing issue before opening another.
 4. State the expected outcome and how to test it. Flag unusually complex compositor or concurrency work before implementation if higher reasoning effort would help.
 
+## Design every feature from the user's task
+
+Start with what the person wants to accomplish. Avoid carrying historical desktop concepts into Amélie out of habit. Look for the best modern interaction patterns or invent a better one. Keep a familiar convention when it demonstrably helps people.
+
+Aim for exceptional everyday practicality and visual design together. Walk through a real task, count the steps, check what the user has to remember and make recovery obvious. Judge the result in context, including visual hierarchy, spacing, motion and feedback. Remove unnecessary states and controls.
+
 ## Constraints
 
 - Never use Sway, i3 or their components, including in tests, CI and fallback scripts. Legacy references are tracked in [#3](https://github.com/ziacik/amelie-desktop/issues/3). Inspect scripts before running them.
