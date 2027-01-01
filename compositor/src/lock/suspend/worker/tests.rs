@@ -45,38 +45,6 @@ impl Login {
 	async fn prepare_for_sleep(emitter: &SignalEmitter<'_>, active: bool) -> zbus::Result<()>;
 }
 
-pub(in crate::lock) fn private_login() -> (zbus::Connection, Arc<AtomicUsize>) {
-	let path = format!(
-		"unix:path={}/login-bus",
-		std::env::var("XDG_RUNTIME_DIR").unwrap()
-	);
-	assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS").unwrap(), path);
-	assert!(
-		std::env::var("DBUS_SESSION_BUS_ADDRESS")
-			.unwrap()
-			.starts_with(&path)
-	);
-	let sent = Arc::new(AtomicUsize::new(0));
-	let service = async_io::block_on(
-		Builder::address(path.as_str())
-			.unwrap()
-			.name(NAME)
-			.unwrap()
-			.serve_at(
-				PATH,
-				Login {
-					sent: sent.clone(),
-					allowed: true,
-					reject: true,
-				},
-			)
-			.unwrap()
-			.build(),
-	)
-	.unwrap();
-	(service, sent)
-}
-
 #[test]
 fn private_login_service_requires_a_fresh_permit_and_reports_refusal_and_resume() {
 	for (allowed, reject, expected) in [

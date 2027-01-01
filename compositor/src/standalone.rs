@@ -1,4 +1,8 @@
-use super::{Desktop, Result, Server, State, render, send_frames};
+use super::{
+	Desktop, Result, Server, State,
+	lock::suspend::{Protection, watch_sleep},
+	render, send_frames,
+};
 use calloop::{
 	signals::{Signal, Signals},
 	timer::{TimeoutAction, Timer},
@@ -24,7 +28,6 @@ use smithay::{
 		drm::control::{self, Device, ModeTypeFlags, connector, crtc},
 		input::{DeviceCapability, Led, Libinput},
 		rustix::fs::OFlags,
-		wayland_server::backend::ClientId,
 	},
 	utils::Transform,
 };
@@ -65,7 +68,7 @@ fn create_renderer(
 
 #[derive(PartialEq)]
 enum Frame {
-	Locked(ClientId),
+	Locked(Protection),
 	Background,
 	Client,
 }
@@ -75,7 +78,7 @@ struct Scanout {
 	output: Output,
 	surface: GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, Frame>,
 	pending: bool,
-	lock_presented: Option<ClientId>,
+	lock_presented: Option<Protection>,
 	dirty: bool,
 }
 
@@ -101,8 +104,8 @@ impl Scanout {
 			Some(theme),
 		)?;
 		drop(target);
-		let frame = if let Some(client) = desktop.lock_client() {
-			Frame::Locked(client.clone())
+		let frame = if let Some(protection) = desktop.protection() {
+			Frame::Locked(protection)
 		} else if desktop.front_to_back().any(|w| w.output == Some(screen.id))
 			|| desktop
 				.visible_layers
@@ -267,7 +270,7 @@ impl Hardware {
 				{
 					s.pending = false;
 					s.lock_presented = match &frame {
-						Frame::Locked(client) => Some(client.clone()),
+						Frame::Locked(protection) => Some(protection.clone()),
 						_ => None,
 					};
 					if self.presented != Some(Frame::Client) {
@@ -281,6 +284,9 @@ impl Hardware {
 
 	fn draw(&mut self, desktop: &mut Desktop) -> Result<()> {
 		if !self.drm.is_active() {
+			// An inactive VT has no scanouts of its own. Its guard will
+			// already be in force when the seat returns.
+			desktop.release_delay();
 			return Ok(());
 		}
 		if self.rescan {
@@ -294,17 +300,10 @@ impl Hardware {
 				}
 			}
 		}
-		if !self.outputs_incomplete {
-			desktop.confirm_lock(self.scanouts.iter().map(|s| s.lock_presented.as_ref()));
-		}
 		if desktop.locked() {
 			let presented = !self.outputs_incomplete
-				&& self.scanouts.len() == desktop.screens.len()
-				&& desktop.lock_client().is_some_and(|id| {
-					self.scanouts
-						.iter()
-						.all(|s| s.lock_presented.as_ref() == Some(id))
-				});
+				&& desktop
+					.check_protection(self.scanouts.iter().map(|s| s.lock_presented.as_ref()));
 			desktop.check_suspend(presented);
 		}
 		// A connector can disappear between the probe and queue_buffer. Keep
@@ -606,6 +605,11 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 				output.dirty = true;
 			}
 		})?;
+		if let Some(events) = server.state.desktop.suspend_events.clone()
+			&& watch_sleep(events).is_err()
+		{
+			eprintln!("Sledovanie uspania cez logind sa nepodarilo spustiť.");
+		}
 		let helper = env::current_exe()?.with_file_name("wallpaper");
 		let mut command = server
 			.state

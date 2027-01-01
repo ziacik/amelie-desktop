@@ -20,6 +20,7 @@ use zeroize::Zeroize;
 pub struct Input {
 	pub keyboards: Vec<(WlSeat, WlKeyboard)>,
 	pub changed: bool,
+	pub focus: Option<u32>,
 	name: String,
 	password: Secret,
 	auth: Option<JoinHandle<bool>>,
@@ -32,6 +33,7 @@ impl Input {
 		Self {
 			keyboards: vec![],
 			changed: true,
+			focus: None,
 			name,
 			password: Secret::new(String::with_capacity(513)),
 			auth: None,
@@ -57,6 +59,7 @@ impl Input {
 		false
 	}
 	fn lose_focus(&mut self) {
+		self.focus = None;
 		self.password.zeroize();
 		self.discard_result = self.busy();
 		self.failed = false;
@@ -140,10 +143,11 @@ impl KeyboardHandler for App {
 		_: &Q,
 		_: &WlKeyboard,
 		_: &WlSurface,
-		_: u32,
+		serial: u32,
 		_: &[u32],
 		_: &[Keysym],
 	) {
+		self.input.focus = Some(serial);
 	}
 	fn leave(&mut self, _: &Connection, _: &Q, _: &WlKeyboard, _: &WlSurface, serial: u32) {
 		self.input.lose_focus();

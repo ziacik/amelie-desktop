@@ -394,7 +394,7 @@ Use the [updated GDM session](#sign-in-to-amelie) for [#22](https://github.com/z
 
 ### Test suspend and resume
 
-The **Uspať** button sits between **Zamknúť** and **Odhlásiť sa** in the top panel after [installation and a fresh sign-in](#sign-in-to-amelie). On a narrow display use the moon icon. Super+L locks the screen. Once locked, click the moon in the top-right corner of any display or press **Tab** then **Enter**. Hovering over the moon or selecting it with Tab reveals **Uspať** without moving the icon. No password is required to request sleep. Only authentication restores the desktop. The lock checks for [#23](https://github.com/ziacik/amelie-desktop/issues/23) and [#67](https://github.com/ziacik/amelie-desktop/issues/67) cover both controls. Lid switches, idle timers and sleep requests from other programs are [tracked separately](https://github.com/ziacik/amelie-desktop/issues/69).
+The **Uspať** button sits between **Zamknúť** and **Odhlásiť sa** in the top panel after [installation and a fresh sign-in](#sign-in-to-amelie). On a narrow display use the moon icon. Super+L locks the screen. Once locked, click the moon in the top-right corner of any display or press **Tab** then **Enter**. Hovering over the moon or selecting it with Tab reveals **Uspať** without moving the icon. No password is required to request sleep. Only authentication restores the desktop. The lock checks for [#23](https://github.com/ziacik/amelie-desktop/issues/23) and [#67](https://github.com/ziacik/amelie-desktop/issues/67) cover both controls. For lid switches, idle timers and sleep requests from other programs see [system-initiated sleep](#test-system-initiated-sleep).
 
 1. Save work and keep another login available during the first physical test. Review [lock recovery](#test-the-screen-lock). This hardware check is still pending.
 2. Open a terminal and another window on separate displays. Check the keyboard layout and note the window positions. Click **Uspať**. Only a confirmed lock on every active output may release the suspend request. On a refusal or a lock failure expect a Slovak warning and a locked desktop.
@@ -403,6 +403,16 @@ The **Uspať** button sits between **Zamknúť** and **Odhlásiť sa** in the to
 5. Press Super+L and type a few dummy characters without pressing Enter. Move the pointer to the moon and away on each screen. The label should appear and disappear. Tab should highlight **Uspať**. Esc returns to the password. Click the moon on the second screen. On wake check the empty field and locked desktop. Press Tab and Enter to sleep again without unlocking. Wake and authenticate normally.
 
 [The panel test](scripts/test-audio.sh) clicks both the text button and the moon icon on a private display without a system bus. The [private login service test](compositor/src/lock/suspend/worker/tests.rs) never contacts system logind. The [Smithay lock test](compositor/src/lock/tests.rs) checks the real lock acknowledgment, simulates a monitor change across sleep, then drives both lock-screen controls against a private login service. It saves the composed screens in `target/locked-suspend*.png`. The gallery includes `suspend`, `suspend-small` and `lock-error`. The composed startup failure is in `target/suspend-failed.png`.
+
+### Test system-initiated sleep
+
+After [sign-in](#sign-in-to-amelie), check `systemd-inhibit --list` for **Amélie**, `sleep` and `delay`. The [sleep monitor](docs/decisions/0077-system-sleep.md) uses the system's existing lid, dock and idle policy. Amélie can only delay sleep briefly. If the delay expires, is denied or logind is bypassed, the system can sleep before the last protected frame appears. Save work and keep the machine supervised during [#69](https://github.com/ziacik/amelie-desktop/issues/69) testing.
+
+1. With harmless windows on two displays, request sleep through the system from outside the shell. If the system is configured to sleep on lid close, repeat using the lid. A dock can change the system's decision. No policy change is required.
+2. Wake with one monitor disconnected. Expect a solid background or the lock screen on every returning display, including when you reconnect the monitor. Verify that only a fresh password unlocks. Check that the delay reappears in `systemd-inhibit --list`.
+3. Repeat from an already locked desktop with a few dummy characters in the password field. Expect an empty field after wake. Try **Uspať** from the panel and from the lock screen, checking for a single sleep cycle without an extra delay from Amélie.
+
+The [private service](compositor/src/lock/suspend/external/tests.rs) tests delay lifetime without accessing the system bus. `./scripts/test-video.sh` also checks the opaque guard in `target/external-sleep-guard.png` and verifies both explicit commands with that service.
 
 ### Test Show Desktop
 

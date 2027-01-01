@@ -317,6 +317,16 @@ fn main() -> Result<()> {
 			return Err("Lock refused or terminated by compositor".into());
 		}
 		if app.input.authenticated() && lock.is_locked() {
+			if let Some(status) = &app.status {
+				// Bind the successful transaction to this keyboard focus. A
+				// queued unlock must not survive a sleep/wake or VT switch.
+				let Some(serial) = app.input.focus else {
+					continue;
+				};
+				let mut reply = [b'U'; 5];
+				reply[1..].copy_from_slice(&serial.to_ne_bytes());
+				status.send(&reply)?;
+			}
 			lock.unlock();
 			conn.roundtrip()?;
 			return Ok(());

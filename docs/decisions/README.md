@@ -76,3 +76,4 @@
 - [ADR 0074 — Edit a persistent selection of Focus favorites](0074-focus-pins.md)
 - [ADR 0075 — Offer suspend on an already locked desktop](0075-suspend-from-lock.md)
 - [ADR 0076 — Give people time to read a notification](0076-notification-hover.md)
+- [ADR 0077 — Guard the session when the system initiates sleep](0077-system-sleep.md)

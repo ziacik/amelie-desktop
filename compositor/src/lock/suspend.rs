@@ -1,12 +1,17 @@
 //! Only the physical desktop enables the panel and lock-screen commands.
 //! The lock guard owns the request, including its non-transferable permit.
 mod button;
+mod external;
 mod worker;
 use super::*;
 use amelie_desktop::suspend::{Failure, SIZE};
 pub(super) use button::Button;
 pub(crate) use button::{Images, prepare_buttons};
 use calloop::channel;
+pub(super) use external::Cycle;
+#[cfg(test)]
+pub(super) use external::tests::{private_login, simulate_prepare};
+pub(crate) use external::{Protection, watch_sleep};
 use smithay::utils::Serial;
 use smithay::{
 	backend::{
@@ -22,11 +27,11 @@ use smithay::{
 	utils::Transform,
 };
 use std::io;
-#[cfg(test)]
-pub(super) use worker::private_login;
 
 pub(crate) enum Event {
 	Buttons(Vec<Vec<u8>>),
+	Prepare(Cycle),
+	Resume(Arc<()>),
 	Ready(Arc<()>, async_channel::Sender<()>),
 	Finished(Arc<()>, std::result::Result<(), Failure>),
 	Banner(Arc<()>, Failure, Vec<u8>),
@@ -93,10 +98,11 @@ impl Attempt {
 
 impl Locker {
 	// Datagram boundaries distinguish the initial ready byte, changes in PAM
-	// state and a reply for one specific wl_keyboard.leave serial.
+	// state, authentication for a specific wl_keyboard.enter and a reply
+	// for one specific wl_keyboard.leave serial.
 	fn update(&mut self, expected: Option<Serial>) -> io::Result<bool> {
 		let mut confirmed = false;
-		let mut bytes = [0; 5];
+		let mut bytes = [0; 6];
 		loop {
 			match self.status.recv(&mut bytes) {
 				Ok(1) => match bytes[0] {
@@ -105,6 +111,10 @@ impl Locker {
 					b'I' => self.busy = false,
 					_ => return Err(io::ErrorKind::InvalidData.into()),
 				},
+				Ok(5) if bytes[0] == b'U' => {
+					self.authenticated =
+						Some(u32::from_ne_bytes(bytes[1..5].try_into().unwrap()).into());
+				}
 				Ok(4) => {
 					let serial = u32::from_ne_bytes(bytes[..4].try_into().unwrap());
 					confirmed |= expected == Some(serial.into());
@@ -134,10 +144,12 @@ impl Desktop {
 	}
 
 	pub(super) fn suspending(&self) -> bool {
-		self.guard
-			.as_ref()
-			.and_then(|g| g.suspend.as_ref())
-			.is_some_and(|s| !matches!(s.state, Phase::Failed(..)))
+		self.guard.as_ref().is_some_and(|g| {
+			g.cycle.is_some()
+				|| g.suspend
+					.as_ref()
+					.is_some_and(|s| !matches!(s.state, Phase::Failed(..)))
+		})
 	}
 
 	pub(crate) fn abort_pending_suspend(&mut self) {
@@ -223,10 +235,18 @@ impl Desktop {
 
 	// Returns true only after a matched prepare/resume pair.
 	pub(crate) fn suspend_event(&mut self, event: Event) -> bool {
-		if let Event::Buttons(frames) = event {
-			self.lock_buttons = Some(Images::new(frames));
-			self.redraw |= self.locked();
-			return false;
+		match event {
+			Event::Buttons(frames) => {
+				self.lock_buttons = Some(Images::new(frames));
+				self.redraw |= self.locked();
+				return false;
+			}
+			Event::Prepare(cycle) => {
+				self.prepare_sleep(cycle);
+				return false;
+			}
+			Event::Resume(id) => return self.finish_sleep(id),
+			_ => {}
 		}
 		let Some(guard) = &mut self.guard else {
 			return false;

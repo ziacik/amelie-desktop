@@ -8,9 +8,9 @@ use std::{
 	time::{Duration, Instant},
 };
 
-const NAME: &str = "org.freedesktop.login1";
-const PATH: &str = "/org/freedesktop/login1";
-const MANAGER: &str = "org.freedesktop.login1.Manager";
+pub(super) const NAME: &str = "org.freedesktop.login1";
+pub(super) const PATH: &str = "/org/freedesktop/login1";
+pub(super) const MANAGER: &str = "org.freedesktop.login1.Manager";
 
 pub(super) fn start(
 	events: calloop::channel::Sender<Event>,
@@ -65,7 +65,19 @@ async fn request(
 		.map_err(|_| Failure::Refused)?;
 	let (send, receive) = async_channel::bounded(1);
 	ready(send)?;
-	receive.recv().await.map_err(|_| Failure::Lock)?;
+	// An external preparation that raced this permit supersedes it.
+	future::or(
+		async {
+			while let Some(signal) = signals.next().await {
+				if matches!(signal.body().deserialize::<bool>(), Ok(true)) {
+					break;
+				}
+			}
+			Err(Failure::Lock)
+		},
+		async { receive.recv().await.map_err(|_| Failure::Lock) },
+	)
+	.await?;
 	if Instant::now() >= deadline {
 		return Err(Failure::Timeout);
 	}
@@ -86,5 +98,3 @@ async fn request(
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-pub(in crate::lock) use tests::private_login;

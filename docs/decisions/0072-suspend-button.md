@@ -4,6 +4,8 @@ Accepted · [#23](https://github.com/ziacik/amelie-desktop/issues/23) · Superse
 
 [ADR 0075](0075-suspend-from-lock.md) also offers the command while the desktop is locked.
 
+[ADR 0077](0077-system-sleep.md) supersedes the separation of external sleep from locking. System lid policy remains independent.
+
 ## Rationale
 
 Testing from a separate console hid the panel command from the people using the normal login entry. The owner chose to expose it during regular use while the physical wake-up checks remain open.

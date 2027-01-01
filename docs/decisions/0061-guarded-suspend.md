@@ -6,6 +6,8 @@ Accepted · 2026-12-29 · [#23](https://github.com/ziacik/amelie-desktop/issues/
 
 [ADR 0075](0075-suspend-from-lock.md) adds an explicit command on an already confirmed lock.
 
+[ADR 0077](0077-system-sleep.md) handles system sleep notifications, including those from our own requests.
+
 ## Rationale
 
 Starting a locker does not prove that the outputs are protected. A slow login service, a new connector or a replaced lock client can invalidate a pending request. A physical suspend cannot be part of a shared test runner.

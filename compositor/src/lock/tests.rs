@@ -238,7 +238,11 @@ fn lock_on_smithay() -> Result<()> {
 	let second = d.lock_client().unwrap().clone();
 	d.confirm_lock([Some(&second); 3].into_iter());
 	observe(&mut d, &mut dispatch)?;
-	locked_suspend(&mut d, &mut renderer, &mut dispatch)?;
+	let (tx, events) = calloop::channel::channel();
+	let (_login, sent) = suspend::private_login(tx.clone());
+	suspend::prepare_buttons(tx.clone());
+	d.suspend_events = Some(tx);
+	locked_suspend(&mut d, &mut renderer, &mut dispatch, &events, &sent)?;
 	// Keep Enter held through successful PAM authentication.
 	for key in [38, 58, 26, 46, 31, 26, 28, 26, 39, 28] {
 		chord(&mut d, &[key]);
@@ -256,10 +260,25 @@ fn lock_on_smithay() -> Result<()> {
 	// and retain keyboard editing after leaving the action with Escape.
 	use_still.set(true);
 	d.configure_nested((1200, 720).into(), 1);
-	d.request_lock();
+	let (cycle, delay) = suspend::simulate_prepare(&mut d);
+	assert!(d.suspending() && d.locked() && keyboard.current_focus().is_none());
+	assert!(d.front_to_back().next().is_none());
+	let opaque = crate::tests::capture::frame(&d, &mut renderer, "external-sleep-guard.png")?;
+	assert!(
+		opaque
+			.as_chunks::<4>()
+			.0
+			.iter()
+			.all(|p| p[..3] == [16, 35, 42])
+	);
+	let protection = d.protection();
+	assert!(!d.check_protection([protection.as_ref()].into_iter()));
+	delay.try_recv().unwrap();
 	wait(&mut d, &mut dispatch, &mapped)?;
 	let third = d.lock_client().unwrap().clone();
 	d.confirm_lock([Some(&third)].into_iter());
+	assert!(keyboard.current_focus().is_none());
+	assert!(d.suspend_event(suspend::Event::Resume(cycle)));
 	let start = Instant::now();
 	loop {
 		dispatch(&mut d)?;
@@ -283,6 +302,25 @@ fn lock_on_smithay() -> Result<()> {
 			}
 		}
 	}
+	// A pre-sleep PAM result already queued at the time of a fast
+	// prepare/resume pair cannot unlock under a new keyboard focus.
+	let old = keyboard.last_enter().unwrap();
+	chord(&mut d, &[25]);
+	let (cycle, delay) = suspend::simulate_prepare(&mut d);
+	let protected = d.protection();
+	assert!(d.check_protection([protected.as_ref()].into_iter()));
+	delay.try_recv().unwrap();
+	assert!(d.suspend_event(suspend::Event::Resume(cycle)));
+	assert_ne!(keyboard.last_enter(), Some(old));
+	d.guard
+		.as_mut()
+		.unwrap()
+		.locker
+		.as_mut()
+		.unwrap()
+		.authenticated = Some(old);
+	d.unlock();
+	assert!(d.locked() && !d.suspending());
 	pointer::absolute(&mut d, 1154., 46.);
 	let hover = crate::tests::capture::frame(&d, &mut renderer, "locked-suspend-hover.png")?;
 	pointer::relative(&mut d, -804., 404.);
@@ -308,6 +346,29 @@ fn lock_on_smithay() -> Result<()> {
 		chord(&mut d, &[key]);
 	}
 	wait(&mut d, &mut dispatch, &|d| !d.locked())?;
+
+	// Exercise the unlocked panel path with the same monitor still active.
+	// The private service waits for its delay FD before simulating wake.
+	d.request_suspend();
+	assert!(d.suspending() && d.locked());
+	let start = Instant::now();
+	while d.suspending() {
+		dispatch(&mut d)?;
+		while let Ok(event) = events.try_recv() {
+			d.suspend_event(event);
+		}
+		let frame = d.protection();
+		let presented = d.check_protection([frame.as_ref()].into_iter());
+		d.check_suspend(presented);
+		assert!(start.elapsed() < Duration::from_secs(8));
+	}
+	assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 4);
+	assert!(d.lock_button_available() && d.locked());
+	assert!(d.guard.as_ref().unwrap().suspend.is_none());
+	for key in [38, 58, 26, 46, 31, 26, 28, 26, 39, 28, 36] {
+		chord(&mut d, &[key]);
+	}
+	wait(&mut d, &mut dispatch, &|d| !d.locked())?;
 	Ok(())
 }
 
@@ -315,14 +376,12 @@ fn locked_suspend(
 	d: &mut Desktop,
 	renderer: &mut GlesRenderer,
 	dispatch: &mut dyn FnMut(&mut Desktop) -> Result<()>,
+	rx: &calloop::channel::Channel<suspend::Event>,
+	sent: &std::sync::atomic::AtomicUsize,
 ) -> Result<()> {
 	use crate::tests::capture::frame_on;
 	use smithay::backend::input::ButtonState::{Pressed, Released};
 	use std::sync::atomic::Ordering::SeqCst;
-	let (_login, sent) = suspend::private_login();
-	let (tx, rx) = calloop::channel::channel();
-	suspend::prepare_buttons(tx.clone());
-	d.suspend_events = Some(tx);
 	let client = d.lock_client().unwrap().clone();
 	let keyboard = d.seat.get_keyboard().unwrap();
 	let mut until =
@@ -333,7 +392,9 @@ fn locked_suspend(
 				while let Ok(event) = rx.try_recv() {
 					d.suspend_event(event);
 				}
-				d.check_suspend(protected);
+				let frame = d.protection();
+				let presented = protected && d.check_protection([frame.as_ref(); 3].into_iter());
+				d.check_suspend(presented);
 				assert_eq!(d.lock_client(), Some(&client));
 				assert!(d.locked() && d.front_to_back().next().is_none());
 				if ready(d) {
@@ -432,6 +493,7 @@ fn locked_suspend(
 	pointer::button(d, 0x110, Released);
 	until(d, true, &mut |d| d.lock_button_available())?;
 	assert_eq!(sent.load(SeqCst), 2);
+	assert!(d.guard.as_ref().unwrap().suspend.is_none());
 	assert_eq!(keyboard.current_focus().as_ref(), d.screens[0].lock_root());
 	// The same guard can sleep again. Successful PAM below proves both
 	// password fragments were cleared and the real session stayed usable.
@@ -439,5 +501,6 @@ fn locked_suspend(
 	pointer::button(d, 0x110, Released);
 	until(d, true, &mut |d| d.lock_button_available())?;
 	assert_eq!(sent.load(SeqCst), 3);
+	assert!(d.guard.as_ref().unwrap().suspend.is_none());
 	Ok(())
 }

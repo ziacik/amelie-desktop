@@ -43,6 +43,10 @@ pub(super) struct Guard {
 	#[cfg(feature = "standalone")]
 	suspend: Option<suspend::Attempt>,
 	#[cfg(feature = "standalone")]
+	cycle: Option<suspend::Cycle>,
+	#[cfg(feature = "standalone")]
+	id: Arc<()>,
+	#[cfg(feature = "standalone")]
 	button: suspend::Button,
 	locker: Option<Locker>,
 	attempts: u8,
@@ -52,6 +56,8 @@ pub(super) struct Guard {
 struct Locker {
 	#[cfg(feature = "standalone")]
 	status: UnixDatagram,
+	#[cfg(feature = "standalone")]
+	authenticated: Option<smithay::utils::Serial>,
 	#[cfg(feature = "standalone")]
 	busy: bool,
 	#[cfg(feature = "standalone")]
@@ -90,9 +96,13 @@ impl Desktop {
 	}
 
 	pub fn request_lock(&mut self) {
-		if !self.focused || self.focus_mode != Some("smithay-focus") {
-			return;
+		if self.focused && self.focus_mode == Some("smithay-focus") {
+			self.enter_guard();
 		}
+	}
+
+	// An inactive VT can also receive a system sleep notification.
+	fn enter_guard(&mut self) {
 		if let Some(guard) = &mut self.guard {
 			if guard.locker.is_none() {
 				guard.attempts = 0;
@@ -278,6 +288,7 @@ impl Locker {
 			.spawn()?;
 		Ok(Self {
 			status,
+			authenticated: None,
 			ready: false,
 			busy: false,
 			child,
@@ -323,7 +334,7 @@ impl SessionLockHandler for Desktop {
 
 	fn unlock(&mut self) {
 		#[cfg(feature = "standalone")]
-		if self.suspending() {
+		if self.suspending() || !self.fresh_authentication() {
 			return;
 		}
 		if !self

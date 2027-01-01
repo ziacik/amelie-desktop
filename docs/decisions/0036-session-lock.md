@@ -8,6 +8,8 @@ Accepted · [#22](https://github.com/ziacik/amelie-desktop/issues/22) · Amends 
 
 [ADR 0075](0075-suspend-from-lock.md) permits a compositor-owned pointer for the locked suspend action. Application cursors remain hidden.
 
+[ADR 0077](0077-system-sleep.md) also enters this guard for system sleep and binds authentication to current keyboard focus.
+
 ## Rationale
 
 The owner wants the same animated wallpaper on the lock screen as on the desktop. An overlay over the normal scene could expose windows on startup, output changes or a client crash. The existing [Amélie Lock](../../session/video/src/bin/amelie-lock/main.rs) can draw its own opaque background, play video and authenticate through PAM independently of the compositor.

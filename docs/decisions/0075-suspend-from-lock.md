@@ -2,6 +2,8 @@
 
 Accepted · [#67](https://github.com/ziacik/amelie-desktop/issues/67) · Amends the cursor policy of [ADR 0036](0036-session-lock.md) and extends [ADR 0061](0061-guarded-suspend.md) and [ADR 0072](0072-suspend-button.md).
 
+[ADR 0077](0077-system-sleep.md) adds the keyboard enter serial on successful authentication and handles external sleep.
+
 ## Rationale
 
 Unlocking the desktop in order to put a laptop to sleep needlessly exposes windows. The session panel is inaccessible while locked. The compositor already owns a guarded suspend path, and the private lock client alone knows whether PAM is busy or a partially typed password remains in memory.
