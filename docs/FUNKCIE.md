@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Uspatie](../README.md#test-suspend-and-resume) · #23 | V hornom paneli klikni na **Uspať** medzi zámkom a odhlásením. Na úzkej obrazovke je tam mesiačik. | Po novom prihlásení je voľba dostupná bez prepínača. Amélie pred uspaním overí zámok na všetkých monitoroch. Fyzické prebudenie ešte čaká na skúšku. |
 | [Oznámenia](../README.md#check-notifications) · #51 | Pri písaní môžeš kartu zavrieť, odložiť o päť minút alebo vybrať akciu aplikácie. | Overené s GTK a libnotify. Karta sa neukáže na zamknutej ploche, snímke ani v zdieľanom obraze. |
 | [Miracast](../README.md#check-miracast-projection) · #60 | **Nastavenia → Premietanie → Hľadať**. Počas 20 sekúnd sa prijímače zobrazujú priebežne. Vyber TV, skontroluj adresu a potvrď monitor. Premietanie zastavíš na spodku monitora alebo v Nastaveniach. | Overené s virtuálnym prijímačom. Zvuk ostáva v počítači, Wi-Fi sa môže prerušiť. Zostáva skúška so skutočnou TV. |
 | [Bluetooth](../README.md#check-network-and-bluetooth) · #50 | **Nastavenia → Bluetooth → Hľadať**. Vyber zariadenie, skontroluj adresu a pri párovaní porovnaj kód. | Overené na testovacej službe. Skúška so skutočným zariadením zostáva otvorená. |
@@ -18,7 +19,6 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 | [Pamac vo Focuse](../README.md#find-pamac-in-focus) · #63 | Super → `pamac-manager` alebo `pamac`. | Opravené vyhľadanie aj pri chýbajúcom základnom preklade kľúčových slov. |
 | [Obnovenie správcu súborov](../README.md#test-reopening-files) · #55 | Minimalizuj jediné okno Súborov a otvor aplikáciu znova cez Focus. | Overené s Nautilom. Ctrl+N zostáva samostatnou voľbou pre nové okno. |
 | [Zdieľanie monitora](../README.md#test-screen-sharing) · #48 | V aplikácii spusti zdieľanie, vyber monitor a klikni na **Zdieľať**. Dole ho zastavíš. Vyskúšaj aj [lokálnu stránku](../scripts/test-cast.html). | Overené s portálom, PipeWire a Firefoxom. Zostáva reálny hovor. Po aktualizácii môže byť potrebný [reštart portálu](../README.md#test-screen-sharing). |
-| [Uspatie](../README.md#test-suspend-and-resume) · #23 | Po [kontrole zámku](../README.md#test-the-screen-lock) spusti skúšobnú reláciu podľa návodu. Na paneli sa zobrazí **Uspať**. | Bežné prihlásenie má túto voľbu vypnutú. Zostáva fyzické prebudenie so zmenou monitorov. |
 
 ## Focus a ovládanie plochy
 

@@ -2,6 +2,8 @@
 
 Accepted · 2026-12-29 · [#23](https://github.com/ziacik/amelie-desktop/issues/23) · Extends [ADR 0036](0036-session-lock.md)
 
+[ADR 0072](0072-suspend-button.md) supersedes the hardware opt-in in the first bullet. The lock and resume requirements still apply.
+
 ## Rationale
 
 Starting a locker does not prove that the outputs are protected. A slow login service, a new connector or a replaced lock client can invalidate a pending request. A physical suspend cannot be part of a shared test runner.

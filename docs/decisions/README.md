@@ -71,3 +71,4 @@
 - [ADR 0069 — Manage connections in Settings through NetworkManager and BlueZ](0069-connections.md)
 - [ADR 0070 — Project one approved monitor to one Wi-Fi Direct receiver](0070-miracast.md)
 - [ADR 0071 — Show desktop notifications without taking keyboard focus](0071-notifications.md)
+- [ADR 0072 — Show Suspend on the native panel by default](0072-suspend-button.md)

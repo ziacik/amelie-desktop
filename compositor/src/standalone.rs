@@ -464,6 +464,25 @@ impl Drop for Terminal {
 	}
 }
 
+impl<B: 'static> Server<B> {
+	// Only --desktop starts the native panel with a suspend channel.
+	// A replacement panel inherits the same capability through launch_panel.
+	fn start_desktop_panel(&mut self, resume: fn(&mut B)) -> Result<()> {
+		let (tx, rx) = calloop::channel::channel();
+		self.events
+			.handle()
+			.insert_source(rx, move |event, _, state| {
+				if let calloop::channel::Event::Msg(event) = event
+					&& state.desktop.suspend_event(event)
+				{
+					resume(&mut state.backend);
+				}
+			})?;
+		self.state.desktop.suspend_events = Some(tx);
+		self.launch_panel()
+	}
+}
+
 pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 	let hz = match args {
 		[] => None,
@@ -579,23 +598,13 @@ pub fn run(args: &[OsString], smithay_shell: bool) -> Result<()> {
 		if let Err(error) = super::cast::start(&handle) {
 			eprintln!("Zdieľanie obrazovky nie je dostupné: {error}");
 		}
-		// Opt in only on a test seat that has passed the physical lock checks.
-		if env::var_os("AMELIE_TEST_SUSPEND").as_deref() == Some(std::ffi::OsStr::new("1")) {
-			let (tx, rx) = calloop::channel::channel();
-			server.state.desktop.suspend_events = Some(tx);
-			handle.insert_source(rx, |event, _, state| {
-				if let calloop::channel::Event::Msg(event) = event
-					&& state.desktop.suspend_event(event)
-				{
-					state.backend.rescan = true;
-					for output in &mut state.backend.scanouts {
-						output.lock_presented = None;
-						output.dirty = true;
-					}
-				}
-			})?;
-		}
-		server.launch_panel()?;
+		server.start_desktop_panel(|hardware| {
+			hardware.rescan = true;
+			for output in &mut hardware.scanouts {
+				output.lock_presented = None;
+				output.dirty = true;
+			}
+		})?;
 		let helper = env::current_exe()?.with_file_name("wallpaper");
 		let mut command = server
 			.state

@@ -227,3 +227,56 @@ fn settings_and_keys() -> Result<()> {
 	wait(&mut server, |d| d.panel_pid.is_none());
 	Ok(())
 }
+
+#[test]
+#[ignore = "scripts/test-audio.sh provides an isolated panel and no system bus"]
+fn panel_suspend() -> Result<()> {
+	let root = env::var("AMELIE_AUDIO_TEST")?;
+	assert_eq!(root, env::var("XDG_RUNTIME_DIR")?);
+	assert_eq!(root, env::var("HOME")?);
+	assert_eq!(
+		env::var("DBUS_SYSTEM_BUS_ADDRESS")?,
+		format!("unix:path={root}/no-system-bus")
+	);
+	assert!(!std::path::Path::new(&root).join("no-system-bus").exists());
+
+	let mut renderer = capture::renderer()?;
+	for (width, x, name) in [
+		(1440, 596., "panel-suspend.png"),
+		(540, 172., "panel-moon.png"),
+	] {
+		let mut server = Server::bind((), Signals::new(&[])?, format!("amelie-power-{width}"))?;
+		server
+			.events
+			.handle()
+			.insert_source(Timer::immediate(), |_, _, _| {
+				TimeoutAction::ToDuration(Duration::from_millis(12))
+			})?;
+		let d = &mut server.state.desktop;
+		d.focus_mode = Some("smithay-focus");
+		d.configure_nested((width, 600).into(), 1);
+		server.start_desktop_panel(|_| panic!("no system service in this fixture"))?;
+		wait(&mut server, |d| !d.visible_layers.is_empty());
+		settle(&mut server, 300);
+		capture::frame(&server.state.desktop, &mut renderer, name)?;
+		click(&mut server.state.desktop, x, 43.);
+		// Locking alone would leave this fixture blank. The banner proves
+		// the actual panel request reached the suspend worker and failed safely.
+		wait(&mut server, |d| {
+			d.locked()
+				&& d.lock_notice(&mut renderer, d.screens[0].rect)
+					.unwrap()
+					.is_some()
+		});
+		assert!(!server.state.desktop.quit);
+		server
+			.state
+			.desktop
+			.panel_channel
+			.take()
+			.unwrap()
+			.shutdown(std::net::Shutdown::Write)?;
+		wait(&mut server, |d| d.panel_pid.is_none());
+	}
+	Ok(())
+}

@@ -4,7 +4,7 @@ Accepted · [#22](https://github.com/ziacik/amelie-desktop/issues/22) · Amends 
 
 [ADR 0037](0037-wallpaper-gpu.md) updates the video acceleration and fallback policy.
 
-[ADR 0061](0061-guarded-suspend.md) adds an opt-in suspend path after the lock barrier.
+[ADR 0061](0061-guarded-suspend.md) adds a suspend path after the lock barrier. [ADR 0072](0072-suspend-button.md) makes the panel command available by default.
 
 ## Rationale
 

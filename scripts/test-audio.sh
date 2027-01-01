@@ -90,3 +90,4 @@ fi
 "$1" --ignored --nocapture --exact settings::sound::tests::isolated_audio
 export XDG_DATA_DIRS="$XDG_DATA_HOME"
 "$2" --ignored --nocapture --exact standalone::controls::tests::settings::settings_and_keys
+"$2" --ignored --nocapture --exact standalone::controls::tests::settings::panel_suspend
