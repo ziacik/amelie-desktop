@@ -1,4 +1,6 @@
 mod focus;
+#[cfg(test)]
+mod icon_tests;
 use crate::{Desktop, Mode, Msg, catalog::App};
 use amelie_desktop::{
 	controls::{State, flat},
@@ -15,12 +17,20 @@ type Ui<'a> = Element<'a, Msg>;
 
 pub(crate) use amelie_desktop::theme::glyph;
 
-fn icon(app: &App, size: f32) -> Ui<'static> {
+fn icon(app: &App, size: f32, surface: &iced::Theme) -> Ui<'static> {
 	let file = app.icon.as_ref().and_then(|id| {
 		if id.starts_with('/') {
 			Some(PathBuf::from(id))
 		} else {
+			// The lookup cache includes the theme name. A palette change
+			// therefore selects the matching variant even within one Focus.
+			let name = if surface.extended_palette().is_dark {
+				"Papirus-Dark"
+			} else {
+				"Papirus-Light"
+			};
 			freedesktop_icons::lookup(id)
+				.with_theme(name)
 				.with_cache()
 				.with_size(96)
 				.find()

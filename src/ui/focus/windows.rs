@@ -69,7 +69,7 @@ fn card<'a>(d: &'a Desktop, group: &'a Group, slot: usize, layout: Cards) -> Ui<
 			.width(Fill);
 	let mut caption = row![].align_y(Center).spacing(INSET).padding([0., INSET]);
 	if let Some(app) = group.app {
-		caption = caption.push(icon(&d.apps[app], 32.));
+		caption = caption.push(icon(&d.apps[app], 32., &d.theme()));
 	}
 	caption = caption.push(container(label).width(Fill).max_height(52).clip(true));
 	if state.focused {

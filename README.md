@@ -262,6 +262,8 @@ After [installing and signing in](#sign-in-to-amelie), check [#17](https://githu
 
 For [#73](https://github.com/ziacik/amelie-desktop/issues/73), leave keyboard selection on a neighboring tile and hover over the body of **Konzola** or another short app name. The underline should start and end under the text. Check both lines of a wrapped and an ellipsized name. Moving off removes the underline without moving the label, icon or keyboard selection. The [pixel regression](src/snapshot/hover.rs) checks the Focus grid at 1× and 2×.
 
+For [#75](https://github.com/ziacik/amelie-desktop/issues/75), compare an app across favorites, frequent apps, the catalog and search. Named icons follow the current Amélie surface. With Teams for Linux and Papirus-Dark installed, run `cargo test --locked --bin amelie-desktop installed_teams_in_focus -- --ignored` and inspect `target/focus-teams.png`. The test uses a sample grid and compares the named Teams icon with the Papirus image. Without Papirus, Focus can still use hicolor icons or a letter tile.
+
 ### Check Focus favorites
 
 For [#62](https://github.com/ziacik/amelie-desktop/issues/62), tap Super in the [updated session](#sign-in-to-amelie). Check the same controls without saving in `target/debug/amelie-desktop preview`.

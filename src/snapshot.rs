@@ -258,6 +258,8 @@ pub fn shell(dir: &std::path::Path, scale: u32) -> Result<(), Box<dyn std::error
 
 #[cfg(test)]
 mod hover;
+#[cfg(test)]
+mod icons;
 
 #[cfg(test)]
 mod tests {

@@ -6,6 +6,7 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Ikony aplikácií](../README.md#test-the-d2-launcher-and-panel) · #75 | Stlač Super a vyhľadaj Teams. | Ak máš Papirus, v tmavom Focuse uvidíš ikonu Teams z Papirus-Dark aj v mriežke. Bez témy ostane dostupná vlastná ikona aplikácie alebo jej začiatočné písmeno. |
 | [Podčiarknutie vo Focuse](../README.md#test-the-d2-launcher-and-panel) · #73 | Po stlačení Super prejdi myšou nad ikonu aplikácie. | Čiara sedí pod názvom aj pri dvoch riadkoch. Výber klávesnicou ostáva na pôvodnej aplikácii. |
 | [Zámok pri uspatí systému](../README.md#test-system-initiated-sleep) · #69 | Ak máš uspatie pri zatvorení veka nastavené v systéme, po prebudení má zostať obrazovka zamknutá. | Amélie požiada o krátky odklad na zakrytie okien. Jeho dĺžku obmedzuje systém. Správanie skutočného veka ešte čaká na skúšku. |
 | [Čítanie oznámení](../README.md#check-notifications) · #68 | Prejdi myšou nad oznámenie. Kým je kurzor kdekoľvek na karte, máš čas správu dočítať aj kliknúť na tlačidlo. | Po odchode kurzora dobehne zvyšný čas. Písať môžeš ďalej do pôvodného okna. |

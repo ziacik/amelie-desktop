@@ -158,7 +158,7 @@ fn pin_button(id: usize, pinned: bool) -> Ui<'static> {
 	.into()
 }
 
-fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
+fn tile<'a>(d: &'a Desktop, index: usize, list: bool, surface: &Theme) -> Ui<'a> {
 	let id = d.results[index];
 	let index = index + d.local.count();
 	let app = &d.apps[id];
@@ -174,7 +174,7 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 		.color(TEXT);
 	let content: Ui = if list {
 		row![
-			icon(app, 40.),
+			icon(app, 40., surface),
 			Type::Panel
 				.label(&app.name, state.hover.is_some())
 				.color(TEXT)
@@ -198,7 +198,7 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 		// Center the rich label as a whole. Its underline is relative to
 		// the paragraph origin, even when the glyphs have been centered.
 		let tile = column![
-			icon(app, APP_ICON),
+			icon(app, APP_ICON, surface),
 			label
 				.align_x(Center)
 				.line_height(iced::widget::text::LineHeight::Absolute(18.into()))
@@ -256,6 +256,7 @@ fn tile(d: &Desktop, index: usize, list: bool) -> Ui<'_> {
 }
 
 fn tiles(d: &Desktop, grid: Grid, range: std::ops::Range<usize>) -> Ui<'_> {
+	let surface = d.theme();
 	let mut rows = column![]
 		.spacing(TILE_PITCH.1 - TILE_SIZE.1)
 		.align_x(Center)
@@ -265,7 +266,7 @@ fn tiles(d: &Desktop, grid: Grid, range: std::ops::Range<usize>) -> Ui<'_> {
 			.spacing(TILE_PITCH.0 - TILE_SIZE.0)
 			.width(TILE_PITCH.0 * grid.columns as f32 - 10.);
 		for index in start..(start + grid.columns).min(range.end) {
-			line = line.push(tile(d, index, false));
+			line = line.push(tile(d, index, false, &surface));
 		}
 		rows = rows.push(line);
 	}
@@ -384,9 +385,10 @@ fn local(d: &Desktop, grid: Grid, compact: bool) -> Ui<'_> {
 	if d.results.is_empty() {
 		return scroll(body.into());
 	}
+	let surface = d.theme();
 	let mut list = column![].spacing(GAP).padding([0., GROUP]);
 	for index in 0..d.results.len() {
-		list = list.push(tile(d, index, true));
+		list = list.push(tile(d, index, true, &surface));
 	}
 	scroll(
 		body.push(section("Aplikácie · Miestne výsledky"))
