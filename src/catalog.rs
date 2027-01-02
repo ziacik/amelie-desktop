@@ -2,7 +2,7 @@ pub mod actions;
 mod home;
 pub mod sample;
 use freedesktop_desktop_entry as xdg;
-pub use home::Home;
+pub use home::{Home, PINS};
 use std::{
 	collections::HashSet,
 	env,

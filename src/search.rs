@@ -159,15 +159,17 @@ impl Desktop {
 		self.local.filter(&self.apps, &self.query, &self.results);
 	}
 
-	pub fn pin(&mut self, index: usize) -> Task<Msg> {
+	pub fn pin(&mut self, index: usize, before: Option<usize>) -> Task<Msg> {
 		self.local.pending = None;
 		self.local.stale = false;
 		self.hovered = None;
 		self.hover_start = None;
-		match self
-			.home
-			.toggle(&self.apps, index, self.mode == crate::Mode::Launcher)
-		{
+		match self.home.edit(
+			&self.apps,
+			index,
+			before,
+			self.mode == crate::Mode::Launcher,
+		) {
 			Ok(home) => {
 				self.home = home;
 				self.error = None;

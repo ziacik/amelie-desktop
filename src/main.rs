@@ -13,6 +13,7 @@ mod feedback;
 mod gallery;
 mod grid;
 mod palette;
+mod pins;
 mod search;
 mod settings;
 mod snapshot;
@@ -56,8 +57,7 @@ enum Msg {
 	Attach(Vec<Handle>),
 	Detach,
 	NewWindow,
-	PinSelected,
-	Pin(usize, bool),
+	Pins(pins::Input),
 	Open(usize),
 	Tick,
 	Sample,
@@ -109,6 +109,7 @@ struct Desktop {
 	waiting: bool,
 	proposal: Proposal,
 	conversation: Option<conversation::Conversation>,
+	edit: Option<pins::Edit>,
 	palette: palette::Palette,
 	motion: Motion,
 	mode: Mode,
@@ -273,6 +274,7 @@ impl Desktop {
 			proposal: Proposal::Idle,
 			conversation: None,
 			motion: Motion::preference(),
+			edit: None,
 			palette: palette::Palette::new(mode == Mode::Preview),
 			open: mode != Mode::Panel,
 			reveal: None,
@@ -321,6 +323,7 @@ impl Desktop {
 	}
 
 	fn search(&mut self, query: String) {
+		self.edit = None;
 		self.local.pending = None;
 		self.cancel_proposal();
 		self.confirm_hover = false;
@@ -342,6 +345,7 @@ impl Desktop {
 		self.conversation = None;
 		self.cancel_proposal();
 		self.open = false;
+		self.edit = None;
 		self.local.pending = None;
 		if self.mode == Mode::Launcher {
 			return iced::exit();
@@ -358,6 +362,26 @@ impl Desktop {
 
 	fn update(&mut self, msg: Msg) -> Task<Msg> {
 		match msg {
+			Msg::Pins(input) => return self.pin_input(input),
+			Msg::Close if self.edit.is_some() => self.edit = None,
+			Msg::Run if let Some(pins::Edit::Menu { app, .. }) = self.edit => {
+				return self.pin_input(pins::Input::Confirm(app));
+			}
+			Msg::Run
+			| Msg::Ask
+			| Msg::Select(_)
+			| Msg::Open(_)
+			| Msg::Activate(_)
+			| Msg::NewWindow
+			| Msg::Shortcut(_)
+			| Msg::Attach(_)
+			| Msg::Detach
+			| Msg::Catalog
+			| Msg::Horizontal(_)
+			| Msg::Step(_)
+			| Msg::Page(_)
+			| Msg::Hover(_)
+				if self.edit.is_some() => {}
 			Msg::PresentCards(visible) if visible == self.thumbnails() => {
 				self.present_cards(visible);
 			}
@@ -464,8 +488,6 @@ impl Desktop {
 			Msg::Run
 			| Msg::Activate(_)
 			| Msg::Open(_)
-			| Msg::Pin(..)
-			| Msg::PinSelected
 			| Msg::Attach(_)
 			| Msg::Detach
 			| Msg::NewWindow
@@ -588,12 +610,18 @@ impl Desktop {
 				return self.scroll(0.);
 			}
 			Msg::Resize(size) => {
+				self.edit = None;
 				self.size = size;
 				if self.open && matches!(self.proposal, Proposal::Idle) {
 					return Task::batch([operation::focus("query"), self.reveal_selection()]);
 				}
 			}
-			Msg::Scrolled(y) => self.scroll_y = y,
+			Msg::Scrolled(y) => {
+				if (self.scroll_y - y).abs() > 0.5 {
+					self.edit = None;
+				}
+				self.scroll_y = y;
+			}
 			Msg::Hover(i) => {
 				self.hovered = Some(i);
 				self.hover_start = (self.motion == Motion::Full).then(std::time::Instant::now);
@@ -659,18 +687,6 @@ impl Desktop {
 			Msg::Activate(handle) if self.open => {
 				return self.request(Request::Activate(handle));
 			}
-			Msg::PinSelected if self.open && !self.local.stale => {
-				if let Some(Target::App(index)) = self.target(self.selected) {
-					return self.pin(index);
-				}
-			}
-			Msg::Pin(index, pinned)
-				if self.open
-					&& self.results.contains(&index)
-					&& self.home.pins.contains(&index) == pinned =>
-			{
-				return self.pin(index);
-			}
 			Msg::NewWindow if self.open && !self.local.stale => {
 				self.local.pending = None;
 				if let Some(app) = self.selected_app() {
@@ -732,6 +748,9 @@ impl Desktop {
 				Event::Window(
 					iced::window::Event::Opened { size, .. } | iced::window::Event::Resized(size),
 				) => Some(Msg::Resize(size)),
+				Event::Window(iced::window::Event::Unfocused) => {
+					Some(Msg::Pins(pins::Input::Cancel))
+				}
 				_ => None,
 			})
 		} else {

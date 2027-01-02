@@ -154,7 +154,7 @@ impl Grid {
 		if self.pins == 0 { GAP } else { INSET }
 	}
 
-	fn catalog_start(self) -> f32 {
+	pub fn catalog_start(self) -> f32 {
 		let rows = self.pins.div_ceil(self.columns);
 		let tiles = if rows == 0 {
 			0.
@@ -266,7 +266,11 @@ impl Desktop {
 
 	pub fn thumbnails(&self) -> Vec<Thumbnail> {
 		let mut slots = Vec::new();
-		if !self.open || !matches!(self.proposal, Proposal::Idle) || self.local.groups.is_empty() {
+		if !self.open
+			|| self.edit.is_some()
+			|| !matches!(self.proposal, Proposal::Idle)
+			|| self.local.groups.is_empty()
+		{
 			return slots;
 		}
 		let grid = Grid::new(self, self.size);

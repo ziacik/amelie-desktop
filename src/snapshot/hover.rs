@@ -47,10 +47,16 @@ fn centered_grid_hover_underlines_only_the_text_on_each_line() {
 			// first row starts at y=230, with 58 px above the label.
 			let left = (59 + 108 * i as u32) * scale;
 			let right = left + 98 * scale;
-			// Compare the center of the icon, clear of the pin affordance.
+			// Hover changes the background, leaving the artwork in place.
 			for y in 240 * scale..280 * scale {
 				for x in left + 31 * scale..left + 67 * scale {
 					assert_eq!(before[(x, y)], over[(x, y)]);
+				}
+			}
+			// No extra control appears in the upper corner on hover.
+			for y in 232 * scale..256 * scale {
+				for x in right - 21 * scale..right {
+					assert!(before[(x, y)][0].abs_diff(over[(x, y)][0]) <= 26);
 				}
 			}
 			for line in 0..lines {

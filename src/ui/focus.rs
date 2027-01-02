@@ -1,5 +1,6 @@
 use super::{Ui, icon};
 mod conversation;
+mod pins;
 mod progress;
 mod windows;
 use crate::{
@@ -31,16 +32,20 @@ fn shortcut(event: &keyboard::Event, empty: bool, attached: bool, browsing: bool
 	if let Key::Character(c) = key
 		&& *modifiers == keyboard::Modifiers::CTRL
 		&& !repeat
+		&& c.eq_ignore_ascii_case("n")
 	{
-		if c.eq_ignore_ascii_case("n") {
-			return Some(Msg::NewWindow);
-		}
-		if c.eq_ignore_ascii_case("p") && browsing && !attached {
-			return Some(Msg::PinSelected);
-		}
+		return Some(Msg::NewWindow);
 	}
 	let Key::Named(key) = key else { return None };
 	Some(match key {
+		Named::ContextMenu if !repeat && !attached && browsing => {
+			Msg::Pins(crate::pins::Input::SelectedMenu)
+		}
+		Named::F10
+			if !repeat && *modifiers == keyboard::Modifiers::SHIFT && !attached && browsing =>
+		{
+			Msg::Pins(crate::pins::Input::SelectedMenu)
+		}
 		Named::Tab if !repeat && !attached && browsing => Msg::Catalog,
 		Named::Backspace if !repeat && attached && empty && browsing => Msg::Detach,
 		Named::Escape => Msg::Close,
@@ -132,32 +137,6 @@ fn query(d: &Desktop, compact: bool) -> Ui<'static> {
 	.into()
 }
 
-fn pin_label(pinned: bool) -> &'static str {
-	if pinned { "Odopnúť" } else { "Pripnúť" }
-}
-
-fn pin_button(id: usize, pinned: bool) -> Ui<'static> {
-	let path = if pinned {
-		"M3 3l18 18 M8 8l-1 4-3 3h11 M10 4h7l-2 2 1 4 M10 15l-1 6"
-	} else {
-		"M7 3h10l-2 3 1 6 3 3H5l3-3 1-6z M12 15v6"
-	};
-	let button = flat(
-		super::glyph(path, 16),
-		Msg::Pin(id, pinned),
-		State::default(),
-	)
-	.padding(5);
-	tooltip(
-		button,
-		Type::Panel.text(pin_label(pinned)),
-		tooltip::Position::Top,
-	)
-	.padding(GAP)
-	.style(|_| container::background(KEY).border(iced::border::rounded(KEY_RADIUS)))
-	.into()
-}
-
 fn tile<'a>(d: &'a Desktop, index: usize, list: bool, surface: &Theme) -> Ui<'a> {
 	let id = d.results[index];
 	let index = index + d.local.count();
@@ -219,7 +198,7 @@ fn tile<'a>(d: &'a Desktop, index: usize, list: bool, surface: &Theme) -> Ui<'a>
 		Msg::Select(index)
 	};
 	let target = flat(content, action, state);
-	let launch: Ui = if app.label() != app.name {
+	let launch: Ui = if d.edit.is_none() && app.label() != app.name {
 		tooltip(target, Type::Panel.text(&app.name), tooltip::Position::Top)
 			.padding(GAP)
 			.style(|_| container::background(KEY).border(iced::border::rounded(KEY_RADIUS)))
@@ -227,32 +206,11 @@ fn tile<'a>(d: &'a Desktop, index: usize, list: bool, surface: &Theme) -> Ui<'a>
 	} else {
 		target.into()
 	};
-	let pinned = d.home.pins.contains(&id);
-	let entry: Ui = if list {
-		let edit = flat(
-			Type::Hint.text(pin_label(pinned)).color(SECONDARY),
-			Msg::Pin(id, pinned),
-			State::default(),
-		)
-		.padding([12., GAP]);
-		row![launch, edit].align_y(Center).spacing(GAP).into()
-	} else {
-		// Keep the launch button in the same widget tree when entering a tile.
-		let mut tile = stack![launch];
-		if state.focused || state.hover.is_some() {
-			tile = tile.push(
-				container(pin_button(id, pinned))
-					.align_right(Fill)
-					.padding(2),
-			);
-		}
-		tile.into()
-	};
-	let area = mouse_area(entry)
+	let area = mouse_area(launch)
 		.on_enter(Msg::Hover(index))
 		.on_exit(Msg::Leave(index));
 	// A pressed button must not follow a reordered tile into another app.
-	iced::widget::keyed_column([((id, pinned), area.into())]).into()
+	iced::widget::keyed_column([(id, area.into())]).into()
 }
 
 fn tiles(d: &Desktop, grid: Grid, range: std::ops::Range<usize>) -> Ui<'_> {
@@ -404,6 +362,28 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 		.align_y(Center)
 		.spacing(GAP)
 		.padding([0., if compact { INSET } else { TEXT_INSET }]);
+	if let Some(crate::pins::Edit::Dragging { app, .. }) = d.edit {
+		let pinned = d.home.pins.contains(&app);
+		if !pinned && d.home.pins.len() == crate::catalog::PINS {
+			return line
+				.push(
+					Type::Hint
+						.text("Pripnuté sú plné. Najprv jednu aplikáciu odopni.")
+						.color(ERROR),
+				)
+				.into();
+		}
+		let label = if pinned {
+			"Presuň na nové miesto"
+		} else {
+			"Potiahni do časti Pripnuté"
+		};
+		return line
+			.push(Type::Hint.text(label).color(d.palette.accent))
+			.push(space().width(Fill))
+			.push(hint("Esc", "Zrušiť"))
+			.into();
+	}
 	if d.local.stale {
 		let message = if d.local.attached.is_some() {
 			"Výber sa nezmení automaticky."
@@ -431,17 +411,6 @@ fn shortcuts(d: &Desktop, compact: bool) -> Ui<'_> {
 				hint("Enter", if switching { "Prepnúť" } else { "Otvoriť" })
 			},
 		);
-		if let Some(id) = app {
-			let pinned = d.home.pins.contains(&id);
-			line = line.push(
-				flat(
-					hint("Ctrl + P", pin_label(pinned)),
-					Msg::Pin(id, pinned),
-					State::default(),
-				)
-				.padding(6),
-			);
-		}
 		if let Some(app) = app
 			&& d.query.is_empty()
 			&& d.apps[app].label() != d.apps[app].name
@@ -660,8 +629,9 @@ pub fn view(d: &Desktop, size: Size, snapshot: bool) -> Ui<'_> {
 	]
 	.width(grid.width)
 	.height(grid.height);
-	container(opaque(card))
+	let base = container(opaque(card))
 		.center_x(Fill)
 		.padding(Padding::default().top(grid.top))
-		.into()
+		.into();
+	pins::overlay(d, size, grid, base)
 }

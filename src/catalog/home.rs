@@ -138,21 +138,37 @@ impl Home {
 			.collect()
 	}
 
-	fn changed(&self, index: usize) -> Result<Vec<usize>, PinError> {
+	fn changed(&self, index: usize, before: Option<usize>) -> Result<Vec<usize>, PinError> {
 		let mut next = self.pins.clone();
-		if let Some(position) = next.iter().position(|&i| i == index) {
-			next.remove(position);
+		let old = next.iter().position(|&i| i == index);
+		if let Some(i) = old {
+			next.remove(i);
 		} else if next.len() == PINS {
 			return Err(PinError::Full);
-		} else {
+		}
+		// A drop identifies a gap in the original row. Removing a tile
+		// to its left shifts that gap back by one.
+		if let Some(gap) = before {
+			if gap > self.pins.len() {
+				return Err(PinError::Changed);
+			}
+			let at = gap - usize::from(old.is_some_and(|i| i < gap));
+			next.insert(at, index);
+		} else if old.is_none() {
 			next.push(index);
 		}
 		Ok(next)
 	}
 
-	pub fn toggle(&self, apps: &[App], index: usize, persist: bool) -> Result<Self, PinError> {
-		let next = self.changed(index)?;
-		if persist {
+	pub fn edit(
+		&self,
+		apps: &[App],
+		index: usize,
+		before: Option<usize>,
+		persist: bool,
+	) -> Result<Self, PinError> {
+		let next = self.changed(index, before)?;
+		if persist && next != self.pins {
 			let dir = directory("XDG_CONFIG_HOME", ".config").ok_or(PinError::Save)?;
 			self.save(&dir, apps, &super::installed(), index, &next)?;
 		}
@@ -241,6 +257,24 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn drops_use_gaps_in_the_displayed_order_even_at_capacity() {
+		let mut home = Home::default();
+		assert_eq!(home.changed(1, Some(0)), Ok(vec![1]));
+		home.pins = vec![1, 3];
+		assert_eq!(home.changed(2, Some(1)), Ok(vec![1, 2, 3]));
+		assert_eq!(home.changed(1, Some(3)), Err(PinError::Changed));
+		home.pins = (0..PINS).collect();
+		assert_eq!(home.changed(7, Some(2)), Err(PinError::Full));
+		assert_eq!(home.changed(0, Some(7)), Ok(vec![1, 2, 3, 4, 5, 6, 0]));
+		assert_eq!(home.changed(4, Some(1)), Ok(vec![0, 4, 1, 2, 3, 5, 6]));
+		for i in 0..PINS {
+			for gap in [i, i + 1] {
+				assert_eq!(home.changed(i, Some(gap)).unwrap(), home.pins);
+			}
+		}
+	}
+
+	#[test]
 	fn pins_have_priority_and_frequency_uses_only_visible_non_pins() {
 		let apps: Vec<_> = (0..32).map(|i| App::sample(&i.to_string())).collect();
 		let dir = tempfile::tempdir().unwrap();
@@ -274,11 +308,11 @@ mod tests {
 		let path = dir.path();
 		let read = || Home::rank(&apps, read_pins(path).unwrap().as_deref(), &BTreeMap::new());
 		assert_eq!(read().pins, [0, 1, 2, 3, 4, 5, 6]);
-		assert_eq!(read().changed(8), Err(PinError::Full));
+		assert_eq!(read().changed(8, None), Err(PinError::Full));
 		assert!(!path.join("pins").exists());
 		for id in 0..7 {
 			let home = read();
-			home.save(path, &apps, &apps, id, &home.changed(id).unwrap())
+			home.save(path, &apps, &apps, id, &home.changed(id, None).unwrap())
 				.unwrap();
 			assert!(!read().pins.contains(&id));
 		}
@@ -287,7 +321,7 @@ mod tests {
 		assert_eq!(fs::read(path.join("pins")).unwrap(), b"");
 		for id in [5, 2, 8] {
 			let home = read();
-			home.save(path, &apps, &apps, id, &home.changed(id).unwrap())
+			home.save(path, &apps, &apps, id, &home.changed(id, None).unwrap())
 				.unwrap();
 		}
 		assert_eq!(read().pins, [5, 2, 8]);
@@ -302,8 +336,9 @@ mod tests {
 		let name = dir.path().join("pins");
 		fs::write(&name, "editor\n").unwrap();
 		let home = Home::rank(&apps, Some("editor"), &BTreeMap::new());
-		let save =
-			|i, live: &[App]| home.save(dir.path(), &apps, live, i, &home.changed(i).unwrap());
+		let save = |i, live: &[App]| {
+			home.save(dir.path(), &apps, live, i, &home.changed(i, None).unwrap())
+		};
 		assert_eq!(save(1, &apps[..1]), Err(PinError::Missing));
 		assert_eq!(save(3, &apps), Err(PinError::Missing));
 		assert_eq!(fs::read_to_string(&name).unwrap(), "editor\n");

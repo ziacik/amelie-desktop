@@ -78,3 +78,4 @@
 - [ADR 0076 — Give people time to read a notification](0076-notification-hover.md)
 - [ADR 0077 — Guard the session when the system initiates sleep](0077-system-sleep.md)
 - [ADR 0078 — Match app icons to the active Amélie surface](0078-application-icons.md)
+- [ADR 0079 — Place favorites directly in Focus](0079-favorite-interactions.md)

@@ -25,7 +25,7 @@ Preview runs as a regular window under GNOME, Plasma or another Wayland desktop.
 - With an empty field, press Tab or click **Všetky aplikácie** for the alphabetical catalog. Scroll or use the arrows. The field stays in place. Esc returns home. Esc from home or search dismisses Focus. Click **Amélie** to reopen it.
 - Preview and a separately started `launcher` search apps only. Preview has no AI provider. The [offline exercise](#try-the-offline-focus-proposal) and [Codex trial](#try-codex-with-chatgpt) use the same field and separate review states.
 
-Use **Pripnúť** or **Odopnúť** on an app or press Ctrl+P to [edit favorites](#check-focus-favorites). Preview keeps changes in its own window. The launcher saves the exact order, including an empty selection.
+Right-click an app or press Shift+F10 to [edit favorites](#check-focus-favorites). Drag it into **Pripnuté** to choose its position. Preview keeps changes in its own window. The launcher saves the exact order, including an empty selection.
 
 The launcher ranks up to fourteen other apps by successful launches, breaking ties alphabetically. It keeps only counts and desktop IDs in `$XDG_STATE_HOME/amelie/launches` (default `~/.local/state/amelie/launches`). Remove that file to reset the ranking. Preview reads the order without recording launches.
 
@@ -266,15 +266,17 @@ For [#75](https://github.com/ziacik/amelie-desktop/issues/75), compare an app ac
 
 ### Check Focus favorites
 
-For [#62](https://github.com/ziacik/amelie-desktop/issues/62), tap Super in the [updated session](#sign-in-to-amelie). Check the same controls without saving in `target/debug/amelie-desktop preview`.
+For [#62](https://github.com/ziacik/amelie-desktop/issues/62) and [#74](https://github.com/ziacik/amelie-desktop/issues/74), tap Super in the [updated session](#sign-in-to-amelie). Try the same controls without saving in `target/debug/amelie-desktop preview`.
 
-1. Hover over a tile or move onto it with the keyboard. Click the pin in the upper right or press Ctrl+P. **Odopnúť** removes it. **Pripnúť** appends it. Focus stays open and launches nothing. When seven favorites are present, adding an eighth should explain how to make room.
-2. Open **Všetky aplikácie** with Tab. Each app appears once, with favorites above the alphabetical list. Try the same change there, then type a name. The local app row has an independent pin button. Ctrl+P on a window card leaves the selection alone. Enter, ordinary clicks and Ctrl+N retain their [usual behavior](#test-local-window-search).
-3. Return home and check that favorites are absent from **Často používané**. Close and reopen Focus. Check the order again after closing the last window of a favorite. Removing the last favorite should leave **Pripnuté** empty even after reopening.
+1. Select an app with the keyboard. Hover over a different tile. Check that the outline stays on the keyboard selection and the label underlines without changing the layout. Right-click the hovered app. Check its name, then choose **Odopnúť** to remove it or **Pripnúť** to append it. Escape or a click outside dismisses the menu. Focus stays open.
+2. Open **Všetky aplikácie** with Tab. Each app appears once. Drag an app from the catalog or **Často používané** to the desired gap in **Pripnuté**. Release when the line appears. With the row scrolled out of view, use the temporary icons at the top. On narrow screens the line also works between wrapped favorites.
+3. Reorder seven favorites by dragging the first to the last position. Drag another outside the target or press Escape mid-drag. Confirm the order is unchanged. Trying to add an eighth should explain how to make room. Remove every favorite, close and reopen Focus, then drag an app to the empty **Pripnuté** strip.
+4. Type an app name. Right-click its local app row or select it with the keyboard and use Menu or Shift+F10, then Enter. Verify that the query remains and window cards keep their usual actions. Enter, ordinary clicks and Ctrl+N retain their [usual behavior](#test-local-window-search) with the menu closed.
+5. Check that favorites are absent from **Často používané**. Close the last window of a favorite. Reopen Focus and check the same saved order.
 
 The launcher keeps one desktop file ID per line without the final `.desktop` in `$XDG_CONFIG_HOME/amelie/pins` (default `~/.config/amelie/pins`). For example, use `firefox` and `org.gnome.Nautilus`. An existing file is the full selection. Only a missing file starts with [defaults](src/catalog/home.rs) and alphabetical fallback. Reopen Focus to pick up manual edits. A read-only file or a symbolic link keeps its original contents.
 
-The [private display test](compositor/src/focus/tests/pins.rs) in [`./scripts/test-compositor.sh`](scripts/test-compositor.sh) uses temporary desktop files. It checks duplicate and hidden IDs, persistence across separate Focus processes, changes by mouse and keyboard, full and empty selections, a disappearing app and a failed save. Compare `home`, `catalog`, `pins-empty`, `pins-full` and `results` at both [gallery scales](#try-the-iced-gallery).
+The [private display test](compositor/src/focus/tests/pins.rs) in [`./scripts/test-compositor.sh`](scripts/test-compositor.sh) uses temporary desktop files. It checks duplicate and hidden IDs, persistence across separate Focus processes, pointer and keyboard menus, drag insertion and cancellation, reordering a full row, a disappearing app and a failed save. Compare `home`, `catalog`, `pins-menu`, `pins-first`, `pins-drop`, `pins-reorder`, `pins-empty`, `pins-full` and `results` at both [gallery scales](#try-the-iced-gallery).
 
 ### Test local window search
 

@@ -1,6 +1,6 @@
 # Edit a persistent selection of Focus favorites
 
-Accepted · [#62](https://github.com/ziacik/amelie-desktop/issues/62) · Extends [ADR 0051](0051-focus-grid.md) and [ADR 0053](0053-focus-search.md)
+Interaction superseded by [ADR 0079](0079-favorite-interactions.md) · Persistence retained · [#62](https://github.com/ziacik/amelie-desktop/issues/62) · Extends [ADR 0051](0051-focus-grid.md) and [ADR 0053](0053-focus-search.md)
 
 ## Rationale
 

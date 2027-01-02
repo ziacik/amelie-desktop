@@ -6,12 +6,12 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 | Funkcia | Ako ju vyskúšať | Stav |
 | --- | --- | --- |
+| [Pripínanie a poradie aplikácií](../README.md#check-focus-favorites) · #74, #62 | Stlač Super, klikni na aplikáciu pravým tlačidlom a vyber **Pripnúť** alebo **Odopnúť**. Klávesnicou použi Shift+F10 a Enter. | Potiahni ikonu do **Pripnuté**. Čiara ukáže miesto vloženia aj pri presúvaní siedmich ikon. Esc presun zruší. Focus si pamätá aj prázdny zoznam. |
 | [Ikony aplikácií](../README.md#test-the-d2-launcher-and-panel) · #75 | Stlač Super a vyhľadaj Teams. | Ak máš Papirus, v tmavom Focuse uvidíš ikonu Teams z Papirus-Dark aj v mriežke. Bez témy ostane dostupná vlastná ikona aplikácie alebo jej začiatočné písmeno. |
 | [Podčiarknutie vo Focuse](../README.md#test-the-d2-launcher-and-panel) · #73 | Po stlačení Super prejdi myšou nad ikonu aplikácie. | Čiara sedí pod názvom aj pri dvoch riadkoch. Výber klávesnicou ostáva na pôvodnej aplikácii. |
 | [Zámok pri uspatí systému](../README.md#test-system-initiated-sleep) · #69 | Ak máš uspatie pri zatvorení veka nastavené v systéme, po prebudení má zostať obrazovka zamknutá. | Amélie požiada o krátky odklad na zakrytie okien. Jeho dĺžku obmedzuje systém. Správanie skutočného veka ešte čaká na skúšku. |
 | [Čítanie oznámení](../README.md#check-notifications) · #68 | Prejdi myšou nad oznámenie. Kým je kurzor kdekoľvek na karte, máš čas správu dočítať aj kliknúť na tlačidlo. | Po odchode kurzora dobehne zvyšný čas. Písať môžeš ďalej do pôvodného okna. |
 | [Uspať zo zámku](../README.md#test-suspend-and-resume) · #67 | Po **Super+L** klikni na mesiačik vpravo hore alebo stlač **Tab → Enter**. Keď naň ukážeš, zobrazí sa **Uspať**. | Rozpísané heslo sa vymaže. Po prebudení ostane plocha zamknutá a môžeš ju znova uspať. Skúška na notebooku zostáva otvorená. |
-| [Pripínanie aplikácií](../README.md#check-focus-favorites) · #62 | Stlač Super, vyber aplikáciu a použi **Ctrl+P** alebo špendlík v rohu. Pri vyhľadávaní je vedľa aplikácie **Pripnúť** alebo **Odopnúť**. | Focus si pamätá poradie až siedmich aplikácií aj prázdny zoznam. V režime ukážky ostane zmena len v okne. |
 | [Napájanie](../README.md#check-power-profiles) · #52 | **Nastavenia → Napájanie** zobrazí batériu, pripojenie nabíjačky a dostupné profily. Klikni na profil alebo použi Tab, šípky a Enter. | Značku **Aktívny** presunie až po potvrdení zmeny systémom. Čítanie overené na notebooku, prepínanie na skúšobnej službe. |
 | [Uspatie](../README.md#test-suspend-and-resume) · #23 | V hornom paneli klikni na **Uspať** medzi zámkom a odhlásením. Na úzkej obrazovke je tam mesiačik. | Po novom prihlásení je voľba dostupná bez prepínača. Amélie pred uspaním overí zámok na všetkých monitoroch. Uspatie aj prebudenie prebehli na notebooku. Zostáva skúška zámku pri zmene monitorov. |
 | [Oznámenia](../README.md#check-notifications) · #51 | Pri písaní môžeš kartu zavrieť, odložiť o päť minút alebo vybrať akciu aplikácie. | Overené s GTK a libnotify. Karta sa neukáže na zamknutej ploche, snímke ani v zdieľanom obraze. |
@@ -42,7 +42,8 @@ Prehľad vývojovej verzie na vetve `master`. Aktualizácia zdrojového kódu ne
 
 ## Čo nasleduje
 
-- Výber návrhu na rýchle prepínanie spustených aplikácií (#61) a vyhľadávanie s preklepmi (#58).
+- Zrkadlenie monitora cez Google Cast (#71), skúška práce bez minimalizácie (#72) a prepínanie spustených aplikácií v hornom paneli (#61).
+- Vyhľadávanie s preklepmi (#58).
 - Meranie výkonu a spotreby (#53), pracovné nástroje (#54) a návrh ovládania AI tapiet z Focusu (#57).
 
 [Podrobný plán](../ROADMAP.md) · [Čo ešte čaká na skúšku v reálnej relácii](https://github.com/ziacik/amelie-desktop/labels/needs-testing)
